@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Spor & Hareket Koclugu | Pose Feedback Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --card-bg: #1e293b;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-blue: #3b82f6;
+            --accent-yellow: #f59e0b;
+            --text-light: #f8fafc;
+            --text-muted: #94a3b8;
+            --border-color: #334155;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            background-color: #0b1120;
+            padding: 1rem 2rem;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-badge {
+            background: linear-gradient(135deg, #3b82f6, #10b981);
+            color: white;
+            padding: 6px 14px;
+            border-radius: 8px;
+            font-weight: 800;
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+        }
+
+        .brand h1 {
+            font-size: 1.3rem;
+            font-weight: 700;
+        }
+
+        .header-controls {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .btn {
+            background-color: var(--card-bg);
+            color: var(--text-light);
+            border: 1px solid var(--border-color);
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.85rem;
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background-color: #334155;
+            border-color: #64748b;
+        }
+
+        .btn-active {
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            border-color: #3b82f6;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            gap: 24px;
+            padding: 24px;
+            flex: 1;
+        }
+
+        .video-section {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .video-wrapper {
+            position: relative;
+            background-color: #000;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 2px solid var(--border-color);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 520px;
+        }
+
+        .video-wrapper img {
+            width: 100%;
+            height: auto;
+            max-height: 720px;
+            object-fit: contain;
+            display: block;
+        }
+
+        .coach-banner {
+            background: linear-gradient(135deg, #1e293b, #0f172a);
+            border: 1px solid var(--border-color);
+            border-left: 6px solid var(--accent-yellow);
+            padding: 16px 20px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .coach-icon {
+            font-size: 1.8rem;
+        }
+
+        .coach-text-title {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        .coach-text-message {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: #fbbf24;
+            margin-top: 2px;
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 14px;
+            border: 1px solid var(--border-color);
+            padding: 18px;
+        }
+
+        .card-title {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-weight: 700;
+            margin-bottom: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .score-box {
+            text-align: center;
+            padding: 15px 0;
+        }
+
+        .score-circle {
+            font-size: 3.2rem;
+            font-weight: 800;
+            color: var(--accent-green);
+            line-height: 1;
+        }
+
+        .score-label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-top: 6px;
+        }
+
+        .sports-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 8px;
+        }
+
+        .sport-btn {
+            background-color: #0f172a;
+            border: 1px solid var(--border-color);
+            color: var(--text-light);
+            padding: 12px 14px;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .sport-btn:hover {
+            border-color: var(--accent-blue);
+            background-color: #1e293b;
+        }
+
+        .sport-btn.selected {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(16, 185, 129, 0.1));
+            border-color: var(--accent-blue);
+            color: #60a5fa;
+        }
+
+        .joints-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 240px;
+            overflow-y: auto;
+        }
+
+        .joint-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background-color: #0f172a;
+            border-radius: 8px;
+            font-size: 0.82rem;
+        }
+
+        .joint-name {
+            font-weight: 600;
+        }
+
+        .joint-val {
+            font-weight: 700;
+        }
+
+        .status-ok {
+            color: var(--accent-green);
+        }
+
+        .status-err {
+            color: var(--accent-red);
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="brand">
+            <span class="brand-badge">AI COACH</span>
+            <h1>Hareket Analizi & Geri Bildirim</h1>
+        </div>
+        <div class="header-controls">
+            <button id="voiceBtn" class="btn btn-active" onclick="toggleVoice()">🔊 Sesli Uyarı: Açık</button>
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- Sol Panel: Canlı Kamera Akışı ve Koç Uyarısı -->
+        <div class="video-section">
+            <div class="video-wrapper">
+                <img src="/video_feed" alt="Canlı Kamera Akışı">
+            </div>
+
+            <div class="coach-banner">
+                <div class="coach-icon">🎯</div>
+                <div>
+                    <div class="coach-text-title">Koç Değerlendirmesi</div>
+                    <div id="coachFeedback" class="coach-text-message">Kameraya geçin ve vücudunuzu gösterin...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sağ Panel: Kontroller, Skor ve Eklem Açıları -->
+        <div class="sidebar">
+            <!-- Skor Kartı -->
+            <div class="card">
+                <div class="card-title">Duruş Doğruluk Skoru</div>
+                <div class="score-box">
+                    <div id="scoreValue" class="score-circle">%0</div>
+                    <div class="score-label">Hedef Pozisyon Uyumu</div>
+                </div>
+            </div>
+
+            <!-- Spor / Egzersiz Seçici -->
+            <div class="card">
+                <div class="card-title">Egzersiz / Hareket Seç</div>
+                <div class="sports-grid">
+                    <button class="sport-btn selected" id="btn_yoga_warrior2" onclick="setExercise('yoga_warrior2')">
+                        <span>🧘 Yoga - Savaşçı 2</span>
+                        <span>❯</span>
+                    </button>
+                    <button class="sport-btn" id="btn_yoga_tree" onclick="setExercise('yoga_tree')">
+                        <span>🌳 Yoga - Ağaç Duruşu</span>
+                        <span>❯</span>
+                    </button>
+                    <button class="sport-btn" id="btn_fitness_squat" onclick="setExercise('fitness_squat')">
+                        <span>🏋️ Fitness - Squat</span>
+                        <span>❯</span>
+                    </button>
+                    <button class="sport-btn" id="btn_basketball_shot" onclick="setExercise('basketball_shot')">
+                        <span>🏀 Basketbol - Şut Formu</span>
+                        <span>❯</span>
+                    </button>
+                    <button class="sport-btn" id="btn_football_strike" onclick="setExercise('football_strike')">
+                        <span>⚽ Futbol - Vuruş Mekaniği</span>
+                        <span>❯</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Canlı Eklem Detayları -->
+            <div class="card">
+                <div class="card-title">Eklem Açıları</div>
+                <div id="jointsList" class="joints-list">
+                    <div style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 10px;">
+                        Veri bekleniyor...
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentExerciseKey = 'yoga_warrior2';
+
+        function setExercise(key) {
+            fetch(`/api/set_exercise?key=${key}`)
+                .then(res => res.json())
+                .then(data => {
+                    document.querySelectorAll('.sport-btn').forEach(b => b.classList.remove('selected'));
+                    const activeBtn = document.getElementById(`btn_${key}`);
+                    if (activeBtn) activeBtn.classList.add('selected');
+                    currentExerciseKey = key;
+                });
+        }
+
+        function toggleVoice() {
+            fetch('/api/toggle_voice')
+                .then(res => res.json())
+                .then(data => {
+                    const btn = document.getElementById('voiceBtn');
+                    if (data.voice_enabled) {
+                        btn.textContent = "🔊 Sesli Uyarı: Açık";
+                        btn.classList.add('btn-active');
+                    } else {
+                        btn.textContent = "🔇 Sesli Uyarı: Kapalı";
+                        btn.classList.remove('btn-active');
+                    }
+                });
+        }
+
+        // Periyodik Durum Güncelleme (Her 400ms)
+        setInterval(() => {
+            fetch('/api/status')
+                .then(res => res.json())
+                .then(data => {
+                    // Skor güncelle
+                    const scoreElem = document.getElementById('scoreValue');
+                    scoreElem.textContent = `%${data.score}`;
+                    if (data.score >= 80) {
+                        scoreElem.style.color = 'var(--accent-green)';
+                    } else if (data.score >= 50) {
+                        scoreElem.style.color = 'var(--accent-yellow)';
+                    } else {
+                        scoreElem.style.color = 'var(--accent-red)';
+                    }
+
+                    // Koç mesajı
+                    document.getElementById('coachFeedback').textContent = data.feedback;
+
+                    // Eklem listesi
+                    const jointsContainer = document.getElementById('jointsList');
+                    if (data.joints && data.joints.length > 0) {
+                        jointsContainer.innerHTML = data.joints.map(j => {
+                            const isOk = j.status === 'CORRECT';
+                            const statusClass = isOk ? 'status-ok' : 'status-err';
+                            const icon = isOk ? '✓' : '✗';
+                            return `
+                                <div class="joint-row">
+                                    <span class="joint-name">${j.label}</span>
+                                    <span class="joint-val ${statusClass}">${icon} ${Math.round(j.current_angle)}° (Hedef: ${j.target_angle}°)</span>
+                                </div>
+                            `;
+                        }).join('');
+                    }
+                })
+                .catch(err => {});
+        }, 400);
+    </script>
+</body>
+</html>
