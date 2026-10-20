@@ -45,7 +45,7 @@ class MovementCoach:
         h, w, _ = frame.shape
         landmarks_dict, raw_landmarks = self.detector.find_pose(frame)
 
-        if raw_landmarks:
+        if raw_landmarks is not None:
             self.detector.draw_skeleton(frame, raw_landmarks)
             score, joint_results, feedback = self.evaluator.evaluate(landmarks_dict, w, h)
             
