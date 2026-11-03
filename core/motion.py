@@ -1,0 +1,98 @@
+"""
+Bir videodaki hareketi (her karedeki iskelet + açı özellikleri) çıkarır ve önbelleğe alır.
+Referans video bir kez analiz edilir; sonraki açılışlarda cache/ klasöründen anında yüklenir.
+"""
+import hashlib
+import os
+
+import cv2
+import numpy as np
+
+from core.features import compute_features, smooth_features, N_FEATURES
+from core.pose_detector import PoseDetector
+
+CACHE_VERSION = 2
+
+
+class Motion:
+    def __init__(self, video_path, kpts, fps, width, height):
+        self.video_path = video_path
+        self.kpts = kpts                 # (T,17,3), kişi yoksa conf=0
+        self.fps = float(fps) or 30.0
+        self.width, self.height = int(width), int(height)
+        self.detected = self.kpts[:, :, 2].max(axis=1) > 0
+        raw = np.stack([compute_features(k if d else None) for k, d in zip(self.kpts, self.detected)]) \
+            if len(self.kpts) else np.zeros((0, N_FEATURES), np.float32)
+        self.features_raw = raw
+        self.features = smooth_features(raw, window=5)
+
+    def __len__(self):
+        return len(self.kpts)
+
+    @property
+    def duration(self):
+        return len(self) / self.fps
+
+    def kp(self, i):
+        i = int(np.clip(i, 0, len(self) - 1))
+        return self.kpts[i] if self.detected[i] else None
+
+    def active_range(self):
+        """Kişinin göründüğü ilk ve son kare."""
+        idx = np.where(self.detected)[0]
+        if len(idx) == 0:
+            return 0, max(0, len(self) - 1)
+        return int(idx[0]), int(idx[-1])
+
+
+def _cache_path(video_path, cache_dir):
+    st = os.stat(video_path)
+    key = f"{os.path.abspath(video_path)}|{st.st_size}|{int(st.st_mtime)}|v{CACHE_VERSION}"
+    h = hashlib.md5(key.encode("utf-8")).hexdigest()[:12]
+    stem = os.path.splitext(os.path.basename(video_path))[0]
+    return os.path.join(cache_dir, f"{stem}_{h}.npz")
+
+
+def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=None, use_cache=True):
+    """
+    Videodaki her karenin iskeletini çıkarır.
+    progress_cb(oran 0..1) ilerleme bildirimi için.
+    """
+    if not os.path.exists(video_path):
+        raise FileNotFoundError(video_path)
+    os.makedirs(cache_dir, exist_ok=True)
+    cpath = _cache_path(video_path, cache_dir)
+    if use_cache and os.path.exists(cpath):
+        d = np.load(cpath)
+        if progress_cb:
+            progress_cb(1.0)
+        return Motion(video_path, d["kpts"], float(d["fps"]), int(d["w"]), int(d["h"]))
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise ValueError(f"Video açılamadı: {video_path}")
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+    det = detector or PoseDetector()
+    det.reset_tracking()
+    kpts_list = []
+    i = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        k = det.detect(frame)
+        kpts_list.append(k if k is not None else np.zeros((17, 3), np.float32))
+        i += 1
+        if progress_cb and i % 3 == 0:
+            progress_cb(min(0.999, i / total))
+    cap.release()
+
+    kpts = np.stack(kpts_list) if kpts_list else np.zeros((0, 17, 3), np.float32)
+    np.savez_compressed(cpath, kpts=kpts, fps=fps, w=w, h=h)
+    if progress_cb:
+        progress_cb(1.0)
+    return Motion(video_path, kpts, fps, w, h)

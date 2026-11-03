@@ -8,3 +8,7 @@ venv/
 *.pt
 .vscode/
 .idea/
+cache/
+results/
+videos/
+Claude outputs/

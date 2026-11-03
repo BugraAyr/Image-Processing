@@ -1,415 +1,620 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Spor & Hareket Koclugu | Pose Feedback Dashboard</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --bg-dark: #0f172a;
-            --card-bg: #1e293b;
-            --accent-green: #10b981;
-            --accent-red: #ef4444;
-            --accent-blue: #3b82f6;
-            --accent-yellow: #f59e0b;
-            --text-light: #f8fafc;
-            --text-muted: #94a3b8;
-            --border-color: #334155;
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HareketKoçu · Referans Hareket Analizi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0b0f17; --bg2:#0f1521; --card:#141b29; --card2:#192235; --line:#243049; --line2:#2e3c5a;
+  --text:#e8edf6; --muted:#8b97ad; --dim:#5f6b82;
+  --ref:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --accent:#7c5cff; --accent2:#22d3ee;
+  --radius:16px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.45}
+body{min-height:100vh;background:
+  radial-gradient(1200px 500px at 10% -10%,rgba(124,92,255,.13),transparent 60%),
+  radial-gradient(900px 500px at 100% 0%,rgba(34,211,238,.09),transparent 60%),var(--bg)}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+a{color:var(--accent2);text-decoration:none}
+.hidden{display:none!important}
 
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: 'Inter', sans-serif;
-        }
+/* header */
+header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:20px;padding:14px 28px;
+  background:rgba(11,15,23,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px;margin-right:auto}
+.logo{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 20px rgba(124,92,255,.35)}
+.brand h1{font-size:17px;font-weight:800;letter-spacing:-.2px}
+.brand p{font-size:12px;color:var(--muted)}
+.seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:4px;gap:2px}
+.seg button{padding:8px 14px;border-radius:9px;font-weight:600;color:var(--muted);font-size:13px;display:flex;gap:7px;align-items:center;white-space:nowrap}
+.seg button.on{background:var(--card2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line2)}
+.seg.sm button{padding:6px 10px;font-size:12px}
+.icon-btn{padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);color:var(--muted);font-weight:600;font-size:13px;display:flex;gap:7px;align-items:center}
+.icon-btn:hover{color:var(--text);border-color:var(--line2)}
 
-        body {
-            background-color: var(--bg-dark);
-            color: var(--text-light);
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
+main{max-width:1440px;margin:0 auto;padding:26px 28px 60px}
+.grid{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.grid>*,.res-main>*,.live-wrap>*{min-width:0}
+body{overflow-x:hidden}
+.card{background:linear-gradient(180deg,var(--card),#121827);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.card h2{font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.card .sub{color:var(--muted);font-size:12.5px;margin-bottom:14px}
+.step{width:24px;height:24px;border-radius:8px;display:inline-grid;place-items:center;font-size:12px;font-weight:800;
+  background:rgba(124,92,255,.18);color:#b9a8ff;border:1px solid rgba(124,92,255,.35)}
+.step.ref{background:rgba(56,189,248,.14);color:var(--ref);border-color:rgba(56,189,248,.35)}
 
-        header {
-            background-color: #0b1120;
-            padding: 1rem 2rem;
-            border-bottom: 1px solid var(--border-color);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
+/* video picker */
+.picker{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
+.vcard{flex:0 0 150px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg2);overflow:hidden;cursor:pointer;
+  transition:.15s;position:relative;text-align:left}
+.vcard:hover{border-color:var(--line2);transform:translateY(-2px)}
+.vcard.sel{border-color:var(--accent);box-shadow:0 0 0 3px rgba(124,92,255,.2)}
+.picker.ref .vcard.sel{border-color:var(--ref);box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+.vcard .th{height:96px;background:#000 center/cover no-repeat}
+.vcard .meta{padding:8px 10px}
+.vcard .nm{font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vcard .du{color:var(--dim);font-size:11.5px}
+.vcard .badge{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;display:none;place-items:center;background:var(--accent)}
+.picker.ref .vcard .badge{background:var(--ref)}
+.vcard.sel .badge{display:grid}
+.vcard.up{display:grid;place-items:center;color:var(--muted);border-style:dashed;min-height:142px;gap:6px;text-align:center;font-weight:600;font-size:12.5px}
+.vcard.up:hover{color:var(--text)}
 
-        .brand {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
+.setup{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.lbl{font-size:12px;color:var(--muted);font-weight:600;margin-right:4px}
+.cta{padding:13px 22px;border-radius:12px;font-weight:700;font-size:14.5px;color:white;
+  background:linear-gradient(135deg,var(--accent),#5b8cff);box-shadow:0 8px 24px rgba(124,92,255,.35);display:inline-flex;gap:9px;align-items:center}
+.cta:hover{filter:brightness(1.08)}
+.cta:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.cta.stop{background:linear-gradient(135deg,#ef4444,#f97316);box-shadow:0 8px 24px rgba(239,68,68,.3)}
+.actionbar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.toggle{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:600;font-size:12.5px;cursor:pointer;user-select:none}
+.toggle .sw{width:36px;height:20px;border-radius:20px;background:var(--line2);position:relative;transition:.2s}
+.toggle .sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:white;transition:.2s}
+.toggle.on .sw{background:var(--ok)}.toggle.on .sw::after{left:19px}
+select{background:var(--bg2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px}
 
-        .brand-badge {
-            background: linear-gradient(135deg, #3b82f6, #10b981);
-            color: white;
-            padding: 6px 14px;
-            border-radius: 8px;
-            font-weight: 800;
-            font-size: 0.9rem;
-            letter-spacing: 1px;
-        }
+/* progress */
+.progress{height:8px;border-radius:8px;background:var(--bg2);overflow:hidden;border:1px solid var(--line)}
+.progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+.stage{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:600}
+.stage span:last-child{color:var(--muted)}
 
-        .brand h1 {
-            font-size: 1.3rem;
-            font-weight: 700;
-        }
+/* results */
+.hero{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center}
+.ring{position:relative;width:150px;height:150px}
+.ring svg{transform:rotate(-90deg)}
+.ring .val{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.ring .val b{font-size:40px;font-weight:800;letter-spacing:-1px;display:block;line-height:1}
+.ring .val small{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.8px}
+.verdict{font-size:26px;font-weight:800;letter-spacing:-.4px}
+.vdesc{color:var(--muted);margin:4px 0 14px}
+.chips{display:flex;gap:10px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--bg2);border-radius:10px;padding:8px 12px;min-width:120px}
+.chip small{display:block;color:var(--dim);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.chip b{font-size:15px}
+.res-main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:20px}
+video.player{width:100%;max-height:640px;border-radius:12px;background:#000;display:block}
+.tips{display:flex;flex-direction:column;gap:10px}
+.tip{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
+.tip .n{flex:0 0 26px;height:26px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:12px;background:rgba(245,158,11,.15);color:var(--warn)}
+.ev{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.ev:hover{background:var(--bg2);border-color:var(--line)}
+.ev .t{font-variant-numeric:tabular-nums;font-weight:700;font-size:12px;padding:4px 7px;border-radius:7px;background:rgba(239,68,68,.14);color:#fca5a5;white-space:nowrap}
+.ev .m{flex:1}
+.ev .m small{display:block;color:var(--dim);font-size:11.5px}
+.sec-title{font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.6px;text-transform:uppercase;margin:4px 0 10px}
+canvas.tl{width:100%;height:150px;display:block;cursor:pointer}
+.phases{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.phase{padding:14px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
+.phase .pn{font-weight:700;font-size:13px;display:flex;justify-content:space-between}
+.phase .pt{color:var(--dim);font-size:11.5px;margin-bottom:10px}
+.bar{height:7px;border-radius:7px;background:#0b1020;overflow:hidden}
+.bar>div{height:100%;border-radius:7px}
+.phase .pi{font-size:12px;color:var(--muted);margin-top:10px;min-height:32px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
+th{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.dl{display:flex;gap:10px;flex-wrap:wrap}
 
-        .header-controls {
-            display: flex;
-            gap: 12px;
-            align-items: center;
-        }
+/* live */
+.live-wrap{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px}
+.stage-live{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:#05070b;border-radius:var(--radius);padding:12px;border:1px solid var(--line);position:relative}
+.feed{position:relative;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:9/12;display:grid;place-items:center}
+.feed img{width:100%;height:100%;object-fit:contain}
+.feed .tag{position:absolute;top:10px;left:10px;padding:5px 10px;border-radius:8px;font-weight:800;font-size:11.5px;letter-spacing:.8px;background:rgba(0,0,0,.6);border-left:3px solid var(--ref)}
+.feed .tag.me{border-color:#fff}
+.feed .ph{color:var(--dim);font-weight:600;text-align:center;padding:20px}
+.live-score{position:absolute;top:10px;right:10px;width:84px;height:84px}
+.live-score .ring{width:84px;height:84px}
+.live-score .ring .val b{font-size:22px}
+.live-score .ring .val small{font-size:8.5px}
+.banner{margin-top:14px;border-radius:14px;padding:16px 18px;display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--ok);transition:.2s}
+.banner .bt{font-size:11px;font-weight:800;letter-spacing:.8px}
+.banner .bm{font-size:20px;font-weight:700}
+.banner.warn{border-left-color:var(--warn)}.banner.warn .bt{color:var(--warn)}
+.banner.bad{border-left-color:var(--bad);background:linear-gradient(90deg,rgba(239,68,68,.12),var(--card) 60%)}.banner.bad .bt{color:var(--bad)}
+.banner.ok .bt{color:var(--ok)}
+.refprog{height:5px;border-radius:5px;background:var(--bg2);margin-top:12px;overflow:hidden}
+.refprog>div{height:100%;background:var(--ref);width:0}
+.jlist{display:flex;flex-direction:column;gap:9px}
+.jrow{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center}
+.jrow .jl{font-size:12.5px;font-weight:600}
+.jrow .jv{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.jrow .bar{grid-column:1/-1;height:5px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+.reps{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto}
+.rep{display:flex;justify-content:space-between;padding:8px 10px;border-radius:9px;background:var(--bg2);font-size:12.5px}
+.countdown{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.countdown b{font-size:120px;font-weight:800;color:white;text-shadow:0 8px 40px rgba(0,0,0,.6)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:12px}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:16px;height:4px;border-radius:3px;display:inline-block}
 
-        .btn {
-            background-color: var(--card-bg);
-            color: var(--text-light);
-            border: 1px solid var(--border-color);
-            padding: 8px 16px;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: 600;
-            font-size: 0.85rem;
-            transition: all 0.2s ease;
-        }
+/* drawer & modal */
+.overlay{position:fixed;inset:0;background:rgba(3,5,10,.6);backdrop-filter:blur(4px);z-index:40;display:flex;justify-content:flex-end}
+.drawer{width:420px;max-width:100%;height:100%;background:var(--bg2);border-left:1px solid var(--line);padding:22px;overflow:auto}
+.hitem{padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);margin-bottom:10px;cursor:pointer;display:flex;gap:12px;align-items:center}
+.hitem:hover{border-color:var(--line2)}
+.hs{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:15px}
+.modal{margin:auto;width:460px;max-width:92%;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px}
+.empty{color:var(--dim);text-align:center;padding:30px 10px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2a1215;border:1px solid #7f1d1d;color:#fecaca;padding:12px 18px;border-radius:12px;z-index:60;font-weight:600}
 
-        .btn:hover {
-            background-color: #334155;
-            border-color: #64748b;
-        }
-
-        .btn-active {
-            background: linear-gradient(135deg, #2563eb, #1d4ed8);
-            border-color: #3b82f6;
-        }
-
-        .container {
-            display: grid;
-            grid-template-columns: 1fr 380px;
-            gap: 24px;
-            padding: 24px;
-            flex: 1;
-        }
-
-        .video-section {
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-        }
-
-        .video-wrapper {
-            position: relative;
-            background-color: #000;
-            border-radius: 16px;
-            overflow: hidden;
-            border: 2px solid var(--border-color);
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 520px;
-        }
-
-        .video-wrapper img {
-            width: 100%;
-            height: auto;
-            max-height: 720px;
-            object-fit: contain;
-            display: block;
-        }
-
-        .coach-banner {
-            background: linear-gradient(135deg, #1e293b, #0f172a);
-            border: 1px solid var(--border-color);
-            border-left: 6px solid var(--accent-yellow);
-            padding: 16px 20px;
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            gap: 16px;
-        }
-
-        .coach-icon {
-            font-size: 1.8rem;
-        }
-
-        .coach-text-title {
-            font-size: 0.75rem;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-        }
-
-        .coach-text-message {
-            font-size: 1.15rem;
-            font-weight: 700;
-            color: #fbbf24;
-            margin-top: 2px;
-        }
-
-        .sidebar {
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-        }
-
-        .card {
-            background-color: var(--card-bg);
-            border-radius: 14px;
-            border: 1px solid var(--border-color);
-            padding: 18px;
-        }
-
-        .card-title {
-            font-size: 0.9rem;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            font-weight: 700;
-            margin-bottom: 12px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .score-box {
-            text-align: center;
-            padding: 15px 0;
-        }
-
-        .score-circle {
-            font-size: 3.2rem;
-            font-weight: 800;
-            color: var(--accent-green);
-            line-height: 1;
-        }
-
-        .score-label {
-            font-size: 0.85rem;
-            color: var(--text-muted);
-            margin-top: 6px;
-        }
-
-        .sports-grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 8px;
-        }
-
-        .sport-btn {
-            background-color: #0f172a;
-            border: 1px solid var(--border-color);
-            color: var(--text-light);
-            padding: 12px 14px;
-            border-radius: 10px;
-            font-weight: 600;
-            font-size: 0.9rem;
-            text-align: left;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .sport-btn:hover {
-            border-color: var(--accent-blue);
-            background-color: #1e293b;
-        }
-
-        .sport-btn.selected {
-            background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(16, 185, 129, 0.1));
-            border-color: var(--accent-blue);
-            color: #60a5fa;
-        }
-
-        .joints-list {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            max-height: 240px;
-            overflow-y: auto;
-        }
-
-        .joint-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 8px 12px;
-            background-color: #0f172a;
-            border-radius: 8px;
-            font-size: 0.82rem;
-        }
-
-        .joint-name {
-            font-weight: 600;
-        }
-
-        .joint-val {
-            font-weight: 700;
-        }
-
-        .status-ok {
-            color: var(--accent-green);
-        }
-
-        .status-err {
-            color: var(--accent-red);
-        }
-    </style>
+@media (max-width:1100px){
+  .setup,.res-main,.live-wrap{grid-template-columns:1fr}
+  .phases{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:640px){
+  header{padding:12px 16px;flex-wrap:wrap}
+  main{padding:16px}
+  .hero{grid-template-columns:1fr;justify-items:center;text-align:center}
+  .chips{justify-content:center}
+  .brand p{display:none}
+  .brand{flex:1 1 100%}
+  .seg button{padding:7px 9px;font-size:12px}
+  .chip{min-width:0;flex:1 1 40%}
+  .phases{grid-template-columns:1fr}
+  .stage-live{grid-template-columns:1fr}
+  table td:nth-child(5),table th:nth-child(5){display:none}
+}
+</style>
 </head>
 <body>
-
-    <header>
-        <div class="brand">
-            <span class="brand-badge">AI COACH</span>
-            <h1>Hareket Analizi & Geri Bildirim</h1>
-        </div>
-        <div class="header-controls">
-            <button id="voiceBtn" class="btn btn-active" onclick="toggleVoice()">🔊 Sesli Uyarı: Açık</button>
-        </div>
-    </header>
-
-    <div class="container">
-        <!-- Sol Panel: Canlı Kamera Akışı ve Koç Uyarısı -->
-        <div class="video-section">
-            <div class="video-wrapper">
-                <img src="/video_feed" alt="Canlı Kamera Akışı">
-            </div>
-
-            <div class="coach-banner">
-                <div class="coach-icon">🎯</div>
-                <div>
-                    <div class="coach-text-title">Koç Değerlendirmesi</div>
-                    <div id="coachFeedback" class="coach-text-message">Kameraya geçin ve vücudunuzu gösterin...</div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Sağ Panel: Kontroller, Skor ve Eklem Açıları -->
-        <div class="sidebar">
-            <!-- Skor Kartı -->
-            <div class="card">
-                <div class="card-title">Duruş Doğruluk Skoru</div>
-                <div class="score-box">
-                    <div id="scoreValue" class="score-circle">%0</div>
-                    <div class="score-label">Hedef Pozisyon Uyumu</div>
-                </div>
-            </div>
-
-            <!-- Spor / Egzersiz Seçici -->
-            <div class="card">
-                <div class="card-title">Egzersiz / Hareket Seç</div>
-                <div class="sports-grid">
-                    <button class="sport-btn selected" id="btn_yoga_warrior2" onclick="setExercise('yoga_warrior2')">
-                        <span>🧘 Yoga - Savaşçı 2</span>
-                        <span>❯</span>
-                    </button>
-                    <button class="sport-btn" id="btn_yoga_tree" onclick="setExercise('yoga_tree')">
-                        <span>🌳 Yoga - Ağaç Duruşu</span>
-                        <span>❯</span>
-                    </button>
-                    <button class="sport-btn" id="btn_fitness_squat" onclick="setExercise('fitness_squat')">
-                        <span>🏋️ Fitness - Squat</span>
-                        <span>❯</span>
-                    </button>
-                    <button class="sport-btn" id="btn_basketball_shot" onclick="setExercise('basketball_shot')">
-                        <span>🏀 Basketbol - Şut Formu</span>
-                        <span>❯</span>
-                    </button>
-                    <button class="sport-btn" id="btn_football_strike" onclick="setExercise('football_strike')">
-                        <span>⚽ Futbol - Vuruş Mekaniği</span>
-                        <span>❯</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Canlı Eklem Detayları -->
-            <div class="card">
-                <div class="card-title">Eklem Açıları</div>
-                <div id="jointsList" class="joints-list">
-                    <div style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 10px;">
-                        Veri bekleniyor...
-                    </div>
-                </div>
-            </div>
-        </div>
+<header>
+  <div class="brand">
+    <div class="logo">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="2"/><path d="M12 7v6l-3 7M12 13l3 7M7 10l5-2 5 2"/></svg>
     </div>
+    <div><h1>HareketKoçu</h1><p>Referans videoya göre hareket doğruluğu analizi</p></div>
+  </div>
+  <div class="seg" id="modeSeg">
+    <button data-mode="video" class="on">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>Video ile Karşılaştır</button>
+    <button data-mode="live">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M3 7h3l2-3h8l2 3h3v13H3z"/></svg>Canlı Kamera</button>
+  </div>
+  <button class="icon-btn" id="histBtn">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>Geçmiş</button>
+</header>
 
-    <script>
-        let currentExerciseKey = 'yoga_warrior2';
+<main class="grid">
+  <!-- 1. Referans -->
+  <section class="card">
+    <h2><span class="step ref">1</span>Referans (orijinal) hareket</h2>
+    <p class="sub">Doğru kabul edilen eğitmen / orijinal videoyu seç. Hareketler bu videoya göre değerlendirilir.</p>
+    <div class="picker ref" id="refPicker"></div>
+  </section>
 
-        function setExercise(key) {
-            fetch(`/api/set_exercise?key=${key}`)
-                .then(res => res.json())
-                .then(data => {
-                    document.querySelectorAll('.sport-btn').forEach(b => b.classList.remove('selected'));
-                    const activeBtn = document.getElementById(`btn_${key}`);
-                    if (activeBtn) activeBtn.classList.add('selected');
-                    currentExerciseKey = key;
-                });
-        }
+  <!-- VIDEO MODU -->
+  <div id="videoMode" class="grid">
+    <section class="card">
+      <h2><span class="step">2</span>Senin videon</h2>
+      <p class="sub">Hareketi yaptığın videoyu seç veya yükle. Farklı hızda ya da farklı anda başlaman sorun değil — sistem iki hareketi zaman olarak otomatik hizalar.</p>
+      <div class="picker" id="userPicker"></div>
+      <div style="height:16px"></div>
+      <div class="actionbar">
+        <div class="row">
+          <span class="lbl">Ayna modu</span>
+          <div class="seg sm" id="mirrorSegV">
+            <button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button>
+          </div>
+        </div>
+        <button class="cta" id="analyzeBtn" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Karşılaştırmayı Başlat</button>
+      </div>
+    </section>
 
-        function toggleVoice() {
-            fetch('/api/toggle_voice')
-                .then(res => res.json())
-                .then(data => {
-                    const btn = document.getElementById('voiceBtn');
-                    if (data.voice_enabled) {
-                        btn.textContent = "🔊 Sesli Uyarı: Açık";
-                        btn.classList.add('btn-active');
-                    } else {
-                        btn.textContent = "🔇 Sesli Uyarı: Kapalı";
-                        btn.classList.remove('btn-active');
-                    }
-                });
-        }
+    <section class="card hidden" id="progressCard">
+      <div class="stage"><span id="stageText">Başlatılıyor</span><span id="stagePct">0%</span></div>
+      <div class="progress"><div id="progBar"></div></div>
+    </section>
 
-        // Periyodik Durum Güncelleme (Her 400ms)
-        setInterval(() => {
-            fetch('/api/status')
-                .then(res => res.json())
-                .then(data => {
-                    // Skor güncelle
-                    const scoreElem = document.getElementById('scoreValue');
-                    scoreElem.textContent = `%${data.score}`;
-                    if (data.score >= 80) {
-                        scoreElem.style.color = 'var(--accent-green)';
-                    } else if (data.score >= 50) {
-                        scoreElem.style.color = 'var(--accent-yellow)';
-                    } else {
-                        scoreElem.style.color = 'var(--accent-red)';
-                    }
+    <div id="results" class="grid hidden">
+      <section class="card hero">
+        <div class="ring" id="mainRing"></div>
+        <div>
+          <div class="verdict" id="verdict">—</div>
+          <div class="vdesc" id="verdictDesc"></div>
+          <div class="chips" id="chips"></div>
+        </div>
+      </section>
 
-                    // Koç mesajı
-                    document.getElementById('coachFeedback').textContent = data.feedback;
+      <div class="res-main">
+        <section class="card">
+          <div class="sec-title">Yan yana karşılaştırma</div>
+          <video class="player" id="resVideo" controls playsinline></video>
+          <div class="legend">
+            <span><i style="background:var(--ref)"></i>Referans iskelet / hayalet</span>
+            <span><i style="background:var(--ok)"></i>Doğru</span>
+            <span><i style="background:var(--warn)"></i>Küçük sapma</span>
+            <span><i style="background:var(--bad)"></i>Hatalı</span>
+          </div>
+        </section>
+        <section class="card">
+          <div class="sec-title">Öne çıkan düzeltmeler</div>
+          <div class="tips" id="tips"></div>
+          <div style="height:18px"></div>
+          <div class="sec-title">Hata anları <span style="text-transform:none;font-weight:500;color:var(--dim)">(tıkla → videoda git)</span></div>
+          <div id="events"></div>
+        </section>
+      </div>
 
-                    // Eklem listesi
-                    const jointsContainer = document.getElementById('jointsList');
-                    if (data.joints && data.joints.length > 0) {
-                        jointsContainer.innerHTML = data.joints.map(j => {
-                            const isOk = j.status === 'CORRECT';
-                            const statusClass = isOk ? 'status-ok' : 'status-err';
-                            const icon = isOk ? '✓' : '✗';
-                            return `
-                                <div class="joint-row">
-                                    <span class="joint-name">${j.label}</span>
-                                    <span class="joint-val ${statusClass}">${icon} ${Math.round(j.current_angle)}° (Hedef: ${j.target_angle}°)</span>
-                                </div>
-                            `;
-                        }).join('');
-                    }
-                })
-                .catch(err => {});
-        }, 400);
-    </script>
+      <section class="card">
+        <div class="sec-title">Zaman çizelgesi — kare kare benzerlik</div>
+        <canvas class="tl" id="timeline"></canvas>
+      </section>
+
+      <section class="card">
+        <div class="sec-title">Hareket fazları</div>
+        <div class="phases" id="phases"></div>
+      </section>
+
+      <section class="card">
+        <div class="sec-title">Eklem bazında analiz</div>
+        <table><thead><tr><th>Eklem</th><th style="width:34%">Uyum</th><th>Ort. sapma</th><th>Hatalı kare</th><th>Öneri</th></tr></thead>
+          <tbody id="jointTable"></tbody></table>
+        <div style="height:16px"></div>
+        <div class="dl" id="downloads"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- CANLI MOD -->
+  <div id="liveMode" class="grid hidden">
+    <section class="card">
+      <h2><span class="step">2</span>Canlı ayarlar</h2>
+      <p class="sub">Soldaki referans video oynarken sen de aynı hareketi kameranın karşısında yap. Önce 3 saniyelik geri sayım olur; referans bittiğinde tekrar başlar.</p>
+      <div class="actionbar">
+        <div class="row" style="gap:18px">
+          <div class="row"><span class="lbl">Kaynak</span><select id="sourceSel"></select></div>
+          <div class="row"><span class="lbl">Hız</span>
+            <div class="seg sm" id="speedSeg"><button data-v="0.5">0.5×</button><button data-v="0.75">0.75×</button><button data-v="1" class="on">1×</button></div></div>
+          <div class="row"><span class="lbl">Ayna</span>
+            <div class="seg sm" id="mirrorSegL"><button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button></div></div>
+          <div class="toggle on" id="voiceToggle"><span class="sw"></span>Sesli uyarı</div>
+        </div>
+        <button class="cta" id="liveBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Başlat</button>
+      </div>
+    </section>
+
+    <div class="live-wrap">
+      <div>
+        <div class="stage-live">
+          <div class="feed"><span class="tag">REFERANS</span><div class="ph" id="refPh">Başlat'a bas</div><img id="refFeed" class="hidden" alt=""></div>
+          <div class="feed"><span class="tag me">SEN</span><div class="ph" id="userPh">Kamera görüntüsü burada</div><img id="userFeed" class="hidden" alt="">
+            <div class="live-score"><div class="ring" id="liveRing"></div></div></div>
+          <div class="countdown hidden" id="cdBox"><b id="cdNum">3</b></div>
+        </div>
+        <div class="refprog"><div id="refProg"></div></div>
+        <div class="banner ok" id="banner"><div><div class="bt" id="bannerTag">KOÇ</div><div class="bm" id="bannerMsg">Hazır olduğunda başlat.</div></div></div>
+      </div>
+      <div class="grid" style="align-content:start">
+        <section class="card">
+          <div class="sec-title" style="display:flex;justify-content:space-between">Eklemler <span id="liveMeta" style="text-transform:none;color:var(--dim);font-weight:500"></span></div>
+          <div class="jlist" id="liveJoints"><div class="empty">Henüz veri yok</div></div>
+        </section>
+        <section class="card">
+          <div class="sec-title">Benzerlik geçmişi</div>
+          <canvas id="spark" style="width:100%;height:90px;display:block"></canvas>
+        </section>
+        <section class="card">
+          <div class="sec-title">Tekrarlar</div>
+          <div class="reps" id="reps"><div class="empty" style="padding:10px">Tamamlanan tekrar yok</div></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<input type="file" id="fileInput" accept="video/*" class="hidden">
+
+<div class="overlay hidden" id="histOverlay">
+  <div class="drawer">
+    <div class="row" style="justify-content:space-between;margin-bottom:16px"><h2 style="font-size:16px">Geçmiş analizler</h2>
+      <button class="icon-btn" id="histClose">Kapat</button></div>
+    <div id="histList"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="sumOverlay" style="justify-content:center;align-items:center">
+  <div class="modal">
+    <h2 style="font-size:18px;margin-bottom:4px">Oturum özeti</h2>
+    <p style="color:var(--muted);margin-bottom:16px">Canlı karşılaştırma sonuçların</p>
+    <div id="sumBody"></div>
+    <div style="height:16px"></div>
+    <button class="cta" id="sumClose" style="width:100%;justify-content:center">Tamam</button>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = { videos: [], ref: null, user: null, mode: 'video', mirrorV: 'auto', mirrorL: 'auto', speed: 1,
+  voice: true, uploadTarget: null, job: null, report: null, liveTimer: null, lastAlert: 0, liveRunning: false };
+const COLORS = { ok: '#22c55e', warn: '#f59e0b', bad: '#ef4444' };
+const scoreColor = s => s == null ? '#5f6b82' : s >= 75 ? COLORS.ok : s >= 50 ? COLORS.warn : COLORS.bad;
+const fmtT = t => { const m = Math.floor(t / 60), s = (t % 60).toFixed(1); return `${m}:${s.padStart(4, '0')}`; };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function toast(msg) {
+  const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg;
+  document.body.appendChild(d); setTimeout(() => d.remove(), 4500);
+}
+
+function ringSVG(el, score, size = 150, stroke = 12, label = 'BENZERLİK') {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, v = score == null ? 0 : Math.max(0, Math.min(100, score));
+  el.innerHTML = `<svg width="${size}" height="${size}"><circle cx="${size/2}" cy="${size/2}" r="${r}" stroke="#1d2638" stroke-width="${stroke}" fill="${size < 100 ? 'rgba(8,10,16,.75)' : 'none'}"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" stroke="${scoreColor(score)}" stroke-width="${stroke}" fill="none" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}" style="transition:stroke-dashoffset .5s"/></svg>
+    <div class="val"><div><b style="color:${scoreColor(score)}">${score == null ? '--' : Math.round(score)}</b><small>${label}</small></div></div>`;
+}
+
+/* ---------------- videolar */
+async function loadVideos(selectName, target) {
+  const r = await fetch('/api/videos'); state.videos = await r.json();
+  if (!state.ref) state.ref = (state.videos.find(v => /orij|ref|egitmen|original/i.test(v.name)) || state.videos[0] || {}).name || null;
+  if (!state.user) state.user = (state.videos.find(v => v.name !== state.ref) || {}).name || null;
+  if (selectName && target) state[target] = selectName;
+  renderPicker('#refPicker', 'ref'); renderPicker('#userPicker', 'user'); renderSources(); updateButtons();
+}
+function renderPicker(sel, key) {
+  const el = $(sel); el.innerHTML = '';
+  state.videos.forEach(v => {
+    const b = document.createElement('button'); b.className = 'vcard' + (state[key] === v.name ? ' sel' : '');
+    b.innerHTML = `<div class="th" style="background-image:url('/api/thumb/${encodeURIComponent(v.name)}')"></div>
+      <div class="meta"><div class="nm" title="${esc(v.name)}">${esc(v.name)}</div><div class="du">${v.duration} sn · ${v.width}×${v.height}</div></div>
+      <div class="badge"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3.5"><path d="M5 12l5 5 9-10"/></svg></div>`;
+    b.onclick = () => { state[key] = v.name; renderPicker(sel, key); updateButtons(); };
+    el.appendChild(b);
+  });
+  const up = document.createElement('button'); up.className = 'vcard up';
+  up.innerHTML = `<div><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg><div>Video yükle</div></div>`;
+  up.onclick = () => { state.uploadTarget = key; $('#fileInput').click(); };
+  el.appendChild(up);
+}
+function renderSources() {
+  const s = $('#sourceSel'), cur = s.value;
+  s.innerHTML = `<option value="camera:0">📷 Kamera 0 (varsayılan)</option><option value="camera:1">📷 Kamera 1</option>` +
+    state.videos.map(v => `<option value="${esc(v.name)}">🎞 ${esc(v.name)} (kamera yerine)</option>`).join('');
+  if (cur) s.value = cur;
+}
+function updateButtons() { $('#analyzeBtn').disabled = !(state.ref && state.user) || !!state.job; }
+
+$('#fileInput').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  const btns = document.querySelectorAll('.vcard.up div div'); btns.forEach(b => b.textContent = 'Yükleniyor...');
+  const r = await fetch('/api/upload', { method: 'POST', body: fd }); const j = await r.json();
+  e.target.value = '';
+  if (j.error) { toast(j.error); }
+  await loadVideos(j.name, state.uploadTarget);
+};
+
+/* ---------------- mod & segmentler */
+function seg(sel, cb) {
+  document.querySelectorAll(sel + ' button').forEach(b => b.onclick = () => {
+    document.querySelectorAll(sel + ' button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset);
+  });
+}
+seg('#modeSeg', d => { state.mode = d.mode; $('#videoMode').classList.toggle('hidden', d.mode !== 'video'); $('#liveMode').classList.toggle('hidden', d.mode !== 'live'); });
+seg('#mirrorSegV', d => state.mirrorV = d.v);
+seg('#mirrorSegL', d => state.mirrorL = d.v);
+seg('#speedSeg', d => state.speed = parseFloat(d.v));
+$('#voiceToggle').onclick = () => { state.voice = !state.voice; $('#voiceToggle').classList.toggle('on', state.voice); };
+
+/* ---------------- çevrimdışı analiz */
+$('#analyzeBtn').onclick = async () => {
+  if (state.ref === state.user && !confirm('Referans ve senin videon aynı. Yine de karşılaştırılsın mı?')) return;
+  $('#progressCard').classList.remove('hidden'); $('#results').classList.add('hidden');
+  const r = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reference: state.ref, user: state.user, mirror: state.mirrorV }) });
+  const j = await r.json(); state.job = j.job_id; updateButtons(); pollJob();
+};
+async function pollJob() {
+  const r = await fetch('/api/jobs/' + state.job); const j = await r.json();
+  $('#stageText').textContent = j.stage; $('#stagePct').textContent = Math.round(j.progress * 100) + '%';
+  $('#progBar').style.width = (j.progress * 100) + '%';
+  if (j.status === 'running') return setTimeout(pollJob, 400);
+  state.job = null; updateButtons();
+  if (j.status === 'error') { $('#progressCard').classList.add('hidden'); return toast('Analiz hatası: ' + j.error); }
+  setTimeout(() => $('#progressCard').classList.add('hidden'), 400);
+  showReport(j.result);
+}
+
+function showReport(rep) {
+  state.report = rep; $('#results').classList.remove('hidden');
+  ringSVG($('#mainRing'), rep.overall_score);
+  $('#verdict').textContent = rep.verdict; $('#verdict').style.color = scoreColor(rep.overall_score);
+  $('#verdictDesc').textContent = `${rep.verdict_desc}  ·  ${rep.user} → ${rep.reference}`;
+  const t = rep.tempo || {};
+  $('#chips').innerHTML = [
+    ['Poz uyumu', rep.pose_score != null ? '%' + Math.round(rep.pose_score) : '--'],
+    ['Hareket genliği', rep.range_of_motion != null ? '%' + Math.round(rep.range_of_motion) : '--'],
+    ['Süre (sen / ref)', `${t.user_sec}s / ${t.ref_sec}s`],
+    ['Ayna modu', rep.mirrored ? 'Evet' : 'Hayır'],
+  ].map(([a, b]) => `<div class="chip"><small>${a}</small><b>${b}</b></div>`).join('') +
+    `<div class="chip" style="flex-basis:100%"><small>Tempo</small><b style="font-size:13.5px;font-weight:600">${esc(t.message)}</b></div>`;
+
+  const v = $('#resVideo');
+  if (rep.video) { v.src = '/results/' + encodeURIComponent(rep.video); v.classList.remove('hidden'); } else v.classList.add('hidden');
+
+  $('#tips').innerHTML = rep.tips && rep.tips.length ? rep.tips.map((x, i) => `<div class="tip"><div class="n">${i + 1}</div><div>${esc(x)}</div></div>`).join('')
+    : `<div class="tip"><div class="n" style="background:rgba(34,197,94,.15);color:var(--ok)">✓</div><div>Belirgin bir hata yok. Harika iş!</div></div>`;
+  $('#events').innerHTML = rep.events && rep.events.length ? rep.events.map(e => `<div class="ev" data-t="${e.start}"><span class="t">${fmtT(e.start)}</span>
+      <div class="m">${esc(e.message)}<small>${esc(e.joint)} · ${(e.end - e.start).toFixed(1)} sn · benzerlik %${Math.round(e.score)}</small></div></div>`).join('')
+    : '<div class="empty" style="padding:10px">Uzun süreli hata anı yok</div>';
+  document.querySelectorAll('.ev').forEach(e => e.onclick = () => { v.currentTime = +e.dataset.t; v.play(); });
+
+  $('#phases').innerHTML = rep.phases.map(p => `<div class="phase"><div class="pn"><span>${p.name}</span><span style="color:${scoreColor(p.score)}">${p.score == null ? '--' : '%' + Math.round(p.score)}</span></div>
+      <div class="pt">Referans ${p.ref_start}s – ${p.ref_end}s</div>
+      <div class="bar"><div style="width:${p.score || 0}%;background:${scoreColor(p.score)}"></div></div>
+      <div class="pi">${p.top_issue ? '⚠ ' + esc(p.top_issue) : (p.score != null ? '✓ Sorun yok' : 'Veri yok')}</div></div>`).join('');
+
+  $('#jointTable').innerHTML = rep.joints.map(j => `<tr><td><b>${esc(j.label)}</b></td>
+      <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="bar" style="flex:1"><div style="width:${j.score}%;background:${scoreColor(j.score)}"></div></div><span class="num">%${Math.round(j.score)}</span></div></td>
+      <td class="num">${j.mean_error}°</td><td class="num">%${Math.round(j.wrong_ratio)}</td><td style="color:var(--muted)">${j.tip ? esc(j.tip) : '—'}</td></tr>`).join('');
+
+  $('#downloads').innerHTML = (rep.video ? `<a class="icon-btn" href="/results/${encodeURIComponent(rep.video)}" download>⬇ Karşılaştırma videosu</a>` : '') +
+    (rep.report_file ? `<a class="icon-btn" href="/results/${encodeURIComponent(rep.report_file)}" download>⬇ Rapor (JSON)</a>` : '');
+  drawTimeline();
+  $('#results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function drawTimeline() {
+  const rep = state.report; if (!rep) return;
+  const cv = $('#timeline'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const tl = rep.timeline, n = tl.length, dur = tl.length ? tl[n - 1].t + 1 / rep.fps : 1;
+  const pl = 34, pr = 8, pt = 8, pb = 22, iw = W - pl - pr, ih = H - pt - pb;
+  const X = t => pl + iw * t / dur, Y = s => pt + ih * (1 - s / 100);
+  g.font = '11px Inter'; g.fillStyle = '#5f6b82';
+  [0, 50, 75, 100].forEach(s => { g.strokeStyle = '#1d2638'; g.beginPath(); g.moveTo(pl, Y(s)); g.lineTo(W - pr, Y(s)); g.stroke(); g.fillText(s, 6, Y(s) + 4); });
+  for (let k = 0; k <= Math.floor(dur); k++) g.fillText(k + 's', X(k) - 6, H - 6);
+  // event bands
+  (rep.events || []).forEach(e => { g.fillStyle = 'rgba(239,68,68,.12)'; g.fillRect(X(e.start), pt, X(e.end) - X(e.start), ih); });
+  // bars
+  const bw = Math.max(1, iw / n);
+  tl.forEach(p => { if (p.score == null) { g.fillStyle = '#151c2b'; g.fillRect(X(p.t), pt, bw, ih); return; }
+    g.fillStyle = scoreColor(p.score) + '55'; g.fillRect(X(p.t), Y(p.score), bw, ih - (Y(p.score) - pt)); });
+  g.strokeStyle = '#e8edf6'; g.lineWidth = 1.6; g.beginPath(); let st = false;
+  tl.forEach(p => { if (p.score == null) { st = false; return; } if (!st) { g.moveTo(X(p.t), Y(p.score)); st = true; } else g.lineTo(X(p.t), Y(p.score)); });
+  g.stroke();
+  const v = $('#resVideo'); if (v && v.currentTime) { g.strokeStyle = '#22d3ee'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(v.currentTime), pt); g.lineTo(X(v.currentTime), pt + ih); g.stroke(); }
+  cv.onclick = e => { const r = cv.getBoundingClientRect(); const t = (e.clientX - r.left - pl) / iw * dur; if (t >= 0) { v.currentTime = t; } };
+}
+$('#resVideo').addEventListener('timeupdate', drawTimeline);
+window.addEventListener('resize', drawTimeline);
+
+/* ---------------- geçmiş */
+$('#histBtn').onclick = async () => {
+  $('#histOverlay').classList.remove('hidden');
+  const r = await fetch('/api/history'); const items = await r.json();
+  $('#histList').innerHTML = items.length ? items.map(h => `<div class="hitem" data-f="${esc(h.report_file)}">
+     <div class="hs" style="background:${scoreColor(h.overall_score)}22;color:${scoreColor(h.overall_score)}">${h.overall_score == null ? '--' : Math.round(h.overall_score)}</div>
+     <div style="flex:1;min-width:0"><b>${esc(h.user)}</b> <span style="color:var(--dim)">→ ${esc(h.reference)}</span>
+     <div style="color:var(--muted);font-size:12px">${esc(h.verdict)} · ${new Date(h.created * 1000).toLocaleString('tr-TR')}</div></div></div>`).join('')
+    : '<div class="empty">Henüz analiz yok</div>';
+  document.querySelectorAll('.hitem').forEach(el => el.onclick = async () => {
+    const r = await fetch('/api/report/' + encodeURIComponent(el.dataset.f)); const rep = await r.json();
+    $('#histOverlay').classList.add('hidden');
+    document.querySelector('#modeSeg [data-mode=video]').click(); showReport(rep);
+  });
+};
+$('#histClose').onclick = () => $('#histOverlay').classList.add('hidden');
+$('#histOverlay').onclick = e => { if (e.target.id === 'histOverlay') $('#histOverlay').classList.add('hidden'); };
+
+/* ---------------- canlı mod */
+function speak(text) {
+  if (!state.voice || !('speechSynthesis' in window) || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'tr-TR'; u.rate = 1.05;
+  const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith('tr')); if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+$('#liveBtn').onclick = async () => {
+  if (state.liveRunning) return stopLive();
+  if (!state.ref) return toast('Önce referans video seç');
+  const r = await fetch('/api/live/start', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reference: state.ref, source: $('#sourceSel').value, speed: state.speed, mirror: state.mirrorL, loop: true }) });
+  if (!r.ok) return toast('Başlatılamadı');
+  state.liveRunning = true; state.lastAlert = 0;
+  $('#liveBtn').classList.add('stop'); $('#liveBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Durdur';
+  const ts = Date.now();
+  $('#refFeed').src = '/live/ref.mjpg?' + ts; $('#userFeed').src = '/live/user.mjpg?' + ts;
+  $('#refFeed').classList.remove('hidden'); $('#userFeed').classList.remove('hidden');
+  $('#refPh').classList.add('hidden'); $('#userPh').classList.add('hidden');
+  state.liveTimer = setInterval(pollLive, 250);
+};
+async function stopLive(fromServer) {
+  clearInterval(state.liveTimer); state.liveRunning = false;
+  $('#liveBtn').classList.remove('stop'); $('#liveBtn').innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Başlat';
+  let summary = null;
+  if (!fromServer) { const r = await fetch('/api/live/stop', { method: 'POST' }); summary = (await r.json()).summary; }
+  else { const r = await fetch('/api/live/status'); summary = (await r.json()).summary; }
+  $('#refFeed').src = ''; $('#userFeed').src = '';
+  ['#refFeed', '#userFeed'].forEach(s => $(s).classList.add('hidden')); ['#refPh', '#userPh'].forEach(s => $(s).classList.remove('hidden'));
+  $('#cdBox').classList.add('hidden');
+  if (summary) showSummary(summary);
+}
+function showSummary(s) {
+  $('#sumBody').innerHTML = `<div class="row" style="gap:18px"><div class="ring" id="sumRing" style="width:110px;height:110px"></div>
+    <div><div style="color:var(--muted)">Ortalama benzerlik</div><div class="verdict" style="color:${scoreColor(s.average)}">${s.average == null ? '--' : '%' + Math.round(s.average)}</div>
+    <div style="color:var(--muted)">${s.reps.length} tekrar</div></div></div>
+    <div style="height:14px"></div><div class="sec-title">En sık uyarılar</div>
+    ${s.top_issues.length ? s.top_issues.map(i => `<div class="rep"><span>${esc(i.message)}</span><span style="color:var(--dim)">${i.count}</span></div>`).join('') : '<div class="empty" style="padding:8px">Uyarı yok 🎉</div>'}`;
+  ringSVG($('#sumRing'), s.average, 110, 10);
+  $('#sumOverlay').classList.remove('hidden');
+}
+$('#sumClose').onclick = () => $('#sumOverlay').classList.add('hidden');
+
+async function pollLive() {
+  let st; try { st = await (await fetch('/api/live/status')).json(); } catch (e) { return; }
+  if (st.phase === 'error') { toast(st.error || 'Canlı mod hatası'); return stopLive(true); }
+  if (st.phase === 'finished') return stopLive(true);
+  if (st.phase === 'loading') {
+    $('#bannerTag').textContent = 'HAZIRLANIYOR'; $('#bannerMsg').textContent = `Referans analiz ediliyor... %${Math.round((st.progress || 0) * 100)}`;
+    $('#banner').className = 'banner warn'; return;
+  }
+  $('#cdBox').classList.toggle('hidden', !st.countdown); if (st.countdown) $('#cdNum').textContent = st.countdown;
+  ringSVG($('#liveRing'), st.score, 84, 8, 'UYUM');
+  $('#refProg').style.width = (st.ref_progress * 100) + '%';
+  const lvl = st.level || 'ok';
+  $('#banner').className = 'banner ' + lvl;
+  $('#bannerTag').textContent = st.countdown ? 'HAZIRLAN' : lvl === 'bad' ? 'UYARI' : lvl === 'warn' ? 'İPUCU' : 'DOĞRU';
+  $('#bannerMsg').textContent = st.countdown ? 'Referanstaki başlangıç pozisyonunu al' : st.feedback;
+  $('#liveMeta').textContent = `${st.fps} fps${st.mirrored ? ' · ayna' : ''}`;
+  if (st.alert_id && st.alert_id !== state.lastAlert) { state.lastAlert = st.alert_id; speak(st.alert_text); }
+  $('#liveJoints').innerHTML = st.joints && st.joints.length ? st.joints.map(j => {
+    const pct = Math.max(4, 100 - Math.min(100, Math.abs(j.diff) * 2)); return `<div class="jrow">
+      <span class="jl"><span class="dot" style="background:${COLORS[j.status]}"></span>${esc(j.label)}</span>
+      <span class="jv">${Math.round(j.user)}° / ${Math.round(j.ref)}°</span>
+      <div class="bar"><div style="width:${pct}%;background:${COLORS[j.status]}"></div></div></div>`; }).join('')
+    : `<div class="empty">${st.person ? 'Eklemler net değil' : 'Kişi algılanmadı'}</div>`;
+  $('#reps').innerHTML = st.reps.length ? st.reps.slice().reverse().map(r => `<div class="rep"><span>Tekrar ${r.rep}${r.top_issue ? ` <span style="color:var(--dim)">· ${esc(r.top_issue)}</span>` : ''}</span>
+      <b style="color:${scoreColor(r.score)}">%${Math.round(r.score)}</b></div>`).join('') : '<div class="empty" style="padding:10px">Tamamlanan tekrar yok</div>';
+  drawSpark(st.history || []);
+}
+function drawSpark(h) {
+  const cv = $('#spark'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  g.strokeStyle = '#1d2638'; [25, 50, 75].forEach(s => { const y = H * (1 - s / 100); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); });
+  if (h.length < 2) return; const N = 180, d = h.slice(-N);
+  const grd = g.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, 'rgba(34,211,238,.35)'); grd.addColorStop(1, 'rgba(34,211,238,0)');
+  g.beginPath(); d.forEach((s, i) => { const x = W * i / (N - 1), y = H * (1 - s / 100); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.strokeStyle = '#22d3ee'; g.lineWidth = 1.8; g.stroke();
+  g.lineTo(W * (d.length - 1) / (N - 1), H); g.lineTo(0, H); g.fillStyle = grd; g.fill();
+}
+
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+loadVideos();
+</script>
 </body>
 </html>
