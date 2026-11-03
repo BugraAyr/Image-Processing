@@ -94,4 +94,4 @@ coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tab
 
 ## Rapor
 
-Ders proje raporu: [docs/HareketKocu_Ders_Raporu.pdf](docs/HareketKocu_Ders_Raporu.pdf)
+Ders proje raporu (1 sayfa): [docs/HareketKocu_Rapor.pdf](docs/HareketKocu_Rapor.pdf)
