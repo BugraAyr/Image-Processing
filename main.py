@@ -33,12 +33,14 @@ def run_offline(args):
         sys.stdout.write(f"\r{stage:<42} [{bar:<30}] {int(p * 100):3d}%")
         sys.stdout.flush()
 
-    rep = analyze_videos(args.ref, args.user, "results", "cache", cb, mirror=args.mirror)
+    rep = analyze_videos(args.ref, args.user, "results", "cache", cb, mirror=args.mirror,
+                         strictness=args.level, slow=args.slow, pause_on_errors=not args.no_pause)
     print("\n")
     print("=" * 60)
     print(f" SONUÇ: %{rep['overall_score']}  ->  {rep['verdict']}")
     print(f" {rep['verdict_desc']}")
-    print(f" Poz uyumu: %{rep['pose_score']}   Hareket genliği: %{rep['range_of_motion']}   Ayna: {rep['mirrored']}")
+    print(f" Poz: %{rep['pose_score']}   Zamanlama: %{rep['timing_score']}   "
+          f"Hareket genliği: %{rep['range_of_motion']}   Ayna: {rep['mirrored']}")
     print(f" Tempo: {rep['tempo']['message']}")
     print("-" * 60)
     for p in rep["phases"]:
@@ -62,7 +64,8 @@ def run_live(args, source):
     from ui import render as R
 
     voice = SoundAlertManager(cooldown_seconds=3.0, enabled=not args.no_voice)
-    s = LiveSession(args.ref, source, speed=args.speed, mirror=args.mirror, loop=True, cache_dir="cache")
+    s = LiveSession(args.ref, source, speed=args.speed, mirror=args.mirror, loop=True, cache_dir="cache",
+                    strictness=args.level)
     s.start()
     win = "AI Hareket Kocu - Referans | Sen"
     cv2.namedWindow(win, cv2.WINDOW_NORMAL)
@@ -157,6 +160,10 @@ def main():
     ap.add_argument("--speed", type=float, default=1.0, help="Canlı modda referans hızı (0.5, 0.75, 1)")
     ap.add_argument("--mirror", default="auto", choices=["auto", "on", "off"], help="Ayna modu")
     ap.add_argument("--no_voice", action="store_true", help="Sesli uyarıyı kapat")
+    ap.add_argument("--level", default="normal", choices=["easy", "normal", "hard"],
+                    help="Değerlendirme katılığı: easy (başlangıç) / normal / hard (ileri)")
+    ap.add_argument("--slow", type=float, default=0.5, help="Karşılaştırma videosu hızı (0.25 / 0.5 / 1)")
+    ap.add_argument("--no_pause", action="store_true", help="Karşılaştırma videosu hata anlarında durmasın")
     ap.add_argument("--mode", default=None, help="Eski kural tabanlı mod (örn. fitness_squat)")
     ap.add_argument("--source", default="0", help="Eski mod için kaynak")
     args = ap.parse_args()

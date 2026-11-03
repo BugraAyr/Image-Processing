@@ -4,22 +4,40 @@ Referans hareket ile kullanıcı hareketini karşılaştıran motor.
 - compare_frame: tek bir kullanıcı pozunu tek bir referans pozuyla kıyaslar (eklem bazlı puan + uyarı)
 - dtw_align:     iki hareket dizisini zaman olarak hizalar (biri daha hızlı/yavaş yapsa bile)
 """
+from collections import namedtuple
+
 import numpy as np
 
 from core.features import FEATURES, FEATURE_WEIGHTS, N_FEATURES
 
 # Açı farkı eşikleri (derece)
-TOL_OK = 12.0     # bu farka kadar "doğru" kabul edilir
-TOL_WARN = 28.0   # bu farka kadar "küçük hata" (sarı), üzeri "hatalı" (kırmızı)
-ZERO_AT = 50.0    # bu fark ve üzeri eklem puanı 0
+#   ok   : bu farka kadar "doğru" kabul edilir
+#   warn : bu farka kadar "küçük hata" (sarı), üzeri "hatalı" (kırmızı)
+#   zero : bu fark ve üzeri eklem puanı 0
+Tolerance = namedtuple("Tolerance", "ok warn zero")
+# AIFit (CVPR'21) yaklaşımındaki "strictness" parametresi gibi: seviye ve poz tahmin
+# doğruluğuna göre geri bildirimin ne kadar katı olacağı ayarlanabilir.
+TOLERANCES = {
+    "easy": Tolerance(18.0, 38.0, 65.0),    # Başlangıç
+    "normal": Tolerance(12.0, 28.0, 50.0),  # Orta
+    "hard": Tolerance(8.0, 20.0, 38.0),     # İleri
+}
+DEFAULT_TOL = TOLERANCES["normal"]
+TOL_OK, TOL_WARN, ZERO_AT = DEFAULT_TOL  # geriye dönük uyumluluk
 MIN_COMMON = 3    # puan hesaplamak için ortak görünen en az eklem sayısı
 
 STATUS_OK, STATUS_WARN, STATUS_BAD = "ok", "warn", "bad"
 
 
-def joint_similarity(err):
+def get_tolerance(level):
+    if isinstance(level, Tolerance):
+        return level
+    return TOLERANCES.get(level or "normal", DEFAULT_TOL)
+
+
+def joint_similarity(err, tol=DEFAULT_TOL):
     """Mutlak açı farkını 0..1 benzerliğe çevirir."""
-    return np.clip(1.0 - (err - TOL_OK) / (ZERO_AT - TOL_OK), 0.0, 1.0)
+    return np.clip(1.0 - (err - tol.ok) / (tol.zero - tol.ok), 0.0, 1.0)
 
 
 def combine(sims, weights):
@@ -32,21 +50,21 @@ def combine(sims, weights):
     return float(100.0 * (1.0 - np.sqrt(np.sum(pen ** 2 * weights) / np.sum(weights))))
 
 
-def status_of(err):
-    if err <= TOL_OK + 3:
+def status_of(err, tol=DEFAULT_TOL):
+    if err <= tol.ok + 3:
         return STATUS_OK
-    if err <= TOL_WARN:
+    if err <= tol.warn:
         return STATUS_WARN
     return STATUS_BAD
 
 
-def frame_score(user_feat, ref_feat):
+def frame_score(user_feat, ref_feat, tol=DEFAULT_TOL):
     """Hızlı skaler skor (0..100) veya ortak eklem yoksa NaN."""
     m = ~np.isnan(user_feat) & ~np.isnan(ref_feat)
     if m.sum() < MIN_COMMON:
         return np.nan
     err = np.abs(user_feat[m] - ref_feat[m])
-    return combine(joint_similarity(err), FEATURE_WEIGHTS[m])
+    return combine(joint_similarity(err, tol), FEATURE_WEIGHTS[m])
 
 
 _ID_INDEX = {f["id"]: i for i, f in enumerate(FEATURES)}
@@ -60,7 +78,7 @@ def _swap_side(fid):
 MIRROR_PARTNER = [_ID_INDEX.get(_swap_side(f["id"]), i) for i, f in enumerate(FEATURES)]
 
 
-def compare_frame(user_feat, ref_feat, mirrored=False):
+def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL):
     """
     mirrored=True ise kullanıcı referansın ayna görüntüsünü yapıyordur; çıktıdaki eklem
     isimleri ve uyarılar kullanıcının KENDİ sol/sağ tarafına göre verilir.
@@ -80,14 +98,14 @@ def compare_frame(user_feat, ref_feat, mirrored=False):
             continue
         diff = float(u - r)
         err = abs(diff)
-        st = status_of(err)
+        st = status_of(err, tol)
         msg = None
         if st != STATUS_OK:
             msg = f["low"] if diff < 0 else f["high"]
             weighted = err * f["weight"]
             if weighted > worst_val:
-                worst_val, worst = weighted, (f, msg, err)
-        sims.append(float(joint_similarity(err)))
+                worst_val, worst = weighted, (f, msg, err, float(u), float(r))
+        sims.append(float(joint_similarity(err, tol)))
         ws.append(f["weight"])
         joints.append({
             "id": f["id"], "label": f["label"],
@@ -96,19 +114,22 @@ def compare_frame(user_feat, ref_feat, mirrored=False):
         })
 
     if len(joints) < MIN_COMMON:
-        return {"score": None, "joints": joints, "feedback": None, "worst_id": None, "level": None}
+        return {"score": None, "joints": joints, "feedback": None, "worst_id": None, "level": None,
+                "worst": None}
 
     score = combine(sims, ws)
-    feedback, worst_id = None, None
+    feedback, worst_id, worst_info = None, None, None
     if worst is not None:
-        f, msg, err = worst
+        f, msg, err, uu, rr = worst
         feedback = f"{msg} (~{int(round(err))}°)"
         worst_id = f["id"]
+        worst_info = {"id": f["id"], "label": f["label"], "message": msg,
+                      "user": round(uu, 1), "ref": round(rr, 1), "err": round(err, 1)}
     level = None
     if worst is not None:
-        level = "bad" if worst[2] > TOL_WARN else "warn"
+        level = "bad" if worst[2] > tol.warn else "warn"
     return {"score": round(score, 1), "joints": joints, "feedback": feedback, "worst_id": worst_id,
-            "level": level}
+            "level": level, "worst": worst_info}
 
 
 def _cost_matrix(U, R, missing_cost=55.0):
@@ -184,3 +205,28 @@ def user_to_ref_map(path, n_user):
             last = int(np.median(b))
         out[i] = last
     return out
+
+
+def timing_analysis(path, n_user, ref_fps, user_fps, phase_edges):
+    """
+    Zamanlama (senkron) analizi. Literatürde (ör. SyncUp, POSTECH dans değerlendirmesi)
+    poz doğruluğu ile zamanlama ayrı değerlendirilir. Her faz için kullanıcının o fazı
+    referansa göre ne kadar sürede yaptığı DTW yolundan çıkarılır.
+    Dönüş: (zamanlama_skoru 0..100, faz listesi [{ref_sec, user_sec, ratio, score}])
+    """
+    path = np.asarray(path)
+    out = []
+    for k in range(len(phase_edges) - 1):
+        lo, hi = phase_edges[k], phase_edges[k + 1]
+        sel = path[(path[:, 1] >= lo) & (path[:, 1] < hi)]
+        if len(sel) == 0:
+            out.append(None)
+            continue
+        ref_sec = (hi - lo) / ref_fps
+        user_sec = (sel[:, 0].max() - sel[:, 0].min() + 1) / user_fps
+        ratio = user_sec / max(ref_sec, 1e-3)
+        sc = float(np.clip(1.0 - abs(np.log2(max(ratio, 1e-3))) / 1.5, 0.0, 1.0) * 100)
+        out.append({"ref_sec": round(float(ref_sec), 2), "user_sec": round(float(user_sec), 2),
+                    "ratio": round(float(ratio), 2), "score": round(sc, 1)})
+    vals = [o["score"] for o in out if o]
+    return (round(float(np.mean(vals)), 1) if vals else None), out

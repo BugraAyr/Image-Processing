@@ -198,3 +198,140 @@ def score_color(score):
     if score >= 50:
         return C_WARN
     return C_BAD
+
+
+# ---------------------------------------------------------------- düzeltme oku
+def dashed_line(img, p1, p2, color, thickness=3, dash=12, gap=8):
+    p1, p2 = np.array(p1, np.float32), np.array(p2, np.float32)
+    d = p2 - p1
+    L = float(np.linalg.norm(d))
+    if L < 1:
+        return
+    u = d / L
+    t = 0.0
+    while t < L:
+        a = p1 + u * t
+        b = p1 + u * min(L, t + dash)
+        cv2.line(img, tuple(int(v) for v in a), tuple(int(v) for v in b), color, thickness, cv2.LINE_AA)
+        t += dash + gap
+
+
+def _rot(v, deg):
+    r = np.radians(deg)
+    c, s = np.cos(r), np.sin(r)
+    return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]], np.float32)
+
+
+def _ang(a, b, c):
+    ba, bc = a - b, c - b
+    n = np.linalg.norm(ba) * np.linalg.norm(bc)
+    if n < 1e-6:
+        return 0.0
+    return float(np.degrees(np.arccos(np.clip(np.dot(ba, bc) / n, -1, 1))))
+
+
+def correction_target(kpts, feature, target):
+    """
+    Kullanıcının eklemini referans açıya getirmek için uzvun olması gereken konumu hesaplar.
+    Dönüş: (pivot, mevcut_uç, hedef_uç) veya None
+    """
+    if kpts is None or target is None:
+        return None
+    if feature["kind"] == "angle":
+        ids = [KP[p] for p in feature["points"]]
+        if min(kpts[i][2] for i in ids) < MIN_CONF:
+            return None
+        A, B, C = (kpts[i][:2].astype(np.float32) for i in ids)
+        cur = _ang(A, B, C)
+        v = C - B
+        best = None
+        for sgn in (1, -1):
+            c2 = B + _rot(v, sgn * (target - cur))
+            e = abs(_ang(A, B, c2) - target)
+            if best is None or e < best[0]:
+                best = (e, c2)
+        return B, C, best[1]
+    if feature["kind"] == "lean":
+        ls, rs, lh, rh = (kpts[KP[n]] for n in ("LEFT_SHOULDER", "RIGHT_SHOULDER", "LEFT_HIP", "RIGHT_HIP"))
+        if min(ls[2], rs[2], lh[2], rh[2]) < MIN_CONF:
+            return None
+        sh = (ls[:2] + rs[:2]) / 2
+        hp = (lh[:2] + rh[:2]) / 2
+        v = (sh - hp).astype(np.float32)
+        L = float(np.linalg.norm(v))
+        if L < 1:
+            return None
+        cur = float(np.degrees(np.arccos(np.clip(-v[1] / L, -1, 1))))
+        side = 1 if v[0] >= 0 else -1  # eğilme yönünü koru
+        r = np.radians(target)
+        tgt = hp + np.array([side * np.sin(r) * L, -np.cos(r) * L], np.float32)
+        return hp.astype(np.float32), sh.astype(np.float32), tgt
+    return None
+
+
+def draw_correction(img, kpts, feature, target, color=C_REF, scale=1.0):
+    """Hatalı uzvun üzerine 'olması gereken' konumu kesikli çizgi + yay ok ile çizer."""
+    res = correction_target(kpts, feature, target)
+    if res is None:
+        return img
+    B, C, C2 = res
+    t = max(2, int(4 * scale))
+    # mevcut uzuv kırmızı vurgulu
+    cv2.line(img, tuple(int(x) for x in B), tuple(int(x) for x in C), C_DARK, t + 6, cv2.LINE_AA)
+    cv2.line(img, tuple(int(x) for x in B), tuple(int(x) for x in C), C_BAD, t + 2, cv2.LINE_AA)
+    # hedef uzuv kesikli mavi
+    dashed_line(img, B, C2, C_DARK, t + 4, int(14 * scale), int(8 * scale))
+    dashed_line(img, B, C2, color, t, int(14 * scale), int(8 * scale))
+    cv2.circle(img, tuple(int(x) for x in C2), int(9 * scale), color, -1, cv2.LINE_AA)
+    cv2.circle(img, tuple(int(x) for x in C2), int(9 * scale), (255, 255, 255), max(1, int(2 * scale)), cv2.LINE_AA)
+    # yay ok: mevcut uçtan hedef uca
+    r = float(np.linalg.norm(C - B)) * 0.75
+    a1 = np.degrees(np.arctan2(C[1] - B[1], C[0] - B[0]))
+    a2 = np.degrees(np.arctan2(C2[1] - B[1], C2[0] - B[0]))
+    d = (a2 - a1 + 180) % 360 - 180
+    if abs(d) > 4:
+        pts = [B + r * np.array([np.cos(np.radians(a1 + d * k / 20)), np.sin(np.radians(a1 + d * k / 20))])
+               for k in range(21)]
+        pts = np.array(pts, np.int32)
+        cv2.polylines(img, [pts], False, C_DARK, t + 4, cv2.LINE_AA)
+        cv2.polylines(img, [pts], False, (255, 255, 255), t, cv2.LINE_AA)
+        tip = pts[-1].astype(np.float32)
+        prev = pts[-4].astype(np.float32)
+        dirv = tip - prev
+        n = np.linalg.norm(dirv)
+        if n > 0:
+            dirv /= n
+            perp = np.array([-dirv[1], dirv[0]])
+            s = 13 * scale
+            tri = np.array([tip + dirv * s, tip - dirv * s * 0.4 + perp * s * 0.8,
+                            tip - dirv * s * 0.4 - perp * s * 0.8], np.int32)
+            cv2.fillPoly(img, [tri], (255, 255, 255), cv2.LINE_AA)
+    # pivot halkası
+    cv2.circle(img, tuple(int(x) for x in B), int(15 * scale), C_BAD, max(2, int(3 * scale)), cv2.LINE_AA)
+    return img
+
+
+def highlight_joint(img, kpts, feature, color=C_REF, scale=1.0):
+    p = anchor_point(kpts, feature)
+    if p:
+        cv2.circle(img, p, int(18 * scale), C_DARK, max(3, int(6 * scale)), cv2.LINE_AA)
+        cv2.circle(img, p, int(18 * scale), color, max(2, int(3 * scale)), cv2.LINE_AA)
+    return img
+
+
+def rounded_rect(img, p1, p2, color, radius=14, alpha=0.85, border=None, border_th=2):
+    """Yarı saydam yuvarlatılmış kart."""
+    x1, y1 = p1
+    x2, y2 = p2
+    mask = np.zeros(img.shape[:2], np.uint8)
+    r = min(radius, (x2 - x1) // 2, (y2 - y1) // 2)
+    cv2.rectangle(mask, (x1 + r, y1), (x2 - r, y2), 255, -1)
+    cv2.rectangle(mask, (x1, y1 + r), (x2, y2 - r), 255, -1)
+    for cx, cy in ((x1 + r, y1 + r), (x2 - r, y1 + r), (x1 + r, y2 - r), (x2 - r, y2 - r)):
+        cv2.circle(mask, (cx, cy), r, 255, -1, cv2.LINE_AA)
+    m = mask.astype(np.float32)[..., None] / 255.0 * alpha
+    img[:] = (img * (1 - m) + np.array(color, np.float32) * m).astype(np.uint8)
+    if border is not None:
+        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(img, cnts, -1, border, border_th, cv2.LINE_AA)
+    return img

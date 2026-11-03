@@ -14,7 +14,8 @@ from collections import Counter, deque
 import cv2
 import numpy as np
 
-from core.comparator import compare_frame, frame_score
+from core.comparator import compare_frame, frame_score, get_tolerance
+from core.filters import KeypointSmoother
 from core.features import compute_features, mirror_keypoints
 from core.motion import extract_motion
 from core.pose_detector import PoseDetector
@@ -51,7 +52,7 @@ class _EMA:
 
 class LiveSession:
     def __init__(self, ref_path, source=0, speed=1.0, mirror="auto", loop=True, cache_dir="cache",
-                 countdown=3.0, lag_sec=0.8, lead_sec=0.25):
+                 countdown=3.0, lag_sec=0.8, lead_sec=0.25, strictness="normal"):
         self.ref_path = ref_path
         self.source = source
         self.speed = float(speed)
@@ -60,6 +61,7 @@ class LiveSession:
         self.cache_dir = cache_dir
         self.countdown = countdown
         self.lag_sec, self.lead_sec = lag_sec, lead_sec
+        self.tol = get_tolerance(strictness)
 
         self.lock = threading.Lock()
         self.running = False
@@ -106,6 +108,8 @@ class LiveSession:
         self._set(phase="loading", message="Referans video analiz ediliyor...")
         ref = extract_motion(self.ref_path, detector, self.cache_dir,
                              lambda p: self._set(progress=round(p * 0.9, 3)))
+        from ui.video_composer import compute_crops
+        crops = compute_crops(ref)  # kişiye otomatik yakınlaştırma
         cap = cv2.VideoCapture(self.ref_path)
         jpgs, kps = [], []
         i = 0
@@ -113,9 +117,17 @@ class LiveSession:
             ok, fr = cap.read()
             if not ok:
                 break
+            k = ref.kp(i)
+            if i < len(crops):
+                x, y, w, h = (int(v) for v in crops[i])
+                fr = fr[y:y + h, x:x + w]
+                if k is not None:
+                    k = k.copy()
+                    k[:, 0] -= x
+                    k[:, 1] -= y
             s = DISPLAY_H / fr.shape[0]
             img = cv2.resize(fr, (int(fr.shape[1] * s) // 2 * 2, DISPLAY_H), interpolation=cv2.INTER_AREA)
-            k = R.scale_kpts(ref.kp(i), s)
+            k = R.scale_kpts(k, s)
             R.draw_skeleton(img, k, None, base_color=R.C_REF, scale=0.9)
             jpgs.append(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes())
             i += 1
@@ -160,6 +172,7 @@ class LiveSession:
         last_alert = 0.0
         alert_id = 0
         fps_ema = _EMA(0.1)
+        smoother = KeypointSmoother()
 
         t_start = time.time() + self.countdown
         src_t0 = time.time()
@@ -214,7 +227,7 @@ class LiveSession:
                     countdown_left = 1.5
 
             # ---------- poz tespiti ve karşılaştırma
-            kpts = detector.detect(frame)
+            kpts = smoother(detector.detect(frame), time.time())
             result = {"score": None, "joints": [], "feedback": None, "level": None, "worst_id": None}
             best_j = ref_idx
             ref_has_person = True
@@ -227,8 +240,8 @@ class LiveSession:
                 cands = [j for j in range(lo, hi + 1) if ref.detected[j]]
                 ref_has_person = bool(cands)
                 if cands:
-                    sn = [frame_score(fn, ref.features[j]) for j in cands]
-                    sm = [frame_score(fm, ref.features[j]) for j in cands]
+                    sn = [frame_score(fn, ref.features[j], self.tol) for j in cands]
+                    sm = [frame_score(fm, ref.features[j], self.tol) for j in cands]
                     bn = np.nanmax(sn) if not np.all(np.isnan(sn)) else np.nan
                     bm = np.nanmax(sm) if not np.all(np.isnan(sm)) else np.nan
                     ema_n.update(None if np.isnan(bn) else float(bn))
@@ -241,7 +254,7 @@ class LiveSession:
                     arr = sm if mirrored else sn
                     if not np.all(np.isnan(arr)):
                         best_j = cands[int(np.nanargmax(arr))]
-                        result = compare_frame(fm if mirrored else fn, ref.features[best_j], mirrored)
+                        result = compare_frame(fm if mirrored else fn, ref.features[best_j], mirrored, self.tol)
 
             active = countdown_left <= 0
             sc = score_ema.update(result["score"]) if result["score"] is not None else score_ema.v

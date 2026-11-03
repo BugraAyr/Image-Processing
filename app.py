@@ -136,12 +136,13 @@ def api_upload():
 
 
 # ------------------------------------------------------------------ çevrimdışı analiz
-def _run_job(job_id, ref_path, user_path, mirror):
+def _run_job(job_id, ref_path, user_path, mirror, strictness="normal", slow=0.5, pause=True):
     def cb(stage, p):
         with jobs_lock:
             jobs[job_id].update(stage=stage, progress=round(p, 3))
     try:
-        report = analyze_videos(ref_path, user_path, RESULT_DIR, CACHE_DIR, cb, mirror=mirror)
+        report = analyze_videos(ref_path, user_path, RESULT_DIR, CACHE_DIR, cb, mirror=mirror,
+                                strictness=strictness, slow=slow, pause_on_errors=pause)
         with jobs_lock:
             jobs[job_id].update(status="done", result=report, progress=1.0, stage="Tamamlandı")
     except Exception as e:
@@ -160,8 +161,9 @@ def api_analyze():
     with jobs_lock:
         jobs[job_id] = {"status": "running", "stage": "Başlatılıyor", "progress": 0.0,
                         "result": None, "error": None, "created": time.time()}
-    threading.Thread(target=_run_job, args=(job_id, ref_path, user_path, data.get("mirror", "auto")),
-                     daemon=True).start()
+    threading.Thread(target=_run_job, args=(job_id, ref_path, user_path, data.get("mirror", "auto"),
+                                            data.get("strictness", "normal"), float(data.get("slow", 0.5)),
+                                            bool(data.get("pause", True))), daemon=True).start()
     return jsonify({"job_id": job_id})
 
 
@@ -213,7 +215,7 @@ def api_live_start():
             live["session"].stop()
         s = LiveSession(ref_path, source, speed=float(data.get("speed", 1.0)),
                         mirror=data.get("mirror", "auto"), loop=bool(data.get("loop", True)),
-                        cache_dir=CACHE_DIR)
+                        cache_dir=CACHE_DIR, strictness=data.get("strictness", "normal"))
         s.start()
         live["session"] = s
     return jsonify({"ok": True})

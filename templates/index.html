@@ -154,6 +154,17 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 .rep{display:flex;justify-content:space-between;padding:8px 10px;border-radius:9px;background:var(--bg2);font-size:12.5px}
 .countdown{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 .countdown b{font-size:120px;font-weight:800;color:white;text-shadow:0 8px 40px rgba(0,0,0,.6)}
+.pctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.pctl .icon-btn{padding:7px 10px;font-size:12.5px}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.gcard{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg2);cursor:pointer;transition:.15s;text-align:left}
+.gcard:hover{border-color:var(--bad);transform:translateY(-2px)}
+.gcard img{width:100%;display:block;aspect-ratio:1090/720;object-fit:cover;background:#000}
+.gcard .gb{padding:12px}
+.gcard .gh{display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;color:#fca5a5;margin-bottom:4px}
+.gcard .gm{font-weight:700;font-size:14px;margin-bottom:6px}
+.gcard .ga{font-size:12.5px;color:var(--ref);font-weight:600}
+.sub-note{font-size:11.5px;color:var(--dim);margin-top:2px}
 .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:12px}
 .legend span{display:flex;align-items:center;gap:6px}
 .legend i{width:16px;height:4px;border-radius:3px;display:inline-block}
@@ -221,11 +232,14 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
       <div class="picker" id="userPicker"></div>
       <div style="height:16px"></div>
       <div class="actionbar">
-        <div class="row">
-          <span class="lbl">Ayna modu</span>
-          <div class="seg sm" id="mirrorSegV">
-            <button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button>
-          </div>
+        <div class="row" style="gap:18px">
+          <div class="row"><span class="lbl">Ayna</span>
+            <div class="seg sm" id="mirrorSegV"><button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button></div></div>
+          <div class="row"><span class="lbl">Katılık</span>
+            <div class="seg sm" id="levelSegV"><button data-v="easy">Başlangıç</button><button data-v="normal" class="on">Normal</button><button data-v="hard">İleri</button></div></div>
+          <div class="row"><span class="lbl">Video hızı</span>
+            <div class="seg sm" id="slowSeg"><button data-v="0.25">0.25×</button><button data-v="0.5" class="on">0.5×</button><button data-v="1">1×</button></div></div>
+          <div class="toggle on" id="pauseToggle"><span class="sw"></span>Hata anlarında dur</div>
         </div>
         <button class="cta" id="analyzeBtn" disabled>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Karşılaştırmayı Başlat</button>
@@ -251,11 +265,20 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
         <section class="card">
           <div class="sec-title">Yan yana karşılaştırma</div>
           <video class="player" id="resVideo" controls playsinline></video>
+          <div class="pctl">
+            <span class="lbl">Oynatma</span>
+            <div class="seg sm" id="rateSeg"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1" class="on">1×</button></div>
+            <button class="icon-btn" id="stepBack" title="Bir kare geri">◀ Kare</button>
+            <button class="icon-btn" id="stepFwd" title="Bir kare ileri">Kare ▶</button>
+            <button class="icon-btn" id="prevErr">⏮ Önceki hata</button>
+            <button class="icon-btn" id="nextErr">Sonraki hata ⏭</button>
+          </div>
           <div class="legend">
             <span><i style="background:var(--ref)"></i>Referans iskelet / hayalet</span>
             <span><i style="background:var(--ok)"></i>Doğru</span>
             <span><i style="background:var(--warn)"></i>Küçük sapma</span>
             <span><i style="background:var(--bad)"></i>Hatalı</span>
+            <span><i style="background:repeating-linear-gradient(90deg,var(--ref) 0 5px,transparent 5px 8px)"></i>Olması gereken uzuv konumu</span>
           </div>
         </section>
         <section class="card">
@@ -267,8 +290,13 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
         </section>
       </div>
 
+      <section class="card" id="galleryCard">
+        <div class="sec-title">Hata anları galerisi <span style="text-transform:none;font-weight:500;color:var(--dim)">(en ciddi hatalar · tıkla → videoda o ana git)</span></div>
+        <div class="gallery" id="gallery"></div>
+      </section>
+
       <section class="card">
-        <div class="sec-title">Zaman çizelgesi — kare kare benzerlik</div>
+        <div class="sec-title">Zaman çizelgesi — kare kare benzerlik <span style="text-transform:none;font-weight:500;color:var(--dim)">(tıkla → videoda git)</span></div>
         <canvas class="tl" id="timeline"></canvas>
       </section>
 
@@ -299,6 +327,8 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
             <div class="seg sm" id="speedSeg"><button data-v="0.5">0.5×</button><button data-v="0.75">0.75×</button><button data-v="1" class="on">1×</button></div></div>
           <div class="row"><span class="lbl">Ayna</span>
             <div class="seg sm" id="mirrorSegL"><button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button></div></div>
+          <div class="row"><span class="lbl">Katılık</span>
+            <div class="seg sm" id="levelSegL"><button data-v="easy">Başlangıç</button><button data-v="normal" class="on">Normal</button><button data-v="hard">İleri</button></div></div>
           <div class="toggle on" id="voiceToggle"><span class="sw"></span>Sesli uyarı</div>
         </div>
         <button class="cta" id="liveBtn">
@@ -358,7 +388,7 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 <script>
 const $ = s => document.querySelector(s);
 const state = { videos: [], ref: null, user: null, mode: 'video', mirrorV: 'auto', mirrorL: 'auto', speed: 1,
-  voice: true, uploadTarget: null, job: null, report: null, liveTimer: null, lastAlert: 0, liveRunning: false };
+  voice: true, levelV: 'normal', levelL: 'normal', slow: 0.5, pause: true, uploadTarget: null, job: null, report: null, liveTimer: null, lastAlert: 0, liveRunning: false };
 const COLORS = { ok: '#22c55e', warn: '#f59e0b', bad: '#ef4444' };
 const scoreColor = s => s == null ? '#5f6b82' : s >= 75 ? COLORS.ok : s >= 50 ? COLORS.warn : COLORS.bad;
 const fmtT = t => { const m = Math.floor(t / 60), s = (t % 60).toFixed(1); return `${m}:${s.padStart(4, '0')}`; };
@@ -427,6 +457,11 @@ function seg(sel, cb) {
 seg('#modeSeg', d => { state.mode = d.mode; $('#videoMode').classList.toggle('hidden', d.mode !== 'video'); $('#liveMode').classList.toggle('hidden', d.mode !== 'live'); });
 seg('#mirrorSegV', d => state.mirrorV = d.v);
 seg('#mirrorSegL', d => state.mirrorL = d.v);
+seg('#levelSegV', d => state.levelV = d.v);
+seg('#levelSegL', d => state.levelL = d.v);
+seg('#slowSeg', d => state.slow = parseFloat(d.v));
+seg('#rateSeg', d => { $('#resVideo').playbackRate = parseFloat(d.v); });
+$('#pauseToggle').onclick = () => { state.pause = !state.pause; $('#pauseToggle').classList.toggle('on', state.pause); };
 seg('#speedSeg', d => state.speed = parseFloat(d.v));
 $('#voiceToggle').onclick = () => { state.voice = !state.voice; $('#voiceToggle').classList.toggle('on', state.voice); };
 
@@ -435,7 +470,7 @@ $('#analyzeBtn').onclick = async () => {
   if (state.ref === state.user && !confirm('Referans ve senin videon aynı. Yine de karşılaştırılsın mı?')) return;
   $('#progressCard').classList.remove('hidden'); $('#results').classList.add('hidden');
   const r = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reference: state.ref, user: state.user, mirror: state.mirrorV }) });
+    body: JSON.stringify({ reference: state.ref, user: state.user, mirror: state.mirrorV, strictness: state.levelV, slow: state.slow, pause: state.pause }) });
   const j = await r.json(); state.job = j.job_id; updateButtons(); pollJob();
 };
 async function pollJob() {
@@ -456,7 +491,8 @@ function showReport(rep) {
   $('#verdictDesc').textContent = `${rep.verdict_desc}  ·  ${rep.user} → ${rep.reference}`;
   const t = rep.tempo || {};
   $('#chips').innerHTML = [
-    ['Poz uyumu', rep.pose_score != null ? '%' + Math.round(rep.pose_score) : '--'],
+    ['Poz doğruluğu', rep.pose_score != null ? '%' + Math.round(rep.pose_score) : '--'],
+    ['Zamanlama', rep.timing_score != null ? '%' + Math.round(rep.timing_score) : '--'],
     ['Hareket genliği', rep.range_of_motion != null ? '%' + Math.round(rep.range_of_motion) : '--'],
     ['Süre (sen / ref)', `${t.user_sec}s / ${t.ref_sec}s`],
     ['Ayna modu', rep.mirrored ? 'Evet' : 'Hayır'],
@@ -468,15 +504,25 @@ function showReport(rep) {
 
   $('#tips').innerHTML = rep.tips && rep.tips.length ? rep.tips.map((x, i) => `<div class="tip"><div class="n">${i + 1}</div><div>${esc(x)}</div></div>`).join('')
     : `<div class="tip"><div class="n" style="background:rgba(34,197,94,.15);color:var(--ok)">✓</div><div>Belirgin bir hata yok. Harika iş!</div></div>`;
-  $('#events').innerHTML = rep.events && rep.events.length ? rep.events.map(e => `<div class="ev" data-t="${e.start}"><span class="t">${fmtT(e.start)}</span>
-      <div class="m">${esc(e.message)}<small>${esc(e.joint)} · ${(e.end - e.start).toFixed(1)} sn · benzerlik %${Math.round(e.score)}</small></div></div>`).join('')
+  const evs = rep.events || [];
+  $('#events').innerHTML = evs.length ? evs.map((e, k) => `<div class="ev" data-k="${k}"><span class="t">${fmtT(e.start)}</span>
+      <div class="m">${esc(e.message)}<small>${esc(e.joint)}${e.user_angle != null ? ` · sen ${Math.round(e.user_angle)}° → hedef ${Math.round(e.ref_angle)}°` : ''}</small></div></div>`).join('')
     : '<div class="empty" style="padding:10px">Uzun süreli hata anı yok</div>';
-  document.querySelectorAll('.ev').forEach(e => e.onclick = () => { v.currentTime = +e.dataset.t; v.play(); });
+  document.querySelectorAll('.ev').forEach(e => e.onclick = () => gotoEvent(+e.dataset.k));
+  $('#galleryCard').classList.toggle('hidden', !evs.some(e => e.snapshot));
+  $('#gallery').innerHTML = evs.map((e, k) => e.snapshot ? `<button class="gcard" data-k="${k}">
+      <img src="/results/${encodeURIComponent(e.snapshot)}" alt="Hata ${e.index}" loading="lazy">
+      <div class="gb"><div class="gh"><span>HATA ${e.index} · ${esc(e.joint)}</span><span>${e.peak_t.toFixed(1)} sn</span></div>
+      <div class="gm">${esc(e.message)}</div>
+      ${e.user_angle != null ? `<div class="ga">Senin açın ${Math.round(e.user_angle)}° → olması gereken ${Math.round(e.ref_angle)}°</div>` : ''}</div></button>` : '').join('');
+  document.querySelectorAll('.gcard').forEach(e => e.onclick = () => gotoEvent(+e.dataset.k));
+  state.evIdx = -1;
 
   $('#phases').innerHTML = rep.phases.map(p => `<div class="phase"><div class="pn"><span>${p.name}</span><span style="color:${scoreColor(p.score)}">${p.score == null ? '--' : '%' + Math.round(p.score)}</span></div>
       <div class="pt">Referans ${p.ref_start}s – ${p.ref_end}s</div>
       <div class="bar"><div style="width:${p.score || 0}%;background:${scoreColor(p.score)}"></div></div>
-      <div class="pi">${p.top_issue ? '⚠ ' + esc(p.top_issue) : (p.score != null ? '✓ Sorun yok' : 'Veri yok')}</div></div>`).join('');
+      <div class="pi">${p.top_issue ? '⚠ ' + esc(p.top_issue) : (p.score != null ? '✓ Sorun yok' : 'Veri yok')}
+      ${p.timing ? `<div class="sub-note">⏱ sen ${p.timing.user_sec}s / ref ${p.timing.ref_sec}s${p.tempo_note ? ' — ' + esc(p.tempo_note) : ''}</div>` : ''}</div></div>`).join('');
 
   $('#jointTable').innerHTML = rep.joints.map(j => `<tr><td><b>${esc(j.label)}</b></td>
       <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="bar" style="flex:1"><div style="width:${j.score}%;background:${scoreColor(j.score)}"></div></div><span class="num">%${Math.round(j.score)}</span></div></td>
@@ -507,9 +553,33 @@ function drawTimeline() {
   g.strokeStyle = '#e8edf6'; g.lineWidth = 1.6; g.beginPath(); let st = false;
   tl.forEach(p => { if (p.score == null) { st = false; return; } if (!st) { g.moveTo(X(p.t), Y(p.score)); st = true; } else g.lineTo(X(p.t), Y(p.score)); });
   g.stroke();
-  const v = $('#resVideo'); if (v && v.currentTime) { g.strokeStyle = '#22d3ee'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(v.currentTime), pt); g.lineTo(X(v.currentTime), pt + ih); g.stroke(); }
-  cv.onclick = e => { const r = cv.getBoundingClientRect(); const t = (e.clientX - r.left - pl) / iw * dur; if (t >= 0) { v.currentTime = t; } };
+  const v = $('#resVideo');
+  if (v && v.currentTime) { const ut = videoToUser(v.currentTime); if (ut != null) { g.strokeStyle = '#22d3ee'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(ut), pt); g.lineTo(X(ut), pt + ih); g.stroke(); } }
+  cv.onclick = e => { const r = cv.getBoundingClientRect(); const t = (e.clientX - r.left - pl) / iw * dur; if (t >= 0) { v.currentTime = userToVideo(t); } };
 }
+// Çıktı videosu yavaş çekim + duraklamalar içerdiği için zamanlar eşlenir
+function userToVideo(t) {
+  const rep = state.report, vt = rep && rep.video_times; if (!vt) return t;
+  const i = Math.max(0, Math.min(vt.length - 1, Math.round(t * rep.fps))); return vt[i];
+}
+function videoToUser(vtime) {
+  const rep = state.report, vt = rep && rep.video_times; if (!vt) return vtime;
+  if (vtime < vt[0]) return null;
+  let lo = 0, hi = vt.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (vt[m] <= vtime) lo = m; else hi = m - 1; }
+  return lo / rep.fps;
+}
+function gotoEvent(k) {
+  const rep = state.report, e = rep && rep.events[k]; if (!e) return;
+  state.evIdx = k; const v = $('#resVideo');
+  v.currentTime = e.video_t != null ? Math.max(0, e.video_t - 1.0) : userToVideo(e.start);
+  v.play(); v.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+$('#nextErr').onclick = () => { const evs = state.report?.events || []; if (!evs.length) return;
+  const cur = $('#resVideo').currentTime; let k = evs.findIndex(e => (e.video_t ?? 0) - 1.0 > cur + 0.2); if (k < 0) k = 0; gotoEvent(k); };
+$('#prevErr').onclick = () => { const evs = state.report?.events || []; if (!evs.length) return;
+  const cur = $('#resVideo').currentTime; let k = -1; evs.forEach((e, i) => { if ((e.video_t ?? 0) - 1.0 < cur - 0.5) k = i; }); if (k < 0) k = evs.length - 1; gotoEvent(k); };
+$('#stepBack').onclick = () => { const v = $('#resVideo'); v.pause(); v.currentTime = Math.max(0, v.currentTime - 1 / (state.report?.fps || 30)); };
+$('#stepFwd').onclick = () => { const v = $('#resVideo'); v.pause(); v.currentTime += 1 / (state.report?.fps || 30); };
 $('#resVideo').addEventListener('timeupdate', drawTimeline);
 window.addEventListener('resize', drawTimeline);
 
@@ -543,7 +613,7 @@ $('#liveBtn').onclick = async () => {
   if (state.liveRunning) return stopLive();
   if (!state.ref) return toast('Önce referans video seç');
   const r = await fetch('/api/live/start', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reference: state.ref, source: $('#sourceSel').value, speed: state.speed, mirror: state.mirrorL, loop: true }) });
+    body: JSON.stringify({ reference: state.ref, source: $('#sourceSel').value, speed: state.speed, mirror: state.mirrorL, strictness: state.levelL, loop: true }) });
   if (!r.ok) return toast('Başlatılamadı');
   state.liveRunning = true; state.lastAlert = 0;
   $('#liveBtn').classList.add('stop'); $('#liveBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Durdur';

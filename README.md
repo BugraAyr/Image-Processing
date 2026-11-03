@@ -10,6 +10,16 @@ Bir **orijinal (referans) video** seçersiniz; ardından aynı hareketi **başka
 4. **Karşılaştırma** – Eklem başına açı farkı → doğru (yeşil) / küçük sapma (sarı) / hatalı (kırmızı). Büyük hatalar skoru daha çok düşürür. Hareketin genliği de ölçülür (sabit duran biri yüksek puan alamaz).
 5. **Ayna modu** – Kullanıcı eğitmeni ayna gibi takip ediyorsa (sağ yerine sol kol) otomatik algılanır; uyarılar yine kullanıcının kendi sol/sağına göre verilir.
 6. **Geri bildirim** – "Sağ dizini daha fazla bük (~25°)", "Sol kolunu daha yukarı kaldır" gibi uyarılar; kullanıcının üzerine referans pozun **hayalet iskeleti** çizilir.
+7. **Üç ayrı skor** – Poz doğruluğu, zamanlama (her fazı referansa göre ne kadar sürede yaptığın) ve hareket genliği.
+8. **Katılık seviyesi** – Başlangıç / Normal / İleri: açı toleransları seviyeye göre değişir.
+9. **Titreşim filtresi** – Canlı modda anahtar noktalar One Euro filtresiyle yumuşatılır.
+
+### Karşılaştırma videosu
+- Kişiye **otomatik yakınlaştırma** (uzaktan çekilmiş videolarda bile iskelet net görünür)
+- Varsayılan **0.5× yavaş çekim** (0.25× / 1× seçilebilir)
+- Her hata anında video **durur**: hatalı uzuv kırmızı, olması gereken konum **mavi kesikli çizgi + yay ok**, "Senin açın 171° → Olması gereken 129°" kartı
+- Giriş kartı (renklerin anlamı), altta numaralı hata işaretli zaman çizelgesi, sonda özet kartı
+- Arayüzde: oynatma hızı, kare kare ilerleme, önceki/sonraki hata, **hata anları galerisi**
 
 ## Kurulum
 
@@ -41,7 +51,7 @@ python main.py --ref orijinal.mp4 --camera 0               # canlı kamera (Open
 python main.py --ref orijinal.mp4 --user test.mp4 --live   # canlı modu videoyla dene
 python main.py --mode fitness_squat                        # eski kural tabanlı mod (config/exercises.py)
 ```
-Ek seçenekler: `--speed 0.75`, `--mirror auto|on|off`, `--no_voice`.
+Ek seçenekler: `--speed 0.75`, `--mirror auto|on|off`, `--level easy|normal|hard`, `--slow 0.5`, `--no_pause`, `--no_voice`.
 
 ## Proje yapısı
 
@@ -56,11 +66,25 @@ core/
   motion.py            Videodan hareket çıkarımı + cache/
   offline.py           Video ↔ video analiz, rapor ve karşılaştırma videosu
   live.py              Canlı kamera oturumu
-ui/render.py           İskelet / hayalet iskelet / Türkçe yazı çizimi
+  filters.py           One Euro filtresi (anahtar nokta yumuşatma)
+ui/render.py           İskelet / hayalet iskelet / düzeltme oku / Türkçe yazı çizimi
+ui/video_composer.py   Yavaş çekimli, duraklamalı karşılaştırma videosu üretici
 results/               Üretilen raporlar ve videolar
 cache/                 Analiz edilmiş videoların iskelet önbelleği
 coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tabanlı mod
 ```
+
+## Literatürdeki benzer çalışmalar ve sistemdeki karşılıkları
+
+| Çalışma | Ana fikir | Bu projede |
+|---|---|---|
+| Pose Trainer (Chen & Yang, 2018) | OpenPose + gövde boyuna göre normalizasyon + DTW ile doğru/yanlış form | Açı özellikleri, DTW hizalama |
+| Kinect Tai Chi değerlendirmesi (PMC6651850) | Kemik vektörleri + DTW, açı farkı → 0-100 skor, uzman puanlarıyla r=0.86 | Açı farkından skor, referans merkezli puanlama |
+| AIFit (Fieraru vd., CVPR 2021) | 3B poz, tekrar ayırma, ayarlanabilir "katılık", doğal dilde geri bildirim | Katılık seviyesi, Türkçe cümle geri bildirim, tekrar skorları |
+| SyncUp (2021) | Poz benzerliği ve zamanlamanın ayrı ölçülmesi, vücut bölgesi renklendirme, en kötü anlara "spotlight" | Ayrı zamanlama skoru, renkli eklemler, hata galerisi |
+| Poze (2024) | MotionBERT ile 3B poz + DTW + eklem bazlı z-skor, uzman videolarına göre | Gelecek iş: 3B poz, birden fazla referans |
+| Fitness-AQA (Parmar vd., 2022) | Gerçek salon videolarında poz tahmininin zorlukları | Görünürlük kontrolü, sınırlamalar |
+| One Euro Filter (Casiez vd., 2012) | Uyarlamalı alçak geçiren filtre | Canlı modda titreme filtresi |
 
 ## İpuçları
 
