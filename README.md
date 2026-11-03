@@ -91,3 +91,7 @@ coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tab
 - Kamera tüm vücudu (baştan ayak bileğine) görmeli; ışık yeterli olmalı.
 - Referans ile benzer açıdan (yan / ön) çekim en doğru sonucu verir.
 - Uyarı eşiklerini `core/comparator.py` içindeki `TOL_OK`, `TOL_WARN`, `ZERO_AT` ile, uyarı cümlelerini `core/features.py` içinden değiştirebilirsiniz.
+
+## Rapor
+
+Ders proje raporu: [docs/HareketKocu_Ders_Raporu.pdf](docs/HareketKocu_Ders_Raporu.pdf)
