@@ -1,47 +1,47 @@
 # HareketKoçu — Referans Videoya Göre Hareket Analizi
 
-Bir **orijinal (referans) video** seçersiniz; ardından aynı hareketi **başka bir videoda** ya da **canlı kamera karşısında** yaparsınız. Sistem iki hareketi YOLOv8-Pose ile iskelet üzerinden karşılaştırır, hareketin doğru yapılıp yapılmadığını puanlar ve yanlış yapılan yerlerde **Türkçe görsel + sesli uyarı** verir.
+Bir **orijinal (referans) video** seçersiniz; ardından aynı hareketi **başka bir videoda** ya da **canlı kamera karşısında** yaparsınız. Sistem iki hareketi YOLOv8-Pose ile iskelet üzerinden karşılaştırır, hareketin doğru yapılıp yapılmadığını puanlar ve yanlış yapılan yerlerde **Türkçe görsel + sesli uyarı** verir. Spora özel kural yazılmaz: basketbol, fitness, yoga, dans… herhangi bir referans video kullanılabilir.
 
-## Nasıl çalışır?
+## Hızlı başlangıç (Windows)
 
-1. **İskelet çıkarımı** – Her karede 17 anahtar nokta (YOLOv8-Pose). Kadrajda birden fazla kişi varsa hareketi yapan ana kişi takip edilir.
-2. **Açı özellikleri** – Dirsekler, omuzlar (kol yüksekliği), kalçalar (bacak kaldırma), dizler ve gövde eğimi. Açılar kamera uzaklığından ve kişinin boyundan bağımsızdır.
-3. **Zaman hizalama (DTW)** – Video modunda kullanıcı hareketi daha hızlı/yavaş yapsa ya da farklı anda başlasa bile iki hareket otomatik hizalanır.
-4. **Karşılaştırma** – Eklem başına açı farkı → doğru (yeşil) / küçük sapma (sarı) / hatalı (kırmızı). Büyük hatalar skoru daha çok düşürür. Hareketin genliği de ölçülür (sabit duran biri yüksek puan alamaz).
-5. **Ayna modu** – Kullanıcı eğitmeni ayna gibi takip ediyorsa (sağ yerine sol kol) otomatik algılanır; uyarılar yine kullanıcının kendi sol/sağına göre verilir.
-6. **Geri bildirim** – "Sağ dizini daha fazla bük (~25°)", "Sol kolunu daha yukarı kaldır" gibi uyarılar; kullanıcının üzerine referans pozun **hayalet iskeleti** çizilir.
-7. **Üç ayrı skor** – Poz doğruluğu, zamanlama (her fazı referansa göre ne kadar sürede yaptığın) ve hareket genliği.
-8. **Katılık seviyesi** – Başlangıç / Normal / İleri: açı toleransları seviyeye göre değişir.
-9. **Titreşim filtresi** – Canlı modda anahtar noktalar One Euro filtresiyle yumuşatılır.
+1. Python 3.10 veya 3.11 kurulu olsun.
+2. Proje klasöründe **`baslat.bat`** dosyasına çift tıklayın. İlk çalıştırmada gerekli paketleri kurar, ardından tarayıcıda arayüzü açar.
 
-### Karşılaştırma videosu
-- Kişiye **otomatik yakınlaştırma** (uzaktan çekilmiş videolarda bile iskelet net görünür)
-- Varsayılan **0.5× yavaş çekim** (0.25× / 1× seçilebilir)
-- Her hata anında video **durur**: hatalı uzuv kırmızı, olması gereken konum **mavi kesikli çizgi + yay ok**, "Senin açın 171° → Olması gereken 129°" kartı
-- Giriş kartı (renklerin anlamı), altta numaralı hata işaretli zaman çizelgesi, sonda özet kartı
-- Arayüzde: oynatma hızı, kare kare ilerleme, önceki/sonraki hata, **hata anları galerisi**
-
-## Kurulum
+Elle kurmak isterseniz:
 
 ```bash
 pip install -r requirements.txt
+python app.py          # http://127.0.0.1:5000
 ```
 
-## Web arayüzü (önerilen)
+## Özellikler
 
-```bash
-python app.py
-```
-Tarayıcıda `http://127.0.0.1:5000` açılır.
+**Analiz**
+- YOLOv8-Pose ile her karede 17 anahtar nokta; kadrajda birden fazla kişi varsa hareketi yapan ana kişi takip edilir
+- Kamera uzaklığından / kişinin boyundan bağımsız 9 eklem açısı (dirsek, omuz, kalça, diz, gövde eğimi)
+- **DTW zaman hizalama**: daha hızlı/yavaş yapılan veya farklı anda başlayan hareketler eşleşir; uzun videolarda otomatik seyreltme
+- **Üç ayrı puan**: poz doğruluğu, zamanlama (faz bazında) ve hareket genliği (kıpırdamadan duran yüksek puan alamaz)
+- **Katılık seviyesi** (Başlangıç / Normal / İleri) ve **odak bölgesi** (Tüm vücut / Üst vücut / Alt vücut)
+- **Otomatik ayna algılama**: eğitmeni ayna gibi takip eden kullanıcıda bile uyarılar kişinin kendi sağ/soluna göre verilir
 
-- **1. Referans** – Proje klasöründeki videolar (örn. `orijinal.mp4`) otomatik listelenir; yenisini “Video yükle” ile ekleyebilirsiniz (`videos/` klasörüne kaydedilir).
-- **Video ile Karşılaştır** – Kendi videonuzu seçin → *Karşılaştırmayı Başlat*. Sonuçta:
-  genel skor, poz uyumu, hareket genliği, tempo, yan yana karşılaştırma videosu, kare kare zaman çizelgesi,
-  4 hareket fazının skoru, eklem bazında tablo, tıklanabilir hata anları, indirilebilir video + JSON rapor.
-- **Canlı Kamera** – Referans soldan oynar, siz sağda kameradan hareketi yaparsınız. 3 sn geri sayım, anlık skor,
-  renkli eklemler, Türkçe sesli uyarı (tarayıcı sesi), tekrar skorları ve oturum özeti. Hız 0.5× / 0.75× / 1× seçilebilir.
-  Kamera yerine bir video da seçilebilir (test için).
-- **Geçmiş** – Önceki analiz raporlarını tekrar açar.
+**Video ile karşılaştırma**
+- Kişiye otomatik yakınlaşan, 0.5× yavaş çekimli, **hata anlarında duran** yan yana karşılaştırma videosu; hatalı uzuv kırmızı, olması gereken konum **mavi kesikli çizgi + ok** ("Senin açın 171° → Olması gereken 129°")
+- Hata anları galerisi, tıklanabilir zaman çizelgesi, 4 hareket fazının puanı ve tempo notu, eklem bazında tablo
+- Oynatma hızı, kare kare ilerleme, önceki/sonraki hata; klavye kısayolları (Boşluk, ←/→, N/P)
+- İndirilebilir çıktılar: **PDF rapor**, **açı tablosu (CSV/Excel)**, karşılaştırma videosu, ham JSON
+
+**Canlı kamera**
+- Referans solda oynarken kamera sağda analiz edilir; 3 sn geri sayım, anlık puan, renkli eklemler, **Türkçe sesli uyarı**
+- Referans hızı 0.5× / 0.75× / 1×; her tekrar ayrı puanlanır; kesintisiz doğru yapılan süre (🔥 seri)
+- **Kamera yerleşim rehberi**: "Biraz geri çekil — ayakların görünmüyor", "Kameraya biraz yaklaş" vb.
+- **Oturumu kaydet**: kamera görüntüsü kaydedilir, bitince tek tıkla ayrıntılı (video) analize gönderilir
+- Kamera tarama (birden fazla kamera), One Euro filtresiyle titremesiz iskelet
+
+**Kullanılabilirlik**
+- Video yükleme (ilerleme çubuklu), silme, **kesme** (uzun videodan yalnızca hareket bölümünü ayırma)
+- **Geçmiş ve ilerleme grafiği**: aynı referansla yapılan tüm denemelerin puan gelişimi
+- Ayarlar tarayıcıda hatırlanır; uzun analizler iptal edilebilir; sekme kapanınca kamera otomatik bırakılır
+- Sunucu varsayılan olarak yalnızca bu bilgisayara açıktır (`HOST=0.0.0.0` ile ağa açılabilir)
 
 ## Komut satırı
 
@@ -51,46 +51,66 @@ python main.py --ref orijinal.mp4 --camera 0               # canlı kamera (Open
 python main.py --ref orijinal.mp4 --user test.mp4 --live   # canlı modu videoyla dene
 python main.py --mode fitness_squat                        # eski kural tabanlı mod (config/exercises.py)
 ```
-Ek seçenekler: `--speed 0.75`, `--mirror auto|on|off`, `--level easy|normal|hard`, `--slow 0.5`, `--no_pause`, `--no_voice`.
+Ek seçenekler: `--speed 0.75`, `--mirror auto|on|off`, `--level easy|normal|hard`, `--focus full|upper|lower`, `--slow 0.5`, `--no_pause`, `--no_voice`.
+
+## Testler
+
+```bash
+python -m pytest -q
+```
 
 ## Proje yapısı
 
 ```
-app.py                 Flask web sunucusu (API + canlı MJPEG yayınları)
+app.py                 Flask web sunucusu (API, canlı MJPEG yayınları)
 main.py                Komut satırı arayüzü
+baslat.bat             Windows için tek tıkla kurulum + başlatma
 templates/index.html   Web arayüzü
 core/
   pose_detector.py     YOLOv8-Pose, ana kişi seçimi/takibi
-  features.py          Eklem açıları, uyarı metinleri, ayna dönüşümü
-  comparator.py        Kare karşılaştırma, skor, DTW zaman hizalama
-  motion.py            Videodan hareket çıkarımı + cache/
-  offline.py           Video ↔ video analiz, rapor ve karşılaştırma videosu
-  live.py              Canlı kamera oturumu
-  filters.py           One Euro filtresi (anahtar nokta yumuşatma)
-ui/render.py           İskelet / hayalet iskelet / düzeltme oku / Türkçe yazı çizimi
-ui/video_composer.py   Yavaş çekimli, duraklamalı karşılaştırma videosu üretici
-results/               Üretilen raporlar ve videolar
-cache/                 Analiz edilmiş videoların iskelet önbelleği
+  features.py          Eklem açıları, Türkçe uyarı metinleri, ayna dönüşümü
+  comparator.py        Kare karşılaştırma, puanlama, katılık/odak, DTW, zamanlama
+  motion.py            Videodan hareket çıkarımı + önbellek (cache/)
+  offline.py           Video ↔ video analiz, fazlar, hata anları, CSV, JSON rapor
+  live.py              Canlı kamera oturumu (kayıt, yerleşim rehberi, tekrarlar)
+  filters.py           One Euro filtresi
+  report_pdf.py        PDF rapor
+  io_utils.py          Türkçe karakterli yollar için güvenli video/resim okuma-yazma
+ui/render.py           İskelet, hayalet iskelet, düzeltme oku, Türkçe yazı çizimi
+ui/video_composer.py   Yavaş çekimli, duraklamalı karşılaştırma videosu
+tests/                 Birim testleri
+docs/                  Ders raporu
+videos/  results/  cache/   Yüklenen videolar, çıktılar, önbellek (git'e eklenmez)
 coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tabanlı mod
 ```
 
-## Literatürdeki benzer çalışmalar ve sistemdeki karşılıkları
+## Benzer projeler ve ürünlerle karşılaştırma
+
+| Ürün / proje | Öne çıkan özellik | HareketKoçu'ndaki karşılığı |
+|---|---|---|
+| [Kinovea](https://kinovea.org/) (açık kaynak) | İki videoyu yan yana senkronlama, açı ölçme, dışa aktarma | DTW ile otomatik senkron, otomatik açı ölçümü, CSV dışa aktarma |
+| [Onform](https://apps.apple.com/US/app/id1490334045) (ticari) | Yan yana / üst üste karşılaştırma, yavaş çekim | Yan yana + hayalet iskelet, yavaş çekim, kare kare inceleme |
+| [Kemtai](https://www.t3.com/reviews/kemtai) (ticari) | Canlı form puanı, tekrar başına puan, ilerleme takibi | Canlı puan, tekrar puanları, ilerleme grafiği, yerleşim rehberi |
+| [dance-scoring](https://github.com/Ai-Rook/dance-scoring) | 9 açı + DTW, 0–100 puan, en kötü eklem vurgusu | Aynı yaklaşım + zamanlama/genlik puanı ve düzeltme okları |
+| [Mimeflow](https://github.com/lguibr/Mimeflow) | Kayan pencereyle canlı eşleşme, seri/streak | Canlı modda ±0,8 sn pencere, 🔥 seri sayacı |
+| [motion-tracker](https://github.com/MindDock/motion-tracker) | Referans kaydetme, DTW | Oturum kaydı → ayrıntılı analiz |
+
+## Literatür
 
 | Çalışma | Ana fikir | Bu projede |
 |---|---|---|
-| Pose Trainer (Chen & Yang, 2018) | OpenPose + gövde boyuna göre normalizasyon + DTW ile doğru/yanlış form | Açı özellikleri, DTW hizalama |
-| Kinect Tai Chi değerlendirmesi (PMC6651850) | Kemik vektörleri + DTW, açı farkı → 0-100 skor, uzman puanlarıyla r=0.86 | Açı farkından skor, referans merkezli puanlama |
-| AIFit (Fieraru vd., CVPR 2021) | 3B poz, tekrar ayırma, ayarlanabilir "katılık", doğal dilde geri bildirim | Katılık seviyesi, Türkçe cümle geri bildirim, tekrar skorları |
-| SyncUp (2021) | Poz benzerliği ve zamanlamanın ayrı ölçülmesi, vücut bölgesi renklendirme, en kötü anlara "spotlight" | Ayrı zamanlama skoru, renkli eklemler, hata galerisi |
-| Poze (2024) | MotionBERT ile 3B poz + DTW + eklem bazlı z-skor, uzman videolarına göre | Gelecek iş: 3B poz, birden fazla referans |
-| Fitness-AQA (Parmar vd., 2022) | Gerçek salon videolarında poz tahmininin zorlukları | Görünürlük kontrolü, sınırlamalar |
-| One Euro Filter (Casiez vd., 2012) | Uyarlamalı alçak geçiren filtre | Canlı modda titreme filtresi |
+| Pose Trainer (Chen & Yang, 2018) | OpenPose + normalizasyon + DTW | Açı özellikleri, DTW hizalama |
+| Kinect Tai Chi değerlendirmesi (PMC6651850) | Kemik vektörleri + DTW, 0–100 puan | Açı farkından puan, referans merkezli puanlama |
+| AIFit (CVPR 2021) | Tekrar ayırma, ayarlanabilir katılık, doğal dilde geri bildirim | Katılık seviyesi, Türkçe geri bildirim, tekrar puanları |
+| SyncUp (2021) | Poz ve zamanlamanın ayrı ölçülmesi, en kötü anlara hızlı erişim | Zamanlama puanı, hata galerisi |
+| One Euro Filter (CHI 2012) | Uyarlamalı alçak geçiren filtre | Canlı modda titreme filtresi |
 
-## İpuçları
+## İpuçları ve sınırlamalar
 
-- Kamera tüm vücudu (baştan ayak bileğine) görmeli; ışık yeterli olmalı.
-- Referans ile benzer açıdan (yan / ön) çekim en doğru sonucu verir.
-- Uyarı eşiklerini `core/comparator.py` içindeki `TOL_OK`, `TOL_WARN`, `ZERO_AT` ile, uyarı cümlelerini `core/features.py` içinden değiştirebilirsiniz.
+- Tüm vücut (baştan ayak bileğine) görünmeli, ortam iyi aydınlatılmalı, mümkünse kadrajda tek kişi olmalı.
+- Analiz 2B poz kullanır: referans ile kullanıcı **aynı açıdan** (önden ↔ önden, yandan ↔ yandan) çekilmelidir.
+- Eşikler `core/comparator.py` (`TOLERANCES`), uyarı cümleleri `core/features.py` içinden değiştirilebilir.
+- Daha yüksek doğruluk için `core/pose_detector.py` içindeki model `yolov8s-pose.pt` yapılabilir (daha yavaş; ilk çalıştırmada indirilir).
 
 ## Rapor
 

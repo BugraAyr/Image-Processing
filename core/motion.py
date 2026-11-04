@@ -9,9 +9,10 @@ import cv2
 import numpy as np
 
 from core.features import compute_features, smooth_features, N_FEATURES
+from core.io_utils import atomic_save_npz, open_video
 from core.pose_detector import PoseDetector
 
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 
 class Motion:
@@ -53,25 +54,40 @@ def _cache_path(video_path, cache_dir):
     return os.path.join(cache_dir, f"{stem}_{h}.npz")
 
 
-def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=None, use_cache=True):
+class Cancelled(Exception):
+    """İşlem kullanıcı tarafından iptal edildi."""
+
+
+def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=None, use_cache=True,
+                   should_stop=None):
     """
     Videodaki her karenin iskeletini çıkarır.
-    progress_cb(oran 0..1) ilerleme bildirimi için.
+    progress_cb(oran 0..1) ilerleme bildirimi için; should_stop() True dönerse işlem iptal edilir.
     """
     if not os.path.exists(video_path):
         raise FileNotFoundError(video_path)
     os.makedirs(cache_dir, exist_ok=True)
     cpath = _cache_path(video_path, cache_dir)
     if use_cache and os.path.exists(cpath):
-        d = np.load(cpath)
-        if progress_cb:
-            progress_cb(1.0)
-        return Motion(video_path, d["kpts"], float(d["fps"]), int(d["w"]), int(d["h"]))
+        try:
+            with np.load(cpath) as d:
+                m = Motion(video_path, d["kpts"], float(d["fps"]), int(d["w"]), int(d["h"]))
+            if progress_cb:
+                progress_cb(1.0)
+            return m
+        except Exception:
+            # bozuk / yarım kalmış önbellek: sil ve yeniden hesapla
+            try:
+                os.remove(cpath)
+            except OSError:
+                pass
 
-    cap = cv2.VideoCapture(video_path)
+    cap = open_video(video_path)
     if not cap.isOpened():
-        raise ValueError(f"Video açılamadı: {video_path}")
+        raise ValueError(f"Video açılamadı: {os.path.basename(video_path)}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    if not (1.0 <= fps <= 240.0):
+        fps = 30.0
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -80,19 +96,27 @@ def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=Non
     det.reset_tracking()
     kpts_list = []
     i = 0
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        k = det.detect(frame)
-        kpts_list.append(k if k is not None else np.zeros((17, 3), np.float32))
-        i += 1
-        if progress_cb and i % 3 == 0:
-            progress_cb(min(0.999, i / total))
-    cap.release()
+    try:
+        while True:
+            if should_stop and should_stop():
+                raise Cancelled()
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if i == 0:  # bazı videolarda (döndürülmüş) gerçek boyut meta veriden farklı olabilir
+                h, w = frame.shape[:2]
+            k = det.detect(frame)
+            kpts_list.append(k if k is not None else np.zeros((17, 3), np.float32))
+            i += 1
+            if progress_cb and i % 3 == 0:
+                progress_cb(min(0.999, i / max(total, i + 1)))
+    finally:
+        cap.release()
 
-    kpts = np.stack(kpts_list) if kpts_list else np.zeros((0, 17, 3), np.float32)
-    np.savez_compressed(cpath, kpts=kpts, fps=fps, w=w, h=h)
+    if not kpts_list:
+        raise ValueError(f"Videodan hiç kare okunamadı: {os.path.basename(video_path)}")
+    kpts = np.stack(kpts_list)
+    atomic_save_npz(cpath, kpts=kpts, fps=fps, w=w, h=h)
     if progress_cb:
         progress_cb(1.0)
     return Motion(video_path, kpts, fps, w, h)

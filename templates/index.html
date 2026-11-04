@@ -177,7 +177,6 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 .hs{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:15px}
 .modal{margin:auto;width:460px;max-width:92%;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px}
 .empty{color:var(--dim);text-align:center;padding:30px 10px}
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2a1215;border:1px solid #7f1d1d;color:#fecaca;padding:12px 18px;border-radius:12px;z-index:60;font-weight:600}
 
 @media (max-width:1100px){
   .setup,.res-main,.live-wrap{grid-template-columns:1fr}
@@ -196,6 +195,50 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
   .stage-live{grid-template-columns:1fr}
   table td:nth-child(5),table th:nth-child(5){display:none}
 }
+
+/* ---- ek bileşenler ---- */
+.vcard .acts{position:absolute;top:6px;left:6px;display:flex;gap:4px;opacity:0;transition:.15s}
+.vcard:hover .acts,.vcard:focus-within .acts{opacity:1}
+.vcard .act{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:rgba(8,10,16,.82);color:#cbd5e1;border:1px solid rgba(255,255,255,.12)}
+.vcard .act:hover{color:#fff;border-color:rgba(255,255,255,.35)}
+.vcard .act.del:hover{color:#fca5a5;border-color:#ef4444}
+.vcard .tagrec{position:absolute;bottom:52px;left:6px;font-size:10px;font-weight:800;letter-spacing:.6px;padding:2px 6px;border-radius:6px;background:rgba(239,68,68,.85);color:#fff}
+.uploadbar{height:4px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px;width:110px}
+.uploadbar>div{height:100%;width:0;background:var(--accent2)}
+.btn-ghost{padding:9px 14px;border-radius:10px;border:1px solid var(--line2);color:var(--text);font-weight:600;font-size:13px;background:var(--bg2)}
+.btn-ghost:hover{border-color:var(--muted)}
+.btn-danger{color:#fca5a5;border-color:#7f1d1d}
+.opts{display:flex;gap:16px 20px;flex-wrap:wrap;align-items:center}
+.hint-line{font-size:12px;color:var(--dim);margin-top:10px}
+.kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;border:1px solid var(--line2);background:var(--bg2);font-size:11.5px;font-weight:700;text-align:center;color:var(--text)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:12px 18px;border-radius:12px;z-index:80;font-weight:600;max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.toast.err{background:#2a1215;border:1px solid #7f1d1d;color:#fecaca}
+.toast.ok{background:#0f2a1a;border:1px solid #166534;color:#bbf7d0}
+.toast.info{background:#111c33;border:1px solid #1e3a8a;color:#c7d2fe}
+.modal.wide{width:720px}
+.modal h3{font-size:14px;margin:14px 0 6px}
+.modal p,.modal li{color:var(--muted);font-size:13px;line-height:1.55}
+.modal ul{padding-left:18px}
+.trimvid{width:100%;max-height:360px;background:#000;border-radius:12px;display:block}
+.trimrow{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.trimrow .box{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.trimrow b{font-size:18px;font-variant-numeric:tabular-nums}
+.statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.stat{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat small{display:block;color:var(--dim);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+.stat b{font-size:18px}
+.htabs{display:flex;gap:6px;margin-bottom:12px}
+.htabs button{padding:6px 10px;border-radius:8px;font-size:12px;font-weight:700;color:var(--muted);border:1px solid var(--line)}
+.htabs button.on{color:var(--text);background:var(--card2);border-color:var(--line2)}
+.hitem .ty{font-size:10px;font-weight:800;letter-spacing:.5px;padding:2px 6px;border-radius:6px;margin-left:6px;vertical-align:1px}
+.hitem .ty.v{background:rgba(124,92,255,.18);color:#c4b5fd}.hitem .ty.l{background:rgba(34,211,238,.15);color:#67e8f9}
+.hitem .x{margin-left:auto;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--dim);flex:0 0 28px}
+.hitem .x:hover{color:#fca5a5;background:rgba(239,68,68,.12)}
+canvas.prog{width:100%;height:140px;display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:14px}
+.streak{position:absolute;bottom:10px;right:10px;padding:6px 10px;border-radius:10px;background:rgba(8,10,16,.75);font-weight:800;font-size:13px;color:#86efac;display:none}
+.recdot{position:absolute;top:12px;left:72px;padding:4px 8px;border-radius:8px;background:rgba(239,68,68,.85);font-size:11px;font-weight:800;letter-spacing:.6px;display:none}
+.setup-tip{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:rgba(34,211,238,.06);border:1px solid rgba(34,211,238,.2);color:#a5f3fc;font-size:12.5px;margin-top:12px}
+@media (max-width:640px){.statgrid{grid-template-columns:1fr 1fr}.trimrow{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -212,15 +255,16 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
     <button data-mode="live">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M3 7h3l2-3h8l2 3h3v13H3z"/></svg>Canlı Kamera</button>
   </div>
-  <button class="icon-btn" id="histBtn">
+  <button class="icon-btn" id="histBtn" title="Geçmiş analizler ve ilerleme">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>Geçmiş</button>
+  <button class="icon-btn" id="helpBtn" title="Nasıl kullanılır?">?</button>
 </header>
 
 <main class="grid">
   <!-- 1. Referans -->
   <section class="card">
     <h2><span class="step ref">1</span>Referans (orijinal) hareket</h2>
-    <p class="sub">Doğru kabul edilen eğitmen / orijinal videoyu seç. Hareketler bu videoya göre değerlendirilir.</p>
+    <p class="sub">Doğru kabul edilen eğitmen / orijinal videoyu seç. Uzun bir videoysa ✂ ile yalnızca hareketin olduğu bölümü kesebilirsin.</p>
     <div class="picker ref" id="refPicker"></div>
   </section>
 
@@ -232,11 +276,13 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
       <div class="picker" id="userPicker"></div>
       <div style="height:16px"></div>
       <div class="actionbar">
-        <div class="row" style="gap:18px">
-          <div class="row"><span class="lbl">Ayna</span>
-            <div class="seg sm" id="mirrorSegV"><button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button></div></div>
+        <div class="opts">
+          <div class="row"><span class="lbl">Odak</span>
+            <div class="seg sm" id="focusSegV"><button data-v="full" class="on">Tüm vücut</button><button data-v="upper">Üst vücut</button><button data-v="lower">Alt vücut</button></div></div>
           <div class="row"><span class="lbl">Katılık</span>
             <div class="seg sm" id="levelSegV"><button data-v="easy">Başlangıç</button><button data-v="normal" class="on">Normal</button><button data-v="hard">İleri</button></div></div>
+          <div class="row"><span class="lbl">Ayna</span>
+            <div class="seg sm" id="mirrorSegV"><button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button></div></div>
           <div class="row"><span class="lbl">Video hızı</span>
             <div class="seg sm" id="slowSeg"><button data-v="0.25">0.25×</button><button data-v="0.5" class="on">0.5×</button><button data-v="1">1×</button></div></div>
           <div class="toggle on" id="pauseToggle"><span class="sw"></span>Hata anlarında dur</div>
@@ -249,6 +295,10 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
     <section class="card hidden" id="progressCard">
       <div class="stage"><span id="stageText">Başlatılıyor</span><span id="stagePct">0%</span></div>
       <div class="progress"><div id="progBar"></div></div>
+      <div class="row" style="justify-content:space-between;margin-top:12px">
+        <span class="hint-line" style="margin:0">İlk analiz modeli yüklediği için biraz daha uzun sürebilir; aynı referansla sonraki analizler daha hızlıdır.</span>
+        <button class="btn-ghost btn-danger" id="cancelBtn">İptal</button>
+      </div>
     </section>
 
     <div id="results" class="grid hidden">
@@ -264,14 +314,14 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
       <div class="res-main">
         <section class="card">
           <div class="sec-title">Yan yana karşılaştırma</div>
-          <video class="player" id="resVideo" controls playsinline></video>
+          <video class="player" id="resVideo" controls playsinline preload="metadata"></video>
           <div class="pctl">
             <span class="lbl">Oynatma</span>
             <div class="seg sm" id="rateSeg"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1" class="on">1×</button></div>
-            <button class="icon-btn" id="stepBack" title="Bir kare geri">◀ Kare</button>
-            <button class="icon-btn" id="stepFwd" title="Bir kare ileri">Kare ▶</button>
-            <button class="icon-btn" id="prevErr">⏮ Önceki hata</button>
-            <button class="icon-btn" id="nextErr">Sonraki hata ⏭</button>
+            <button class="icon-btn" id="stepBack" title="Bir kare geri (←)">◀ Kare</button>
+            <button class="icon-btn" id="stepFwd" title="Bir kare ileri (→)">Kare ▶</button>
+            <button class="icon-btn" id="prevErr" title="Önceki hata (P)">⏮ Önceki hata</button>
+            <button class="icon-btn" id="nextErr" title="Sonraki hata (N)">Sonraki hata ⏭</button>
           </div>
           <div class="legend">
             <span><i style="background:var(--ref)"></i>Referans iskelet / hayalet</span>
@@ -280,6 +330,7 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
             <span><i style="background:var(--bad)"></i>Hatalı</span>
             <span><i style="background:repeating-linear-gradient(90deg,var(--ref) 0 5px,transparent 5px 8px)"></i>Olması gereken uzuv konumu</span>
           </div>
+          <div class="hint-line">Kısayollar: <span class="kbd">Boşluk</span> oynat/durdur · <span class="kbd">←</span> <span class="kbd">→</span> kare · <span class="kbd">N</span> / <span class="kbd">P</span> sonraki / önceki hata</div>
         </section>
         <section class="card">
           <div class="sec-title">Öne çıkan düzeltmeler</div>
@@ -319,29 +370,35 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
   <div id="liveMode" class="grid hidden">
     <section class="card">
       <h2><span class="step">2</span>Canlı ayarlar</h2>
-      <p class="sub">Soldaki referans video oynarken sen de aynı hareketi kameranın karşısında yap. Önce 3 saniyelik geri sayım olur; referans bittiğinde tekrar başlar.</p>
+      <p class="sub">Soldaki referans video oynarken sen de aynı hareketi kameranın karşısında yap. Önce 3 saniyelik geri sayım olur; referans bittiğinde tekrar başlar ve her tekrar ayrı puanlanır.</p>
       <div class="actionbar">
-        <div class="row" style="gap:18px">
-          <div class="row"><span class="lbl">Kaynak</span><select id="sourceSel"></select></div>
+        <div class="opts">
+          <div class="row"><span class="lbl">Kaynak</span><select id="sourceSel"></select>
+            <button class="icon-btn" id="camScan" title="Bağlı kameraları ara" style="padding:7px 10px">⟳</button></div>
           <div class="row"><span class="lbl">Hız</span>
             <div class="seg sm" id="speedSeg"><button data-v="0.5">0.5×</button><button data-v="0.75">0.75×</button><button data-v="1" class="on">1×</button></div></div>
-          <div class="row"><span class="lbl">Ayna</span>
-            <div class="seg sm" id="mirrorSegL"><button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button></div></div>
+          <div class="row"><span class="lbl">Odak</span>
+            <div class="seg sm" id="focusSegL"><button data-v="full" class="on">Tüm vücut</button><button data-v="upper">Üst</button><button data-v="lower">Alt</button></div></div>
           <div class="row"><span class="lbl">Katılık</span>
             <div class="seg sm" id="levelSegL"><button data-v="easy">Başlangıç</button><button data-v="normal" class="on">Normal</button><button data-v="hard">İleri</button></div></div>
+          <div class="row"><span class="lbl">Ayna</span>
+            <div class="seg sm" id="mirrorSegL"><button data-v="auto" class="on">Otomatik</button><button data-v="off">Kapalı</button><button data-v="on">Açık</button></div></div>
           <div class="toggle on" id="voiceToggle"><span class="sw"></span>Sesli uyarı</div>
+          <div class="toggle" id="recToggle" title="Kamera görüntüsünü kaydet; bitince çevrimdışı analiz yapabilirsin"><span class="sw"></span>Oturumu kaydet</div>
         </div>
         <button class="cta" id="liveBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Başlat</button>
       </div>
+      <div class="setup-tip">💡 <div>Kamerayı bel hizasına koy, 2–3 metre geri çekil; başından ayak bileklerine kadar tüm vücudun görünsün. Referans videodaki açıyla (önden / yandan) aynı açıdan durmak en doğru sonucu verir.</div></div>
     </section>
 
     <div class="live-wrap">
       <div>
         <div class="stage-live">
-          <div class="feed"><span class="tag">REFERANS</span><div class="ph" id="refPh">Başlat'a bas</div><img id="refFeed" class="hidden" alt=""></div>
-          <div class="feed"><span class="tag me">SEN</span><div class="ph" id="userPh">Kamera görüntüsü burada</div><img id="userFeed" class="hidden" alt="">
-            <div class="live-score"><div class="ring" id="liveRing"></div></div></div>
+          <div class="feed"><span class="tag">REFERANS</span><div class="ph" id="refPh">Başlat'a bas</div><img id="refFeed" class="hidden" alt="Referans video"></div>
+          <div class="feed"><span class="tag me">SEN</span><span class="recdot" id="recDot">● KAYIT</span><div class="ph" id="userPh">Kamera görüntüsü burada</div><img id="userFeed" class="hidden" alt="Kamera görüntüsü">
+            <div class="live-score"><div class="ring" id="liveRing"></div></div>
+            <div class="streak" id="streakBox">🔥 0 sn</div></div>
           <div class="countdown hidden" id="cdBox"><b id="cdNum">3</b></div>
         </div>
         <div class="refprog"><div id="refProg"></div></div>
@@ -365,12 +422,15 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
   </div>
 </main>
 
-<input type="file" id="fileInput" accept="video/*" class="hidden">
+<input type="file" id="fileInput" accept="video/*,.mp4,.mov,.avi,.mkv,.webm,.m4v" class="hidden">
 
 <div class="overlay hidden" id="histOverlay">
   <div class="drawer">
-    <div class="row" style="justify-content:space-between;margin-bottom:16px"><h2 style="font-size:16px">Geçmiş analizler</h2>
+    <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="font-size:16px">Geçmiş ve ilerleme</h2>
       <button class="icon-btn" id="histClose">Kapat</button></div>
+    <div class="sec-title" id="progTitle">İlerleme</div>
+    <canvas class="prog" id="progChart"></canvas>
+    <div class="htabs" id="histTabs"><button data-f="all" class="on">Tümü</button><button data-f="ref">Seçili referans</button><button data-f="video">Video</button><button data-f="live">Canlı</button></div>
     <div id="histList"></div>
   </div>
 </div>
@@ -378,26 +438,89 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 <div class="overlay hidden" id="sumOverlay" style="justify-content:center;align-items:center">
   <div class="modal">
     <h2 style="font-size:18px;margin-bottom:4px">Oturum özeti</h2>
-    <p style="color:var(--muted);margin-bottom:16px">Canlı karşılaştırma sonuçların</p>
+    <p style="color:var(--muted);margin-bottom:6px">Canlı karşılaştırma sonuçların</p>
     <div id="sumBody"></div>
     <div style="height:16px"></div>
-    <button class="cta" id="sumClose" style="width:100%;justify-content:center">Tamam</button>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn-ghost hidden" id="sumAnalyze">Kaydı ayrıntılı analiz et</button>
+      <button class="cta" id="sumClose">Tamam</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="trimOverlay" style="justify-content:center;align-items:center">
+  <div class="modal wide">
+    <h2 style="font-size:18px;margin-bottom:4px">Videoyu kes</h2>
+    <p style="margin-bottom:12px">Yalnızca hareketin olduğu bölümü seç. Videoyu istediğin yere getirip “Başlangıç” / “Bitiş” düğmelerine bas. Yeni video ayrı bir dosya olarak kaydedilir, orijinali değişmez.</p>
+    <video class="trimvid" id="trimVideo" controls playsinline preload="metadata"></video>
+    <div class="trimrow">
+      <div class="box"><small class="lbl">Başlangıç</small><br><b id="trimStartT">0.0 sn</b> <button class="btn-ghost" id="trimSetStart" style="float:right">Şu an = başlangıç</button></div>
+      <div class="box"><small class="lbl">Bitiş</small><br><b id="trimEndT">0.0 sn</b> <button class="btn-ghost" id="trimSetEnd" style="float:right">Şu an = bitiş</button></div>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px">
+      <button class="btn-ghost" id="trimPreview">Seçimi oynat</button>
+      <button class="btn-ghost" id="trimCancel">Vazgeç</button>
+      <button class="cta" id="trimSave">Kes ve kaydet</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="helpOverlay" style="justify-content:center;align-items:center">
+  <div class="modal wide" style="max-height:88vh;overflow:auto">
+    <h2 style="font-size:18px">Nasıl kullanılır?</h2>
+    <h3>1 · Referans seç</h3>
+    <p>Doğru kabul edilen hareketin videosunu seç ya da yükle. Video uzunsa ✂ düğmesiyle yalnızca hareket bölümünü kes.</p>
+    <h3>2a · Video ile karşılaştır</h3>
+    <p>Kendi videonu seç ve başlat. Sonuçta genel puan, poz / zamanlama / genlik puanları, yavaş çekimli karşılaştırma videosu (hata anlarında durur ve düzeltme okunu gösterir), hata galerisi, faz ve eklem tabloları görürsün. Raporu PDF, açıları CSV olarak indirebilirsin.</p>
+    <h3>2b · Canlı kamera</h3>
+    <p>Referans solda oynarken sağda kameran analiz edilir. “Oturumu kaydet” açıksa bitince kaydı ayrıntılı (video) analize gönderebilirsin.</p>
+    <h3>Ayarlar</h3>
+    <ul>
+      <li><b>Odak:</b> yalnızca üst vücudu (kollar + gövde) ya da alt vücudu (bacaklar + gövde) değerlendirir.</li>
+      <li><b>Katılık:</b> Başlangıç daha toleranslı, İleri daha katıdır.</li>
+      <li><b>Ayna:</b> eğitmeni ayna gibi takip ediyorsan (o sağ kolunu kaldırırken sen sol kolunu) Otomatik bunu anlar.</li>
+    </ul>
+    <h3>İyi sonuç için</h3>
+    <ul>
+      <li>Tüm vücut (baştan ayak bileğine) görünmeli, ortam iyi aydınlatılmalı.</li>
+      <li>Referansla aynı açıdan çekim yap (önden ↔ önden, yandan ↔ yandan).</li>
+      <li>Kadrajda mümkünse tek kişi olsun.</li>
+    </ul>
+    <h3>Kısayollar (sonuç ekranında)</h3>
+    <p><span class="kbd">Boşluk</span> oynat/durdur · <span class="kbd">←</span> <span class="kbd">→</span> kare · <span class="kbd">N</span> / <span class="kbd">P</span> sonraki / önceki hata · <span class="kbd">Esc</span> pencereyi kapat</p>
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="cta" id="helpClose">Anladım</button></div>
   </div>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
-const state = { videos: [], ref: null, user: null, mode: 'video', mirrorV: 'auto', mirrorL: 'auto', speed: 1,
-  voice: true, levelV: 'normal', levelL: 'normal', slow: 0.5, pause: true, uploadTarget: null, job: null, report: null, liveTimer: null, lastAlert: 0, liveRunning: false };
+const $$ = s => Array.from(document.querySelectorAll(s));
+const DEFAULTS = { mirrorV: 'auto', mirrorL: 'auto', speed: 1, voice: true, levelV: 'normal', levelL: 'normal',
+  focusV: 'full', focusL: 'full', slow: 0.5, pause: true, record: false, source: 'camera:0', ref: null, user: null };
+const state = Object.assign({ videos: [], mode: 'video', uploadTarget: null, job: null, report: null, liveTimer: null,
+  lastAlert: 0, liveRunning: false, rate: 1, evIdx: -1, histFilter: 'all', lastSummary: null, cameras: null }, DEFAULTS);
+try { Object.assign(state, JSON.parse(localStorage.getItem('hk_settings') || '{}')); } catch (e) {}
+function saveSettings() {
+  try { const o = {}; Object.keys(DEFAULTS).forEach(k => o[k] = state[k]); localStorage.setItem('hk_settings', JSON.stringify(o)); } catch (e) {}
+}
 const COLORS = { ok: '#22c55e', warn: '#f59e0b', bad: '#ef4444' };
 const scoreColor = s => s == null ? '#5f6b82' : s >= 75 ? COLORS.ok : s >= 50 ? COLORS.warn : COLORS.bad;
 const fmtT = t => { const m = Math.floor(t / 60), s = (t % 60).toFixed(1); return `${m}:${s.padStart(4, '0')}`; };
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = v => v == null ? '--' : '%' + Math.round(v);
 
-function toast(msg) {
-  const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg;
-  document.body.appendChild(d); setTimeout(() => d.remove(), 4500);
+function toast(msg, kind = 'err', ms = 4500) {
+  const d = document.createElement('div'); d.className = 'toast ' + kind; d.textContent = msg;
+  document.body.appendChild(d); setTimeout(() => d.remove(), ms);
 }
+async function api(url, opts = {}) {
+  let r;
+  try { r = await fetch(url, opts); } catch (e) { throw new Error('Sunucuya ulaşılamadı. app.py çalışıyor mu?'); }
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((j && j.error) || `İstek başarısız (${r.status})`);
+  return j;
+}
+const postJSON = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 
 function ringSVG(el, score, size = 150, stroke = 12, label = 'BENZERLİK') {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, v = score == null ? 0 : Math.max(0, Math.min(100, score));
@@ -406,147 +529,222 @@ function ringSVG(el, score, size = 150, stroke = 12, label = 'BENZERLİK') {
       stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}" style="transition:stroke-dashoffset .5s"/></svg>
     <div class="val"><div><b style="color:${scoreColor(score)}">${score == null ? '--' : Math.round(score)}</b><small>${label}</small></div></div>`;
 }
+function setOverlay(id, show) { $(id).classList.toggle('hidden', !show); }
 
-/* ---------------- videolar */
+/* ================= videolar ================= */
 async function loadVideos(selectName, target) {
-  const r = await fetch('/api/videos'); state.videos = await r.json();
-  if (!state.ref) state.ref = (state.videos.find(v => /orij|ref|egitmen|original/i.test(v.name)) || state.videos[0] || {}).name || null;
-  if (!state.user) state.user = (state.videos.find(v => v.name !== state.ref) || {}).name || null;
+  try { state.videos = await api('/api/videos'); } catch (e) { toast(e.message); state.videos = []; }
+  const names = state.videos.map(v => v.name);
+  if (!names.includes(state.ref)) state.ref = (state.videos.find(v => /orij|ref|egitmen|original/i.test(v.name)) || state.videos[0] || {}).name || null;
+  if (!names.includes(state.user)) state.user = (state.videos.find(v => v.name !== state.ref) || {}).name || null;
   if (selectName && target) state[target] = selectName;
-  renderPicker('#refPicker', 'ref'); renderPicker('#userPicker', 'user'); renderSources(); updateButtons();
+  renderPicker('#refPicker', 'ref'); renderPicker('#userPicker', 'user'); renderSources(); updateButtons(); saveSettings();
 }
 function renderPicker(sel, key) {
   const el = $(sel); el.innerHTML = '';
   state.videos.forEach(v => {
-    const b = document.createElement('button'); b.className = 'vcard' + (state[key] === v.name ? ' sel' : '');
-    b.innerHTML = `<div class="th" style="background-image:url('/api/thumb/${encodeURIComponent(v.name)}')"></div>
-      <div class="meta"><div class="nm" title="${esc(v.name)}">${esc(v.name)}</div><div class="du">${v.duration} sn · ${v.width}×${v.height}</div></div>
+    const b = document.createElement('div'); b.className = 'vcard' + (state[key] === v.name ? ' sel' : ''); b.tabIndex = 0;
+    b.title = `${v.name}\n${v.duration} sn · ${v.width}×${v.height} · ${v.size_mb} MB`;
+    b.innerHTML = `<div class="th" style="background-image:url('/api/thumb/${encodeURIComponent(v.name)}?m=${Math.round(v.mtime || 0)}')"></div>
+      ${v.recording ? '<span class="tagrec">KAYIT</span>' : ''}
+      <div class="meta"><div class="nm">${esc(v.name)}</div><div class="du">${v.duration} sn · ${v.width}×${v.height}</div></div>
+      <div class="acts"><button class="act trim" title="Kes (bölüm seç)">✂</button>${v.deletable ? '<button class="act del" title="Sil">✕</button>' : ''}</div>
       <div class="badge"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3.5"><path d="M5 12l5 5 9-10"/></svg></div>`;
-    b.onclick = () => { state[key] = v.name; renderPicker(sel, key); updateButtons(); };
+    b.onclick = e => { if (e.target.closest('.act')) return; state[key] = v.name; saveSettings(); renderPicker(sel, key); updateButtons(); };
+    b.onkeydown = e => { if (e.key === 'Enter') b.click(); };
+    b.querySelector('.trim').onclick = () => openTrim(v, key);
+    const del = b.querySelector('.del');
+    if (del) del.onclick = async () => {
+      if (!confirm(`"${v.name}" silinsin mi? Bu işlem geri alınamaz.`)) return;
+      try { await api('/api/videos/' + encodeURIComponent(v.name), { method: 'DELETE' }); toast('Video silindi', 'ok', 2000); loadVideos(); }
+      catch (e) { toast(e.message); }
+    };
     el.appendChild(b);
   });
   const up = document.createElement('button'); up.className = 'vcard up';
-  up.innerHTML = `<div><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg><div>Video yükle</div></div>`;
-  up.onclick = () => { state.uploadTarget = key; $('#fileInput').click(); };
+  up.innerHTML = `<div><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg><div class="uplbl">Video yükle</div><div class="uploadbar hidden"><div></div></div></div>`;
+  up.onclick = () => { if (state.uploading) return; state.uploadTarget = key; $('#fileInput').click(); };
   el.appendChild(up);
 }
 function renderSources() {
-  const s = $('#sourceSel'), cur = s.value;
-  s.innerHTML = `<option value="camera:0">📷 Kamera 0 (varsayılan)</option><option value="camera:1">📷 Kamera 1</option>` +
+  const s = $('#sourceSel');
+  const cams = state.cameras || [{ index: 0 }, { index: 1 }];
+  s.innerHTML = cams.map(c => `<option value="camera:${c.index}">📷 Kamera ${c.index}${c.width ? ` (${c.width}×${c.height})` : ''}</option>`).join('') +
     state.videos.map(v => `<option value="${esc(v.name)}">🎞 ${esc(v.name)} (kamera yerine)</option>`).join('');
-  if (cur) s.value = cur;
+  s.value = state.source; if (!s.value) { s.selectedIndex = 0; state.source = s.value; }
+  updateRecToggle();
 }
 function updateButtons() { $('#analyzeBtn').disabled = !(state.ref && state.user) || !!state.job; }
 
-$('#fileInput').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
+$('#fileInput').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.size > 1024 * 1024 * 1024) return toast('Dosya çok büyük (en fazla 1 GB).');
   const fd = new FormData(); fd.append('file', f);
-  const btns = document.querySelectorAll('.vcard.up div div'); btns.forEach(b => b.textContent = 'Yükleniyor...');
-  const r = await fetch('/api/upload', { method: 'POST', body: fd }); const j = await r.json();
-  e.target.value = '';
-  if (j.error) { toast(j.error); }
-  await loadVideos(j.name, state.uploadTarget);
+  const xhr = new XMLHttpRequest(); state.uploading = true;
+  const bars = $$('.vcard.up .uploadbar'), lbls = $$('.vcard.up .uplbl');
+  bars.forEach(b => b.classList.remove('hidden')); lbls.forEach(l => l.textContent = 'Yükleniyor… %0');
+  xhr.upload.onprogress = ev => { if (ev.lengthComputable) { const p = Math.round(ev.loaded / ev.total * 100);
+    bars.forEach(b => b.firstElementChild.style.width = p + '%'); lbls.forEach(l => l.textContent = `Yükleniyor… %${p}`); } };
+  xhr.onloadend = async () => {
+    state.uploading = false; let j = null; try { j = JSON.parse(xhr.responseText); } catch (err) {}
+    if (xhr.status !== 200 || !j || j.error) { toast((j && j.error) || 'Yükleme başarısız'); await loadVideos(); return; }
+    toast(`"${j.name}" yüklendi`, 'ok', 2500); await loadVideos(j.name, state.uploadTarget);
+  };
+  xhr.open('POST', '/api/upload'); xhr.send(fd);
 };
 
-/* ---------------- mod & segmentler */
-function seg(sel, cb) {
-  document.querySelectorAll(sel + ' button').forEach(b => b.onclick = () => {
-    document.querySelectorAll(sel + ' button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset);
+/* ---- kesme */
+let trim = null;
+function openTrim(v, key) {
+  trim = { v, key, start: 0, end: v.duration || 0 };
+  const tv = $('#trimVideo'); tv.src = '/media/' + encodeURIComponent(v.name);
+  tv.onloadedmetadata = () => { if (!trim.end) trim.end = tv.duration; updTrim(); };
+  updTrim(); setOverlay('#trimOverlay', true);
+}
+function updTrim() { $('#trimStartT').textContent = trim.start.toFixed(1) + ' sn'; $('#trimEndT').textContent = trim.end.toFixed(1) + ' sn'; }
+$('#trimSetStart').onclick = () => { trim.start = $('#trimVideo').currentTime; if (trim.end <= trim.start) trim.end = $('#trimVideo').duration || trim.start + 1; updTrim(); };
+$('#trimSetEnd').onclick = () => { trim.end = $('#trimVideo').currentTime; if (trim.end <= trim.start) trim.start = 0; updTrim(); };
+$('#trimPreview').onclick = () => { const tv = $('#trimVideo'); tv.currentTime = trim.start; tv.play();
+  const chk = () => { if (tv.currentTime >= trim.end) { tv.pause(); tv.removeEventListener('timeupdate', chk); } }; tv.addEventListener('timeupdate', chk); };
+function closeTrim() { const tv = $('#trimVideo'); tv.pause(); tv.removeAttribute('src'); tv.load(); setOverlay('#trimOverlay', false); }
+$('#trimCancel').onclick = closeTrim;
+$('#trimSave').onclick = async () => {
+  if (trim.end - trim.start < 0.3) return toast('Seçilen bölüm çok kısa.');
+  const btn = $('#trimSave'); btn.disabled = true; btn.textContent = 'Kesiliyor…';
+  try { const j = await postJSON('/api/trim', { name: trim.v.name, start: trim.start, end: trim.end });
+    toast(`"${j.name}" oluşturuldu`, 'ok', 3000); const key = trim.key; closeTrim(); await loadVideos(j.name, key); }
+  catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = 'Kes ve kaydet'; }
+};
+
+/* ================= segment düğmeleri ================= */
+function seg(sel, key, parse = v => v, after) {
+  const btns = $$(sel + ' button');
+  btns.forEach(b => {
+    b.classList.toggle('on', String(parse(b.dataset.v)) === String(state[key]));
+    b.onclick = () => { btns.forEach(x => x.classList.remove('on')); b.classList.add('on'); state[key] = parse(b.dataset.v); saveSettings(); after && after(state[key]); };
   });
 }
-seg('#modeSeg', d => { state.mode = d.mode; $('#videoMode').classList.toggle('hidden', d.mode !== 'video'); $('#liveMode').classList.toggle('hidden', d.mode !== 'live'); });
-seg('#mirrorSegV', d => state.mirrorV = d.v);
-seg('#mirrorSegL', d => state.mirrorL = d.v);
-seg('#levelSegV', d => state.levelV = d.v);
-seg('#levelSegL', d => state.levelL = d.v);
-seg('#slowSeg', d => state.slow = parseFloat(d.v));
-seg('#rateSeg', d => { $('#resVideo').playbackRate = parseFloat(d.v); });
-$('#pauseToggle').onclick = () => { state.pause = !state.pause; $('#pauseToggle').classList.toggle('on', state.pause); };
-seg('#speedSeg', d => state.speed = parseFloat(d.v));
-$('#voiceToggle').onclick = () => { state.voice = !state.voice; $('#voiceToggle').classList.toggle('on', state.voice); };
-
-/* ---------------- çevrimdışı analiz */
-$('#analyzeBtn').onclick = async () => {
-  if (state.ref === state.user && !confirm('Referans ve senin videon aynı. Yine de karşılaştırılsın mı?')) return;
-  $('#progressCard').classList.remove('hidden'); $('#results').classList.add('hidden');
-  const r = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reference: state.ref, user: state.user, mirror: state.mirrorV, strictness: state.levelV, slow: state.slow, pause: state.pause }) });
-  const j = await r.json(); state.job = j.job_id; updateButtons(); pollJob();
+function toggle(sel, key, after) {
+  const el = $(sel); el.classList.toggle('on', !!state[key]);
+  el.onclick = () => { if (el.classList.contains('disabled')) return; state[key] = !state[key]; el.classList.toggle('on', state[key]); saveSettings(); after && after(state[key]); };
+}
+seg('#mirrorSegV', 'mirrorV'); seg('#mirrorSegL', 'mirrorL'); seg('#levelSegV', 'levelV'); seg('#levelSegL', 'levelL');
+seg('#focusSegV', 'focusV'); seg('#focusSegL', 'focusL');
+seg('#slowSeg', 'slow', parseFloat); seg('#speedSeg', 'speed', parseFloat);
+toggle('#pauseToggle', 'pause'); toggle('#voiceToggle', 'voice'); toggle('#recToggle', 'record');
+$$('#rateSeg button').forEach(b => b.onclick = () => { $$('#rateSeg button').forEach(x => x.classList.remove('on')); b.classList.add('on');
+  state.rate = parseFloat(b.dataset.v); const v = $('#resVideo'); v.playbackRate = state.rate; v.defaultPlaybackRate = state.rate; });
+$('#sourceSel').onchange = e => { state.source = e.target.value; saveSettings(); updateRecToggle(); };
+function updateRecToggle() { const cam = String(state.source).startsWith('camera:'); $('#recToggle').classList.toggle('disabled', !cam);
+  $('#recToggle').style.opacity = cam ? 1 : .4; $('#recToggle').title = cam ? 'Kamera görüntüsünü kaydet; bitince ayrıntılı analiz yapabilirsin' : 'Kayıt yalnızca kamera kaynağında kullanılabilir'; }
+$$('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+function setMode(m) {
+  if (m === state.mode) return;
+  if (state.liveRunning && m !== 'live') stopLive();
+  state.mode = m; $$('#modeSeg button').forEach(x => x.classList.toggle('on', x.dataset.mode === m));
+  $('#videoMode').classList.toggle('hidden', m !== 'video'); $('#liveMode').classList.toggle('hidden', m !== 'live');
+}
+$('#camScan').onclick = async () => {
+  const b = $('#camScan'); b.disabled = true; b.textContent = '…';
+  try { const cams = await api('/api/cameras'); state.cameras = cams.length ? cams : [{ index: 0 }];
+    toast(cams.length ? `${cams.length} kamera bulundu` : 'Kamera bulunamadı', cams.length ? 'ok' : 'err', 2500); renderSources(); }
+  catch (e) { toast(e.message); } finally { b.disabled = false; b.textContent = '⟳'; }
 };
-async function pollJob() {
-  const r = await fetch('/api/jobs/' + state.job); const j = await r.json();
+
+/* ================= çevrimdışı analiz ================= */
+$('#analyzeBtn').onclick = async () => {
+  if (state.job) return;
+  if (state.ref === state.user && !confirm('Referans ve senin videon aynı. Yine de karşılaştırılsın mı?')) return;
+  state.job = 'starting'; updateButtons();
+  $('#progressCard').classList.remove('hidden'); $('#results').classList.add('hidden');
+  $('#stageText').textContent = 'Başlatılıyor'; $('#stagePct').textContent = '0%'; $('#progBar').style.width = '0%';
+  try {
+    const j = await postJSON('/api/analyze', { reference: state.ref, user: state.user, mirror: state.mirrorV, strictness: state.levelV,
+      slow: state.slow, pause: state.pause, focus: state.focusV });
+    state.job = j.job_id; pollJob(j.job_id);
+  } catch (e) { state.job = null; updateButtons(); $('#progressCard').classList.add('hidden'); toast(e.message); }
+};
+$('#cancelBtn').onclick = async () => { if (state.job && state.job !== 'starting') { try { await postJSON(`/api/jobs/${state.job}/cancel`); } catch (e) {} $('#stageText').textContent = 'İptal ediliyor…'; } };
+async function pollJob(id) {
+  if (state.job !== id) return;
+  let j;
+  try { j = await api('/api/jobs/' + id); }
+  catch (e) { state.job = null; updateButtons(); $('#progressCard').classList.add('hidden'); return toast(e.message); }
   $('#stageText').textContent = j.stage; $('#stagePct').textContent = Math.round(j.progress * 100) + '%';
   $('#progBar').style.width = (j.progress * 100) + '%';
-  if (j.status === 'running') return setTimeout(pollJob, 400);
-  state.job = null; updateButtons();
-  if (j.status === 'error') { $('#progressCard').classList.add('hidden'); return toast('Analiz hatası: ' + j.error); }
-  setTimeout(() => $('#progressCard').classList.add('hidden'), 400);
+  if (j.status === 'running') return setTimeout(() => pollJob(id), 400);
+  state.job = null; updateButtons(); $('#progressCard').classList.add('hidden');
+  if (j.status === 'error') return toast('Analiz hatası: ' + j.error);
+  if (j.status === 'cancelled') return toast('Analiz iptal edildi', 'info', 2500);
   showReport(j.result);
 }
 
 function showReport(rep) {
-  state.report = rep; $('#results').classList.remove('hidden');
+  state.report = rep; state.evIdx = -1; $('#results').classList.remove('hidden');
   ringSVG($('#mainRing'), rep.overall_score);
   $('#verdict').textContent = rep.verdict; $('#verdict').style.color = scoreColor(rep.overall_score);
   $('#verdictDesc').textContent = `${rep.verdict_desc}  ·  ${rep.user} → ${rep.reference}`;
   const t = rep.tempo || {};
+  const lvl = { easy: 'Başlangıç', normal: 'Normal', hard: 'İleri' }[rep.strictness] || 'Normal';
   $('#chips').innerHTML = [
-    ['Poz doğruluğu', rep.pose_score != null ? '%' + Math.round(rep.pose_score) : '--'],
-    ['Zamanlama', rep.timing_score != null ? '%' + Math.round(rep.timing_score) : '--'],
-    ['Hareket genliği', rep.range_of_motion != null ? '%' + Math.round(rep.range_of_motion) : '--'],
-    ['Süre (sen / ref)', `${t.user_sec}s / ${t.ref_sec}s`],
+    ['Poz doğruluğu', pct(rep.pose_score)], ['Zamanlama', pct(rep.timing_score)], ['Hareket genliği', pct(rep.range_of_motion)],
+    ['Süre (sen / ref)', `${t.user_sec ?? '-'}s / ${t.ref_sec ?? '-'}s`], ['Katılık · Odak', `${lvl} · ${esc((rep.focus_name || 'Tüm vücut').split(' (')[0])}`],
     ['Ayna modu', rep.mirrored ? 'Evet' : 'Hayır'],
   ].map(([a, b]) => `<div class="chip"><small>${a}</small><b>${b}</b></div>`).join('') +
-    `<div class="chip" style="flex-basis:100%"><small>Tempo</small><b style="font-size:13.5px;font-weight:600">${esc(t.message)}</b></div>`;
+    `<div class="chip" style="flex-basis:100%"><small>Tempo</small><b style="font-size:13.5px;font-weight:600">${esc(t.message || '')}</b></div>`;
 
-  const v = $('#resVideo');
-  if (rep.video) { v.src = '/results/' + encodeURIComponent(rep.video); v.classList.remove('hidden'); } else v.classList.add('hidden');
+  const v = $('#resVideo'); v.pause();
+  if (rep.video) { v.src = '/results/' + encodeURIComponent(rep.video); v.classList.remove('hidden'); }
+  else { v.removeAttribute('src'); v.load(); v.classList.add('hidden'); }
+  v.onloadedmetadata = () => { v.playbackRate = state.rate; v.defaultPlaybackRate = state.rate; };
 
   $('#tips').innerHTML = rep.tips && rep.tips.length ? rep.tips.map((x, i) => `<div class="tip"><div class="n">${i + 1}</div><div>${esc(x)}</div></div>`).join('')
-    : `<div class="tip"><div class="n" style="background:rgba(34,197,94,.15);color:var(--ok)">✓</div><div>Belirgin bir hata yok. Harika iş!</div></div>`;
+    : `<div class="tip"><div class="n" style="background:rgba(34,197,94,.15);color:var(--ok)">✓</div><div>Belirgin bir hata yok. Harika iş! İleri seviye katılıkla tekrar deneyebilirsin.</div></div>`;
   const evs = rep.events || [];
-  $('#events').innerHTML = evs.length ? evs.map((e, k) => `<div class="ev" data-k="${k}"><span class="t">${fmtT(e.start)}</span>
+  $('#events').innerHTML = evs.length ? evs.map((e, k) => `<div class="ev" data-k="${k}" tabindex="0"><span class="t">${fmtT(e.start)}</span>
       <div class="m">${esc(e.message)}<small>${esc(e.joint)}${e.user_angle != null ? ` · sen ${Math.round(e.user_angle)}° → hedef ${Math.round(e.ref_angle)}°` : ''}</small></div></div>`).join('')
     : '<div class="empty" style="padding:10px">Uzun süreli hata anı yok</div>';
-  document.querySelectorAll('.ev').forEach(e => e.onclick = () => gotoEvent(+e.dataset.k));
+  $$('.ev').forEach(e => { e.onclick = () => gotoEvent(+e.dataset.k); e.onkeydown = ev => { if (ev.key === 'Enter') e.click(); }; });
   $('#galleryCard').classList.toggle('hidden', !evs.some(e => e.snapshot));
   $('#gallery').innerHTML = evs.map((e, k) => e.snapshot ? `<button class="gcard" data-k="${k}">
       <img src="/results/${encodeURIComponent(e.snapshot)}" alt="Hata ${e.index}" loading="lazy">
-      <div class="gb"><div class="gh"><span>HATA ${e.index} · ${esc(e.joint)}</span><span>${e.peak_t.toFixed(1)} sn</span></div>
+      <div class="gb"><div class="gh"><span>HATA ${e.index} · ${esc(e.joint)}</span><span>${(e.peak_t ?? e.start).toFixed(1)} sn</span></div>
       <div class="gm">${esc(e.message)}</div>
       ${e.user_angle != null ? `<div class="ga">Senin açın ${Math.round(e.user_angle)}° → olması gereken ${Math.round(e.ref_angle)}°</div>` : ''}</div></button>` : '').join('');
-  document.querySelectorAll('.gcard').forEach(e => e.onclick = () => gotoEvent(+e.dataset.k));
-  state.evIdx = -1;
+  $$('.gcard').forEach(e => e.onclick = () => gotoEvent(+e.dataset.k));
 
-  $('#phases').innerHTML = rep.phases.map(p => `<div class="phase"><div class="pn"><span>${p.name}</span><span style="color:${scoreColor(p.score)}">${p.score == null ? '--' : '%' + Math.round(p.score)}</span></div>
+  $('#phases').innerHTML = (rep.phases || []).map(p => `<div class="phase"><div class="pn"><span>${esc(p.name)}</span><span style="color:${scoreColor(p.score)}">${pct(p.score)}</span></div>
       <div class="pt">Referans ${p.ref_start}s – ${p.ref_end}s</div>
       <div class="bar"><div style="width:${p.score || 0}%;background:${scoreColor(p.score)}"></div></div>
       <div class="pi">${p.top_issue ? '⚠ ' + esc(p.top_issue) : (p.score != null ? '✓ Sorun yok' : 'Veri yok')}
       ${p.timing ? `<div class="sub-note">⏱ sen ${p.timing.user_sec}s / ref ${p.timing.ref_sec}s${p.tempo_note ? ' — ' + esc(p.tempo_note) : ''}</div>` : ''}</div></div>`).join('');
 
-  $('#jointTable').innerHTML = rep.joints.map(j => `<tr><td><b>${esc(j.label)}</b></td>
-      <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="bar" style="flex:1"><div style="width:${j.score}%;background:${scoreColor(j.score)}"></div></div><span class="num">%${Math.round(j.score)}</span></div></td>
+  $('#jointTable').innerHTML = (rep.joints || []).map(j => `<tr><td><b>${esc(j.label)}</b></td>
+      <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="bar" style="flex:1"><div style="width:${j.score}%;background:${scoreColor(j.score)}"></div></div><span class="num">${pct(j.score)}</span></div></td>
       <td class="num">${j.mean_error}°</td><td class="num">%${Math.round(j.wrong_ratio)}</td><td style="color:var(--muted)">${j.tip ? esc(j.tip) : '—'}</td></tr>`).join('');
 
-  $('#downloads').innerHTML = (rep.video ? `<a class="icon-btn" href="/results/${encodeURIComponent(rep.video)}" download>⬇ Karşılaştırma videosu</a>` : '') +
-    (rep.report_file ? `<a class="icon-btn" href="/results/${encodeURIComponent(rep.report_file)}" download>⬇ Rapor (JSON)</a>` : '');
+  const f = encodeURIComponent;
+  $('#downloads').innerHTML = (rep.video ? `<a class="icon-btn" href="/results/${f(rep.video)}?dl=1">⬇ Karşılaştırma videosu</a>` : '') +
+    (rep.report_file ? `<a class="icon-btn" href="/api/report_pdf/${f(rep.report_file)}">⬇ PDF rapor</a>` : '') +
+    (rep.csv ? `<a class="icon-btn" href="/results/${f(rep.csv)}?dl=1">⬇ Açı tablosu (CSV / Excel)</a>` : '') +
+    (rep.report_file ? `<a class="icon-btn" href="/results/${f(rep.report_file)}?dl=1">⬇ Ham rapor (JSON)</a>` : '');
   drawTimeline();
   $('#results').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function drawTimeline() {
-  const rep = state.report; if (!rep) return;
-  const cv = $('#timeline'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  const rep = state.report; if (!rep || !rep.timeline || !rep.timeline.length) return;
+  const cv = $('#timeline'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
   cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
-  const tl = rep.timeline, n = tl.length, dur = tl.length ? tl[n - 1].t + 1 / rep.fps : 1;
+  const tl = rep.timeline, n = tl.length, dur = tl[n - 1].t + 1 / (rep.fps || 30);
   const pl = 34, pr = 8, pt = 8, pb = 22, iw = W - pl - pr, ih = H - pt - pb;
   const X = t => pl + iw * t / dur, Y = s => pt + ih * (1 - s / 100);
-  g.font = '11px Inter'; g.fillStyle = '#5f6b82';
+  g.font = '11px Inter, sans-serif'; g.fillStyle = '#5f6b82';
   [0, 50, 75, 100].forEach(s => { g.strokeStyle = '#1d2638'; g.beginPath(); g.moveTo(pl, Y(s)); g.lineTo(W - pr, Y(s)); g.stroke(); g.fillText(s, 6, Y(s) + 4); });
-  for (let k = 0; k <= Math.floor(dur); k++) g.fillText(k + 's', X(k) - 6, H - 6);
-  // event bands
-  (rep.events || []).forEach(e => { g.fillStyle = 'rgba(239,68,68,.12)'; g.fillRect(X(e.start), pt, X(e.end) - X(e.start), ih); });
-  // bars
+  const step = dur > 30 ? 5 : dur > 12 ? 2 : 1;
+  for (let k = 0; k <= Math.floor(dur); k += step) g.fillText(k + 's', X(k) - 6, H - 6);
+  (rep.events || []).forEach(e => { g.fillStyle = 'rgba(239,68,68,.12)'; g.fillRect(X(e.start), pt, X(e.end) - X(e.start), ih);
+    g.fillStyle = '#fca5a5'; g.fillText(e.index, X((e.start + e.end) / 2) - 3, pt + 11); });
   const bw = Math.max(1, iw / n);
   tl.forEach(p => { if (p.score == null) { g.fillStyle = '#151c2b'; g.fillRect(X(p.t), pt, bw, ih); return; }
     g.fillStyle = scoreColor(p.score) + '55'; g.fillRect(X(p.t), Y(p.score), bw, ih - (Y(p.score) - pt)); });
@@ -555,53 +753,111 @@ function drawTimeline() {
   g.stroke();
   const v = $('#resVideo');
   if (v && v.currentTime) { const ut = videoToUser(v.currentTime); if (ut != null) { g.strokeStyle = '#22d3ee'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(ut), pt); g.lineTo(X(ut), pt + ih); g.stroke(); } }
-  cv.onclick = e => { const r = cv.getBoundingClientRect(); const t = (e.clientX - r.left - pl) / iw * dur; if (t >= 0) { v.currentTime = userToVideo(t); } };
+  cv.onclick = e => { const r = cv.getBoundingClientRect(); const t = (e.clientX - r.left - pl) / iw * dur; if (t >= 0 && rep.video) { v.currentTime = userToVideo(t); } };
 }
-// Çıktı videosu yavaş çekim + duraklamalar içerdiği için zamanlar eşlenir
 function userToVideo(t) {
-  const rep = state.report, vt = rep && rep.video_times; if (!vt) return t;
-  const i = Math.max(0, Math.min(vt.length - 1, Math.round(t * rep.fps))); return vt[i];
+  const rep = state.report, vt = rep && rep.video_times; if (!vt || !vt.length) return t;
+  const i = Math.max(0, Math.min(vt.length - 1, Math.round(t * (rep.fps || 30)))); return vt[i];
 }
 function videoToUser(vtime) {
-  const rep = state.report, vt = rep && rep.video_times; if (!vt) return vtime;
+  const rep = state.report, vt = rep && rep.video_times; if (!vt || !vt.length) return vtime;
   if (vtime < vt[0]) return null;
   let lo = 0, hi = vt.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (vt[m] <= vtime) lo = m; else hi = m - 1; }
-  return lo / rep.fps;
+  return lo / (rep.fps || 30);
 }
+function evVideoT(e) { return e.video_t != null ? e.video_t : userToVideo(e.start); }
 function gotoEvent(k) {
-  const rep = state.report, e = rep && rep.events[k]; if (!e) return;
+  const rep = state.report, e = rep && rep.events && rep.events[k]; if (!e || !rep.video) return;
   state.evIdx = k; const v = $('#resVideo');
-  v.currentTime = e.video_t != null ? Math.max(0, e.video_t - 1.0) : userToVideo(e.start);
-  v.play(); v.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  v.currentTime = Math.max(0, evVideoT(e) - 1.0); v.play().catch(() => {});
+  v.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
-$('#nextErr').onclick = () => { const evs = state.report?.events || []; if (!evs.length) return;
-  const cur = $('#resVideo').currentTime; let k = evs.findIndex(e => (e.video_t ?? 0) - 1.0 > cur + 0.2); if (k < 0) k = 0; gotoEvent(k); };
-$('#prevErr').onclick = () => { const evs = state.report?.events || []; if (!evs.length) return;
-  const cur = $('#resVideo').currentTime; let k = -1; evs.forEach((e, i) => { if ((e.video_t ?? 0) - 1.0 < cur - 0.5) k = i; }); if (k < 0) k = evs.length - 1; gotoEvent(k); };
-$('#stepBack').onclick = () => { const v = $('#resVideo'); v.pause(); v.currentTime = Math.max(0, v.currentTime - 1 / (state.report?.fps || 30)); };
-$('#stepFwd').onclick = () => { const v = $('#resVideo'); v.pause(); v.currentTime += 1 / (state.report?.fps || 30); };
+function nextErr(dir) {
+  const evs = (state.report && state.report.events) || []; if (!evs.length) return;
+  const cur = $('#resVideo').currentTime; let k;
+  if (dir > 0) { k = evs.findIndex(e => evVideoT(e) - 1.0 > cur + 0.2); if (k < 0) k = 0; }
+  else { k = -1; evs.forEach((e, i) => { if (evVideoT(e) - 1.0 < cur - 0.5) k = i; }); if (k < 0) k = evs.length - 1; }
+  gotoEvent(k);
+}
+$('#nextErr').onclick = () => nextErr(1); $('#prevErr').onclick = () => nextErr(-1);
+const stepFrame = d => { const v = $('#resVideo'); v.pause(); v.currentTime = Math.max(0, v.currentTime + d / ((state.report && state.report.fps) || 30)); };
+$('#stepBack').onclick = () => stepFrame(-1); $('#stepFwd').onclick = () => stepFrame(1);
 $('#resVideo').addEventListener('timeupdate', drawTimeline);
-window.addEventListener('resize', drawTimeline);
+window.addEventListener('resize', () => { drawTimeline(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { ['#histOverlay', '#helpOverlay', '#sumOverlay'].forEach(id => setOverlay(id, false)); if (!$('#trimOverlay').classList.contains('hidden')) closeTrim(); return; }
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || state.mode !== 'video' || !state.report || $('#results').classList.contains('hidden')) return;
+  if (!$$('.overlay').every(o => o.classList.contains('hidden'))) return;
+  const v = $('#resVideo');
+  if (e.key === ' ' && document.activeElement !== v) { e.preventDefault(); v.paused ? v.play().catch(() => {}) : v.pause(); }
+  else if (e.key === 'ArrowLeft' && document.activeElement !== v) { e.preventDefault(); stepFrame(-1); }
+  else if (e.key === 'ArrowRight' && document.activeElement !== v) { e.preventDefault(); stepFrame(1); }
+  else if (e.key === 'n' || e.key === 'N') nextErr(1);
+  else if (e.key === 'p' || e.key === 'P') nextErr(-1);
+});
 
-/* ---------------- geçmiş */
-$('#histBtn').onclick = async () => {
-  $('#histOverlay').classList.remove('hidden');
-  const r = await fetch('/api/history'); const items = await r.json();
-  $('#histList').innerHTML = items.length ? items.map(h => `<div class="hitem" data-f="${esc(h.report_file)}">
-     <div class="hs" style="background:${scoreColor(h.overall_score)}22;color:${scoreColor(h.overall_score)}">${h.overall_score == null ? '--' : Math.round(h.overall_score)}</div>
-     <div style="flex:1;min-width:0"><b>${esc(h.user)}</b> <span style="color:var(--dim)">→ ${esc(h.reference)}</span>
-     <div style="color:var(--muted);font-size:12px">${esc(h.verdict)} · ${new Date(h.created * 1000).toLocaleString('tr-TR')}</div></div></div>`).join('')
-    : '<div class="empty">Henüz analiz yok</div>';
-  document.querySelectorAll('.hitem').forEach(el => el.onclick = async () => {
-    const r = await fetch('/api/report/' + encodeURIComponent(el.dataset.f)); const rep = await r.json();
-    $('#histOverlay').classList.add('hidden');
-    document.querySelector('#modeSeg [data-mode=video]').click(); showReport(rep);
+/* ================= geçmiş + ilerleme ================= */
+$('#histBtn').onclick = openHistory;
+async function openHistory() {
+  setOverlay('#histOverlay', true);
+  try { state.history = await api('/api/history'); } catch (e) { toast(e.message); state.history = []; }
+  renderHistory();
+}
+$$('#histTabs button').forEach(b => b.onclick = () => { $$('#histTabs button').forEach(x => x.classList.remove('on')); b.classList.add('on'); state.histFilter = b.dataset.f; renderHistory(); });
+function itemScore(h) { return h.type === 'live' ? h.average : h.overall_score; }
+function renderHistory() {
+  const all = state.history || [];
+  const f = state.histFilter;
+  const items = all.filter(h => f === 'all' || (f === 'ref' && h.reference === state.ref) || (f === 'video' && h.type !== 'live') || (f === 'live' && h.type === 'live'));
+  $('#histList').innerHTML = items.length ? items.map(h => {
+    const sc = itemScore(h), live = h.type === 'live';
+    const title = live ? `Canlı oturum <span class="ty l">CANLI</span>` : `${esc(h.user)} <span class="ty v">VİDEO</span>`;
+    const sub = live ? `${(h.reps || []).length} tekrar · ${Math.round(h.duration_sec || 0)} sn${h.recording ? ' · kayıt var' : ''}` : esc(h.verdict || '');
+    return `<div class="hitem" data-f="${esc(h.report_file)}" data-live="${live ? 1 : 0}">
+      <div class="hs" style="background:${scoreColor(sc)}22;color:${scoreColor(sc)}">${sc == null ? '--' : Math.round(sc)}</div>
+      <div style="flex:1;min-width:0"><b>${title}</b>
+      <div style="color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">→ ${esc(h.reference)} · ${sub}</div>
+      <div style="color:var(--dim);font-size:11.5px">${new Date(h.created * 1000).toLocaleString('tr-TR')}</div></div>
+      <button class="x" title="Sil">✕</button></div>`; }).join('')
+    : '<div class="empty">Kayıt yok</div>';
+  $$('.hitem').forEach(el => {
+    el.querySelector('.x').onclick = async ev => { ev.stopPropagation();
+      if (!confirm('Bu kayıt ve ilgili dosyaları (video, görseller) silinsin mi?')) return;
+      try { await api('/api/history/' + encodeURIComponent(el.dataset.f), { method: 'DELETE' });
+        state.history = state.history.filter(h => h.report_file !== el.dataset.f); renderHistory(); } catch (e) { toast(e.message); } };
+    el.onclick = async () => {
+      try { const rep = await api('/api/report/' + encodeURIComponent(el.dataset.f));
+        setOverlay('#histOverlay', false);
+        if (rep.type === 'live') { showSummary(rep); return; }
+        setMode('video'); showReport(rep); } catch (e) { toast(e.message); }
+    };
   });
-};
-$('#histClose').onclick = () => $('#histOverlay').classList.add('hidden');
-$('#histOverlay').onclick = e => { if (e.target.id === 'histOverlay') $('#histOverlay').classList.add('hidden'); };
+  drawProgress();
+}
+function drawProgress() {
+  const cv = $('#progChart'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const pts = (state.history || []).filter(h => h.reference === state.ref && itemScore(h) != null).sort((a, b) => a.created - b.created);
+  $('#progTitle').textContent = `İlerleme · ${state.ref || ''}`;
+  g.font = '11px Inter, sans-serif';
+  const pl = 30, pr = 12, pt = 12, pb = 18, iw = W - pl - pr, ih = H - pt - pb;
+  const Y = s => pt + ih * (1 - s / 100);
+  [0, 50, 75, 100].forEach(s => { g.strokeStyle = '#1d2638'; g.beginPath(); g.moveTo(pl, Y(s)); g.lineTo(W - pr, Y(s)); g.stroke(); g.fillStyle = '#5f6b82'; g.fillText(s, 6, Y(s) + 4); });
+  if (pts.length < 1) { g.fillStyle = '#8b97ad'; g.fillText('Bu referansla henüz analiz yok', pl + 10, H / 2); return; }
+  const X = i => pts.length === 1 ? pl + iw / 2 : pl + iw * i / (pts.length - 1);
+  g.strokeStyle = '#22d3ee'; g.lineWidth = 2; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(i), Y(itemScore(p))) : g.moveTo(X(i), Y(itemScore(p)))); g.stroke();
+  pts.forEach((p, i) => { g.fillStyle = p.type === 'live' ? '#67e8f9' : '#c4b5fd'; g.beginPath(); g.arc(X(i), Y(itemScore(p)), 4, 0, 7); g.fill(); });
+  const first = itemScore(pts[0]), last = itemScore(pts[pts.length - 1]), d = last - first;
+  g.fillStyle = d >= 0 ? '#86efac' : '#fca5a5';
+  if (pts.length > 1) g.fillText(`${d >= 0 ? '+' : ''}${Math.round(d)} puan (${pts.length} deneme)`, W - pr - 140, pt + 10);
+}
+$('#histClose').onclick = () => setOverlay('#histOverlay', false);
+$('#histOverlay').onclick = e => { if (e.target.id === 'histOverlay') setOverlay('#histOverlay', false); };
+$('#helpBtn').onclick = () => setOverlay('#helpOverlay', true);
+$('#helpClose').onclick = () => setOverlay('#helpOverlay', false);
+$('#helpOverlay').onclick = e => { if (e.target.id === 'helpOverlay') setOverlay('#helpOverlay', false); };
 
-/* ---------------- canlı mod */
+/* ================= canlı mod ================= */
 function speak(text) {
   if (!state.voice || !('speechSynthesis' in window) || !text) return;
   speechSynthesis.cancel();
@@ -612,45 +868,72 @@ function speak(text) {
 $('#liveBtn').onclick = async () => {
   if (state.liveRunning) return stopLive();
   if (!state.ref) return toast('Önce referans video seç');
-  const r = await fetch('/api/live/start', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reference: state.ref, source: $('#sourceSel').value, speed: state.speed, mirror: state.mirrorL, strictness: state.levelL, loop: true }) });
-  if (!r.ok) return toast('Başlatılamadı');
-  state.liveRunning = true; state.lastAlert = 0;
-  $('#liveBtn').classList.add('stop'); $('#liveBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Durdur';
-  const ts = Date.now();
-  $('#refFeed').src = '/live/ref.mjpg?' + ts; $('#userFeed').src = '/live/user.mjpg?' + ts;
-  $('#refFeed').classList.remove('hidden'); $('#userFeed').classList.remove('hidden');
-  $('#refPh').classList.add('hidden'); $('#userPh').classList.add('hidden');
-  state.liveTimer = setInterval(pollLive, 250);
+  const btn = $('#liveBtn'); btn.disabled = true;
+  try {
+    const r = await postJSON('/api/live/start', { reference: state.ref, source: $('#sourceSel').value, speed: state.speed, mirror: state.mirrorL,
+      strictness: state.levelL, focus: state.focusL, record: state.record && String($('#sourceSel').value).startsWith('camera:'), loop: true });
+    state.liveRunning = true; state.lastAlert = 0;
+    btn.classList.add('stop'); btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Durdur';
+    $('#recDot').style.display = r.recording ? 'block' : 'none';
+    const ts = Date.now();
+    $('#refFeed').src = '/live/ref.mjpg?' + ts; $('#userFeed').src = '/live/user.mjpg?' + ts;
+    $('#refFeed').classList.remove('hidden'); $('#userFeed').classList.remove('hidden');
+    $('#refPh').classList.add('hidden'); $('#userPh').classList.add('hidden');
+    $('#reps').innerHTML = '<div class="empty" style="padding:10px">Tamamlanan tekrar yok</div>';
+    clearInterval(state.liveTimer); state.liveTimer = setInterval(pollLive, 250);
+  } catch (e) { toast(e.message); } finally { btn.disabled = false; }
 };
-async function stopLive(fromServer) {
+function resetLiveUI() {
   clearInterval(state.liveTimer); state.liveRunning = false;
   $('#liveBtn').classList.remove('stop'); $('#liveBtn').innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Başlat';
+  ['#refFeed', '#userFeed'].forEach(s => { $(s).removeAttribute('src'); $(s).classList.add('hidden'); });
+  ['#refPh', '#userPh'].forEach(s => $(s).classList.remove('hidden'));
+  $('#cdBox').classList.add('hidden'); $('#recDot').style.display = 'none'; $('#streakBox').style.display = 'none';
+}
+async function stopLive(fromServer) {
+  if (!state.liveRunning && !fromServer) return;
+  resetLiveUI();
   let summary = null;
-  if (!fromServer) { const r = await fetch('/api/live/stop', { method: 'POST' }); summary = (await r.json()).summary; }
-  else { const r = await fetch('/api/live/status'); summary = (await r.json()).summary; }
-  $('#refFeed').src = ''; $('#userFeed').src = '';
-  ['#refFeed', '#userFeed'].forEach(s => $(s).classList.add('hidden')); ['#refPh', '#userPh'].forEach(s => $(s).classList.remove('hidden'));
-  $('#cdBox').classList.add('hidden');
-  if (summary) showSummary(summary);
+  try {
+    if (!fromServer) summary = (await postJSON('/api/live/stop')).summary;
+    else summary = (await api('/api/live/status')).summary;
+  } catch (e) {}
+  if (summary && (summary.average != null || summary.recording)) showSummary(summary);
 }
+window.addEventListener('pagehide', () => { if (state.liveRunning && navigator.sendBeacon) navigator.sendBeacon('/api/live/stop'); });
 function showSummary(s) {
+  state.lastSummary = s;
+  const reps = s.reps || [], issues = s.top_issues || [];
   $('#sumBody').innerHTML = `<div class="row" style="gap:18px"><div class="ring" id="sumRing" style="width:110px;height:110px"></div>
-    <div><div style="color:var(--muted)">Ortalama benzerlik</div><div class="verdict" style="color:${scoreColor(s.average)}">${s.average == null ? '--' : '%' + Math.round(s.average)}</div>
-    <div style="color:var(--muted)">${s.reps.length} tekrar</div></div></div>
-    <div style="height:14px"></div><div class="sec-title">En sık uyarılar</div>
-    ${s.top_issues.length ? s.top_issues.map(i => `<div class="rep"><span>${esc(i.message)}</span><span style="color:var(--dim)">${i.count}</span></div>`).join('') : '<div class="empty" style="padding:8px">Uyarı yok 🎉</div>'}`;
-  ringSVG($('#sumRing'), s.average, 110, 10);
-  $('#sumOverlay').classList.remove('hidden');
+    <div><div style="color:var(--muted)">Ortalama uyum</div><div class="verdict" style="color:${scoreColor(s.average)}">${pct(s.average)}</div>
+    <div style="color:var(--muted)">${esc(s.reference || '')}</div></div></div>
+    <div class="statgrid"><div class="stat"><small>Tekrar</small><b>${reps.length}</b></div>
+      <div class="stat"><small>En iyi tekrar</small><b style="color:${scoreColor(s.best_rep)}">${pct(s.best_rep)}</b></div>
+      <div class="stat"><small>En uzun seri</small><b>🔥 ${(s.best_streak || 0).toFixed(1)} sn</b></div></div>
+    ${reps.length ? `<div class="sec-title">Tekrarlar</div><div class="reps" style="max-height:130px">${reps.map(r => `<div class="rep"><span>Tekrar ${r.rep}${r.top_issue ? ` <span style="color:var(--dim)">· ${esc(r.top_issue)}</span>` : ''}</span><b style="color:${scoreColor(r.score)}">${pct(r.score)}</b></div>`).join('')}</div>` : ''}
+    <div class="sec-title" style="margin-top:12px">En sık uyarılar</div>
+    ${issues.length ? issues.map(i => `<div class="rep" style="margin-bottom:6px"><span>${esc(i.message)}</span><span style="color:var(--dim)">${i.count}</span></div>`).join('') : '<div class="empty" style="padding:8px">Uyarı yok 🎉</div>'}
+    ${s.recording ? `<div class="setup-tip">🎥 <div>Oturum <b>${esc(s.recording)}</b> olarak kaydedildi. Yavaş çekimli karşılaştırma videosu ve ayrıntılı rapor için analiz edebilirsin.</div></div>` : ''}`;
+  ringSVG($('#sumRing'), s.average, 110, 10, 'UYUM');
+  $('#sumAnalyze').classList.toggle('hidden', !s.recording);
+  setOverlay('#sumOverlay', true);
 }
-$('#sumClose').onclick = () => $('#sumOverlay').classList.add('hidden');
+$('#sumClose').onclick = () => setOverlay('#sumOverlay', false);
+$('#sumAnalyze').onclick = async () => {
+  const s = state.lastSummary; if (!s || !s.recording) return;
+  setOverlay('#sumOverlay', false); setMode('video');
+  await loadVideos(s.recording, 'user');
+  if (s.reference && state.videos.some(v => v.name === s.reference)) { state.ref = s.reference; renderPicker('#refPicker', 'ref'); }
+  $('#analyzeBtn').click();
+};
 
 async function pollLive() {
-  let st; try { st = await (await fetch('/api/live/status')).json(); } catch (e) { return; }
+  let st; try { st = await api('/api/live/status'); } catch (e) { return; }
+  if (!state.liveRunning) return;
   if (st.phase === 'error') { toast(st.error || 'Canlı mod hatası'); return stopLive(true); }
-  if (st.phase === 'finished') return stopLive(true);
+  if (st.phase === 'finished' || st.phase === 'idle') return stopLive(true);
   if (st.phase === 'loading') {
-    $('#bannerTag').textContent = 'HAZIRLANIYOR'; $('#bannerMsg').textContent = `Referans analiz ediliyor... %${Math.round((st.progress || 0) * 100)}`;
+    $('#bannerTag').textContent = 'HAZIRLANIYOR'; $('#bannerMsg').textContent = st.message && st.progress >= 1 ? st.message : `Referans analiz ediliyor... %${Math.round((st.progress || 0) * 100)}`;
     $('#banner').className = 'banner warn'; return;
   }
   $('#cdBox').classList.toggle('hidden', !st.countdown); if (st.countdown) $('#cdNum').textContent = st.countdown;
@@ -659,21 +942,22 @@ async function pollLive() {
   const lvl = st.level || 'ok';
   $('#banner').className = 'banner ' + lvl;
   $('#bannerTag').textContent = st.countdown ? 'HAZIRLAN' : lvl === 'bad' ? 'UYARI' : lvl === 'warn' ? 'İPUCU' : 'DOĞRU';
-  $('#bannerMsg').textContent = st.countdown ? 'Referanstaki başlangıç pozisyonunu al' : st.feedback;
+  $('#bannerMsg').textContent = st.countdown ? (st.hint || 'Referanstaki başlangıç pozisyonunu al') : (st.feedback || '');
   $('#liveMeta').textContent = `${st.fps} fps${st.mirrored ? ' · ayna' : ''}`;
+  const sb = $('#streakBox'); sb.style.display = st.streak >= 2 ? 'block' : 'none'; sb.textContent = `🔥 ${Math.floor(st.streak)} sn`;
   if (st.alert_id && st.alert_id !== state.lastAlert) { state.lastAlert = st.alert_id; speak(st.alert_text); }
   $('#liveJoints').innerHTML = st.joints && st.joints.length ? st.joints.map(j => {
-    const pct = Math.max(4, 100 - Math.min(100, Math.abs(j.diff) * 2)); return `<div class="jrow">
+    const p = Math.max(4, 100 - Math.min(100, Math.abs(j.diff) * 2)); return `<div class="jrow">
       <span class="jl"><span class="dot" style="background:${COLORS[j.status]}"></span>${esc(j.label)}</span>
       <span class="jv">${Math.round(j.user)}° / ${Math.round(j.ref)}°</span>
-      <div class="bar"><div style="width:${pct}%;background:${COLORS[j.status]}"></div></div></div>`; }).join('')
+      <div class="bar"><div style="width:${p}%;background:${COLORS[j.status]}"></div></div></div>`; }).join('')
     : `<div class="empty">${st.person ? 'Eklemler net değil' : 'Kişi algılanmadı'}</div>`;
   $('#reps').innerHTML = st.reps.length ? st.reps.slice().reverse().map(r => `<div class="rep"><span>Tekrar ${r.rep}${r.top_issue ? ` <span style="color:var(--dim)">· ${esc(r.top_issue)}</span>` : ''}</span>
-      <b style="color:${scoreColor(r.score)}">%${Math.round(r.score)}</b></div>`).join('') : '<div class="empty" style="padding:10px">Tamamlanan tekrar yok</div>';
+      <b style="color:${scoreColor(r.score)}">${pct(r.score)}</b></div>`).join('') : '<div class="empty" style="padding:10px">Tamamlanan tekrar yok</div>';
   drawSpark(st.history || []);
 }
 function drawSpark(h) {
-  const cv = $('#spark'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  const cv = $('#spark'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
   cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
   g.strokeStyle = '#1d2638'; [25, 50, 75].forEach(s => { const y = H * (1 - s / 100); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); });
   if (h.length < 2) return; const N = 180, d = h.slice(-N);
@@ -685,6 +969,8 @@ function drawSpark(h) {
 
 if ('speechSynthesis' in window) speechSynthesis.getVoices();
 loadVideos();
+// sayfa yenilendiğinde açık kalmış bir canlı oturum varsa kapat (kamera boşa kalmasın)
+api('/api/live/status').then(st => { if (st.phase && !['idle', 'finished', 'error'].includes(st.phase)) postJSON('/api/live/stop').catch(() => {}); }).catch(() => {});
 </script>
 </body>
 </html>

@@ -8,6 +8,7 @@ venv/
 *.pt
 .vscode/
 .idea/
+.pytest_cache/
 cache/
 results/
 videos/

@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from core.features import FEATURES
+from core.io_utils import imwrite, open_video
 from ui import render as R
 
 PANEL_H = 720
@@ -206,23 +207,44 @@ def render_comparison_video(ref, user, frames, u2r, mirrored, events, report, ou
                             pause_on_errors=True, snapshot_prefix=None, progress_cb=None,
                             intro_sec=3.0, pause_sec=3.5, outro_sec=5.0, zoom=True):
     """Dönüş: (her kullanıcı karesinin çıktı videosundaki zamanı [sn], hata anı görsel yolları)"""
-    cap_r = cv2.VideoCapture(ref.video_path)
-    ref_frames = []
-    while True:
-        ok, fr = cap_r.read()
-        if not ok:
-            break
-        ref_frames.append(fr)
-    cap_r.release()
-    cap_u = cv2.VideoCapture(user.video_path)
-    ok, f0 = cap_u.read()
-    cap_u.set(cv2.CAP_PROP_POS_FRAMES, 0)
-    if not ref_frames or not ok:
-        raise ValueError("Video okunamadı")
-
     ref_crops = compute_crops(ref) if zoom else [None] * len(ref)
     user_crops = compute_crops(user) if zoom else [None] * len(user)
-    pr, _ = _panel(ref_frames[0], None, ref_crops[0])
+
+    # Referans panelleri: kırpılıp iskeleti çizilmiş halde JPEG olarak bellekte tutulur
+    # (ham kareleri tutmak uzun / yüksek çözünürlüklü videolarda GB'larca bellek harcıyordu)
+    cap_r = open_video(ref.video_path)
+    ref_panels, ref_kps = [], []
+    try:
+        j = 0
+        while True:
+            ok, fr = cap_r.read()
+            if not ok:
+                break
+            rp, rk = _panel(fr, ref.kp(j), ref_crops[min(j, len(ref_crops) - 1)])
+            R.draw_skeleton(rp, rk, None, base_color=R.C_REF)
+            ref_panels.append(cv2.imencode(".jpg", rp, [cv2.IMWRITE_JPEG_QUALITY, 92])[1])
+            ref_kps.append(rk)
+            j += 1
+    finally:
+        cap_r.release()
+    if not ref_panels:
+        raise ValueError("Referans video okunamadı")
+
+    cap_u = open_video(user.video_path)
+    try:
+        return _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, slow, pause_on_errors,
+                       snapshot_prefix, progress_cb, intro_sec, pause_sec, outro_sec, ref_panels, ref_kps,
+                       user_crops)
+    finally:
+        cap_u.release()
+
+
+def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, slow, pause_on_errors,
+            snapshot_prefix, progress_cb, intro_sec, pause_sec, outro_sec, ref_panels, ref_kps, user_crops):
+    ok, f0 = cap_u.read()
+    if not ok:
+        raise ValueError("Kullanıcı videosu okunamadı")
+    pr = cv2.imdecode(ref_panels[0], cv2.IMREAD_COLOR)
     pu, _ = _panel(f0, None, user_crops[0])
     ph = max(pr.shape[0], pu.shape[0])
     W = pr.shape[1] + pu.shape[1] + 12
@@ -245,143 +267,144 @@ def render_comparison_video(ref, user, frames, u2r, mirrored, events, report, ou
         out_frames[0] += count
 
     timeline = _Timeline(frames, events, W - 40)
-    ev_at = {e["peak_i"]: e for e in events} if pause_on_errors else {}
+    ev_at = {e["peak_i"]: e for e in events}
     video_times = []
     snaps = [None] * len(events)
+    try:
+        emit(_title_card(W, H, report, slow if rep > 1 else 1.0, len(events) if pause_on_errors else 0),
+             int(intro_sec * fps))
 
-    emit(_title_card(W, H, report, slow if rep > 1 else 1.0, len(ev_at)), int(intro_sec * fps))
+        n = len(user)
+        recent = []
+        shown = {"msg": None, "level": None, "until": -1}
+        fu = f0
+        for i in range(n):
+            if i > 0:
+                ok, fu = cap_u.read()
+                if not ok:
+                    break
+            fr = frames[i]
+            j = min(int(u2r[min(i, len(u2r) - 1)]), len(ref_panels) - 1)
+            rp = cv2.imdecode(ref_panels[j], cv2.IMREAD_COLOR)
+            rk = ref_kps[j]
+            up, uk = _panel(fu, user.kp(i), user_crops[min(i, len(user_crops) - 1)])
+            status = {jd["id"]: jd["status"] for jd in fr["joints"]}
+            if uk is not None and rk is not None:
+                R.draw_ghost(up, rk, uk, flip=mirrored, alpha=0.45)
+            R.draw_skeleton(up, uk, status)
 
-    n = len(user)
-    recent = []
-    shown = {"msg": None, "level": None, "until": -1}
-    for i in range(n):
-        ok, fu = cap_u.read()
-        if not ok:
-            break
-        fr = frames[i]
-        j = int(u2r[min(i, len(u2r) - 1)])
-        rimg = ref_frames[min(j, len(ref_frames) - 1)]
-        jr = min(j, len(ref_crops) - 1)
-        rp, rk = _panel(rimg, ref.kp(j), ref_crops[jr])
-        up, uk = _panel(fu, user.kp(i), user_crops[min(i, len(user_crops) - 1)])
-        status = {jd["id"]: jd["status"] for jd in fr["joints"]}
+            canvas = np.full((H, W, 3), BG, np.uint8)
+            x_r = (W - (rp.shape[1] + up.shape[1] + 12)) // 2
+            canvas[0:rp.shape[0], x_r:x_r + rp.shape[1]] = rp
+            ox = x_r + rp.shape[1] + 12
+            canvas[0:up.shape[0], ox:ox + up.shape[1]] = up
+            texts = []
+            _chip(texts, canvas, x_r + 12, 12, "REFERANS", R.C_REF)
+            _chip(texts, canvas, ox + 12, 12, "SEN", (255, 255, 255))
+            if rep > 1:
+                _chip(texts, canvas, x_r + 12, 52, f"{slow:g}x yavaş çekim", (180, 180, 180), size=14)
 
-        R.draw_skeleton(rp, rk, None, base_color=R.C_REF)
-        if uk is not None and rk is not None:
-            R.draw_ghost(up, rk, uk, flip=mirrored, alpha=0.45)
-        R.draw_skeleton(up, uk, status)
+            if fr["score"] is not None:
+                recent.append(fr["score"])
+            recent = recent[-8:]
+            sc = float(np.mean(recent)) if recent else None
+            col = R.score_color(sc)
+            bx2 = ox + up.shape[1] - 12
+            R.rounded_rect(canvas, (bx2 - 128, 12), (bx2, 82), (15, 12, 9), radius=12, alpha=0.8, border=col)
+            texts.append(("BENZERLİK", (bx2 - 116, 18), 13, (200, 200, 200), True))
+            texts.append((f"%{int(round(sc))}" if sc is not None else "--", (bx2 - 116, 35), 32, col, True))
 
-        canvas = np.full((H, W, 3), BG, np.uint8)
-        x_r = (W - (rp.shape[1] + up.shape[1] + 12)) // 2
-        canvas[0:rp.shape[0], x_r:x_r + rp.shape[1]] = rp
-        ox = x_r + rp.shape[1] + 12
-        canvas[0:up.shape[0], ox:ox + up.shape[1]] = up
+            # ---- alt bar
+            y0 = ph
+            cv2.rectangle(canvas, (0, y0), (W, H), BAR_BG, -1)
+            if fr["feedback"] and fr["level"]:
+                shown.update(msg=fr["feedback"], level=fr["level"], until=i + int(fps * 0.7))
+            elif i > shown["until"]:
+                shown.update(msg=None, level=None)
+            if fr["score"] is None:
+                stripe, tag, msg = (150, 150, 150), "BİLGİ", "Kişi algılanamadı / referansta hareket yok"
+            elif shown["msg"] is None:
+                stripe, tag, msg = R.C_OK, "DOĞRU", "Referansla uyumlu"
+            elif shown["level"] == "bad":
+                stripe, tag, msg = R.C_BAD, "UYARI", shown["msg"]
+            else:
+                stripe, tag, msg = R.C_WARN, "İPUCU", shown["msg"]
+            cv2.rectangle(canvas, (0, y0), (7, H), stripe, -1)
+            texts.append((tag, (22, y0 + 12), 15, stripe, True))
+            tsec = f"{i / fps:0.1f} sn"
+            texts.append((tsec, (W - 20 - R.text_width(tsec, 15, True), y0 + 12), 15, (170, 170, 170), True))
+            texts.append((msg, (22, y0 + 34), _fit_text(msg, W - 44, 28), (255, 255, 255), True))
+            timeline.draw(canvas, 20, H - 34, i, texts)
 
-        texts = []
-        _chip(texts, canvas, x_r + 12, 12, "REFERANS", R.C_REF)
-        _chip(texts, canvas, ox + 12, 12, "SEN", (255, 255, 255))
-        if rep > 1:
-            _chip(texts, canvas, x_r + 12, 52, f"{slow:g}x yavaş çekim", (180, 180, 180), size=14)
+            base_canvas = canvas.copy()
+            R.draw_texts(canvas, texts)
+            emit(canvas, rep)
+            video_times.append(round((out_frames[0] - rep) / fps, 3))
 
-        if fr["score"] is not None:
-            recent.append(fr["score"])
-        recent = recent[-8:]
-        sc = float(np.mean(recent)) if recent else None
-        col = R.score_color(sc)
-        bx2 = ox + up.shape[1] - 12
-        R.rounded_rect(canvas, (bx2 - 128, 12), (bx2, 82), (15, 12, 9), radius=12, alpha=0.8, border=col)
-        texts.append(("BENZERLİK", (bx2 - 116, 18), 13, (200, 200, 200), True))
-        texts.append((f"%{int(round(sc))}" if sc is not None else "--", (bx2 - 116, 35), 32, col, True))
-
-        # ---- alt bar
-        y0 = ph
-        cv2.rectangle(canvas, (0, y0), (W, H), BAR_BG, -1)
-        if fr["feedback"] and fr["level"]:
-            shown.update(msg=fr["feedback"], level=fr["level"], until=i + int(fps * 0.7))
-        elif i > shown["until"]:
-            shown.update(msg=None, level=None)
-        if fr["score"] is None:
-            stripe, tag, msg = (150, 150, 150), "BİLGİ", "Kişi algılanamadı / referansta hareket yok"
-        elif shown["msg"] is None:
-            stripe, tag, msg = R.C_OK, "DOĞRU", "Referansla uyumlu"
-        elif shown["level"] == "bad":
-            stripe, tag, msg = R.C_BAD, "UYARI", shown["msg"]
-        else:
-            stripe, tag, msg = R.C_WARN, "İPUCU", shown["msg"]
-        cv2.rectangle(canvas, (0, y0), (7, H), stripe, -1)
-        texts.append((tag, (22, y0 + 12), 15, stripe, True))
-        tsec = f"{i / fps:0.1f} sn"
-        texts.append((tsec, (W - 20 - R.text_width(tsec, 15, True), y0 + 12), 15, (170, 170, 170), True))
-        texts.append((msg, (22, y0 + 34), _fit_text(msg, W - 44, 28), (255, 255, 255), True))
-        timeline.draw(canvas, 20, H - 34, i, texts)
-
-        base_canvas = canvas.copy()
-        R.draw_texts(canvas, texts)
-        emit(canvas, rep)
-        video_times.append(round((out_frames[0] - rep) / fps, 3))
-
-        # ---- hata anında dur ve açıkla
-        ev = ev_at.get(i)
-        if ev is not None:
-            fz = base_canvas
-            feat_u = FEATURE_BY_ID[ev["joint_id"]]
-            feat_r = FEATURE_BY_ID[_swap(ev["joint_id"]) if mirrored else ev["joint_id"]]
-            # kullanıcı panelinde düzeltme oku (orijinal koordinatlarda çizip panel üzerine)
-            up2, uk2 = _panel(fu, user.kp(i), user_crops[min(i, len(user_crops) - 1)])
-            R.draw_ghost(up2, rk, uk2, flip=mirrored, alpha=0.3) if rk is not None and uk2 is not None else None
-            R.draw_skeleton(up2, uk2, status)
-            R.draw_correction(up2, uk2, feat_u, ev["ref_angle"])
-            fz[0:up2.shape[0], ox:ox + up2.shape[1]] = up2
-            rp2 = rp.copy()
-            R.highlight_joint(rp2, rk, feat_r, R.C_OK)
-            fz[0:rp2.shape[0], x_r:x_r + rp2.shape[1]] = rp2
-            ft = []
-            _chip(ft, fz, x_r + 12, 12, "REFERANS", R.C_REF)
-            _chip(ft, fz, ox + 12, 12, "SEN", (255, 255, 255))
-            # açıklama kartı
-            cw = min(W - 40, 760)
-            cx1 = (W - cw) // 2
-            ap = R.anchor_point(uk2, feat_u) if uk2 is not None else None
-            # kart hatalı eklemi kapatmasın: eklem alttaysa kart üste
-            cy1 = 96 if (ap is not None and ap[1] > ph * 0.45) else ph - 190
-            R.rounded_rect(fz, (cx1, cy1), (cx1 + cw, cy1 + 168), (20, 14, 30), radius=16, alpha=0.9, border=R.C_BAD)
-            head = f"HATA {ev['index']}/{len(events)}  ·  {ev['joint']}  ·  {ev['peak_t']:.1f}. saniye"
-            ft.append((head, (cx1 + 22, cy1 + 16), _fit_text(head, cw - 44, 17), R.C_BAD, True))
-            ft.append((ev["message"], (cx1 + 22, cy1 + 46), _fit_text(ev["message"], cw - 44, 30), (255, 255, 255), True))
-            if ev.get("user_angle") is not None:
-                if feat_u["kind"] == "lean":
-                    line = f"Gövde eğimin: {int(round(ev['user_angle']))}°   →   Olması gereken: {int(round(ev['ref_angle']))}°"
-                else:
-                    line = f"Senin açın: {int(round(ev['user_angle']))}°   →   Olması gereken: {int(round(ev['ref_angle']))}°"
-                ft.append((line, (cx1 + 22, cy1 + 94), _fit_text(line, cw - 44, 22), R.C_REF, True))
-            legend = "Kırmızı: şu anki uzvun   ·   Mavi kesikli: olması gereken konum"
-            ft.append((legend, (cx1 + 22, cy1 + 130), _fit_text(legend, cw - 44, 15, False), (190, 190, 190), False))
-            # alt bar
-            cv2.rectangle(fz, (0, ph), (W, H), BAR_BG, -1)
-            cv2.rectangle(fz, (0, ph), (7, H), R.C_BAD, -1)
-            ft.append(("DURAKLATILDI", (22, ph + 12), 15, R.C_BAD, True))
-            ft.append(("Hatayı incele — video birazdan devam edecek", (22, ph + 36), 24, (255, 255, 255), True))
-            timeline.draw(fz, 20, H - 34, i, ft)
-            R.draw_texts(fz, ft)
-            emit(fz, int(pause_sec * fps))
-            k = events.index(ev)
-            if snapshot_prefix:
-                path = f"{snapshot_prefix}_hata{ev['index']}.jpg"
-                snap = fz[0:ph]
-                s = 0.7
-                cv2.imwrite(path, cv2.resize(snap, (int(snap.shape[1] * s), int(snap.shape[0] * s)),
+            # ---- hata anında dur ve açıkla
+            ev = ev_at.get(i)
+            if ev is not None:  # hata anı: açıklamalı kare (galeri için her zaman, video için isteğe bağlı)
+                fz = base_canvas
+                feat_u = FEATURE_BY_ID[ev["joint_id"]]
+                feat_r = FEATURE_BY_ID[_swap(ev["joint_id"]) if mirrored else ev["joint_id"]]
+                # kullanıcı panelinde düzeltme oku (orijinal koordinatlarda çizip panel üzerine)
+                up2, uk2 = _panel(fu, user.kp(i), user_crops[min(i, len(user_crops) - 1)])
+                R.draw_ghost(up2, rk, uk2, flip=mirrored, alpha=0.3) if rk is not None and uk2 is not None else None
+                R.draw_skeleton(up2, uk2, status)
+                R.draw_correction(up2, uk2, feat_u, ev["ref_angle"])
+                fz[0:up2.shape[0], ox:ox + up2.shape[1]] = up2
+                rp2 = rp.copy()
+                R.highlight_joint(rp2, rk, feat_r, R.C_OK)
+                fz[0:rp2.shape[0], x_r:x_r + rp2.shape[1]] = rp2
+                ft = []
+                _chip(ft, fz, x_r + 12, 12, "REFERANS", R.C_REF)
+                _chip(ft, fz, ox + 12, 12, "SEN", (255, 255, 255))
+                # açıklama kartı
+                cw = min(W - 40, 760)
+                cx1 = (W - cw) // 2
+                ap = R.anchor_point(uk2, feat_u) if uk2 is not None else None
+                # kart hatalı eklemi kapatmasın: eklem alttaysa kart üste
+                cy1 = 96 if (ap is not None and ap[1] > ph * 0.45) else ph - 190
+                R.rounded_rect(fz, (cx1, cy1), (cx1 + cw, cy1 + 168), (20, 14, 30), radius=16, alpha=0.9, border=R.C_BAD)
+                head = f"HATA {ev['index']}/{len(events)}  ·  {ev['joint']}  ·  {ev['peak_t']:.1f}. saniye"
+                ft.append((head, (cx1 + 22, cy1 + 16), _fit_text(head, cw - 44, 17), R.C_BAD, True))
+                ft.append((ev["message"], (cx1 + 22, cy1 + 46), _fit_text(ev["message"], cw - 44, 30), (255, 255, 255), True))
+                if ev.get("user_angle") is not None:
+                    if feat_u["kind"] == "lean":
+                        line = f"Gövde eğimin: {int(round(ev['user_angle']))}°   →   Olması gereken: {int(round(ev['ref_angle']))}°"
+                    else:
+                        line = f"Senin açın: {int(round(ev['user_angle']))}°   →   Olması gereken: {int(round(ev['ref_angle']))}°"
+                    ft.append((line, (cx1 + 22, cy1 + 94), _fit_text(line, cw - 44, 22), R.C_REF, True))
+                legend = "Kırmızı: şu anki uzvun   ·   Mavi kesikli: olması gereken konum"
+                ft.append((legend, (cx1 + 22, cy1 + 130), _fit_text(legend, cw - 44, 15, False), (190, 190, 190), False))
+                # alt bar
+                cv2.rectangle(fz, (0, ph), (W, H), BAR_BG, -1)
+                cv2.rectangle(fz, (0, ph), (7, H), R.C_BAD, -1)
+                ft.append(("DURAKLATILDI" if pause_on_errors else "HATA ANI", (22, ph + 12), 15, R.C_BAD, True))
+                ft.append(("Hatayı incele — video birazdan devam edecek" if pause_on_errors else ev["message"],
+                           (22, ph + 36), 24, (255, 255, 255), True))
+                timeline.draw(fz, 20, H - 34, i, ft)
+                R.draw_texts(fz, ft)
+                if pause_on_errors:
+                    emit(fz, int(pause_sec * fps))
+                k = events.index(ev)
+                if snapshot_prefix:
+                    path = f"{snapshot_prefix}_hata{ev['index']}.jpg"
+                    snap = fz[0:ph]
+                    s = 0.7
+                    imwrite(path, cv2.resize(snap, (int(snap.shape[1] * s), int(snap.shape[0] * s)),
                                              interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 85])
-                snaps[k] = path
+                    snaps[k] = path
 
-        if progress_cb and i % 5 == 0:
-            progress_cb(i / n)
+            if progress_cb and i % 5 == 0:
+                progress_cb(i / n)
 
-    cap_u.release()
-    emit(_summary_card(W, H, report), int(outro_sec * fps))
-    if kind == "ffmpeg":
-        writer.close()
-    else:
-        writer.release()
+        emit(_summary_card(W, H, report), int(outro_sec * fps))
+    finally:
+        if kind == "ffmpeg":
+            writer.close()
+        else:
+            writer.release()
     if progress_cb:
         progress_cb(1.0)
     while len(video_times) < n:

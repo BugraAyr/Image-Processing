@@ -29,6 +29,22 @@ MIN_COMMON = 3    # puan hesaplamak için ortak görünen en az eklem sayısı
 STATUS_OK, STATUS_WARN, STATUS_BAD = "ok", "warn", "bad"
 
 
+# Odak bölgesi: yalnızca seçilen vücut bölgesi değerlendirilir (ör. basketbolda kol formu)
+FOCUS_GROUPS = {
+    "full": None,
+    "upper": {"left_elbow", "right_elbow", "left_shoulder", "right_shoulder", "torso"},
+    "lower": {"left_hip", "right_hip", "left_knee", "right_knee", "torso"},
+}
+
+
+def get_weights(focus="full"):
+    """Odak bölgesine göre özellik ağırlıkları (seçilmeyen eklemler 0)."""
+    keep = FOCUS_GROUPS.get(focus or "full")
+    if keep is None:
+        return FEATURE_WEIGHTS.copy()
+    return np.array([f["weight"] if f["id"] in keep else 0.0 for f in FEATURES], dtype=np.float32)
+
+
 def get_tolerance(level):
     if isinstance(level, Tolerance):
         return level
@@ -58,13 +74,18 @@ def status_of(err, tol=DEFAULT_TOL):
     return STATUS_BAD
 
 
-def frame_score(user_feat, ref_feat, tol=DEFAULT_TOL):
+def _min_common(weights):
+    return min(MIN_COMMON, int(np.sum(weights > 0)))
+
+
+def frame_score(user_feat, ref_feat, tol=DEFAULT_TOL, weights=None):
     """Hızlı skaler skor (0..100) veya ortak eklem yoksa NaN."""
-    m = ~np.isnan(user_feat) & ~np.isnan(ref_feat)
-    if m.sum() < MIN_COMMON:
+    w = FEATURE_WEIGHTS if weights is None else weights
+    m = ~np.isnan(user_feat) & ~np.isnan(ref_feat) & (w > 0)
+    if m.sum() < max(1, _min_common(w)):
         return np.nan
     err = np.abs(user_feat[m] - ref_feat[m])
-    return combine(joint_similarity(err, tol), FEATURE_WEIGHTS[m])
+    return combine(joint_similarity(err, tol), w[m])
 
 
 _ID_INDEX = {f["id"]: i for i, f in enumerate(FEATURES)}
@@ -78,7 +99,7 @@ def _swap_side(fid):
 MIRROR_PARTNER = [_ID_INDEX.get(_swap_side(f["id"]), i) for i, f in enumerate(FEATURES)]
 
 
-def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL):
+def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL, weights=None):
     """
     mirrored=True ise kullanıcı referansın ayna görüntüsünü yapıyordur; çıktıdaki eklem
     isimleri ve uyarılar kullanıcının KENDİ sol/sağ tarafına göre verilir.
@@ -88,13 +109,14 @@ def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL):
         feedback: en önemli düzeltme cümlesi (veya None)
         worst_id: en hatalı özelliğin id'si
     """
+    wv = FEATURE_WEIGHTS if weights is None else weights
     joints = []
     worst, worst_val = None, 0.0
     sims, ws = [], []
     for i in range(N_FEATURES):
         f = FEATURES[MIRROR_PARTNER[i]] if mirrored else FEATURES[i]
         u, r = user_feat[i], ref_feat[i]
-        if np.isnan(u) or np.isnan(r):
+        if np.isnan(u) or np.isnan(r) or wv[i] <= 0:
             continue
         diff = float(u - r)
         err = abs(diff)
@@ -102,18 +124,18 @@ def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL):
         msg = None
         if st != STATUS_OK:
             msg = f["low"] if diff < 0 else f["high"]
-            weighted = err * f["weight"]
+            weighted = err * float(wv[i])
             if weighted > worst_val:
                 worst_val, worst = weighted, (f, msg, err, float(u), float(r))
         sims.append(float(joint_similarity(err, tol)))
-        ws.append(f["weight"])
+        ws.append(float(wv[i]))
         joints.append({
             "id": f["id"], "label": f["label"],
             "user": round(float(u), 1), "ref": round(float(r), 1),
             "diff": round(diff, 1), "status": st, "message": msg,
         })
 
-    if len(joints) < MIN_COMMON:
+    if len(joints) < max(1, _min_common(wv)):
         return {"score": None, "joints": joints, "feedback": None, "worst_id": None, "level": None,
                 "worst": None}
 
@@ -132,34 +154,76 @@ def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL):
             "level": level, "worst": worst_info}
 
 
-def _cost_matrix(U, R, missing_cost=55.0):
+def _cost_matrix(U, R, missing_cost=55.0, weights=None):
     """U: (n,F), R: (m,F) -> (n,m) ortalama ağırlıklı açı farkı."""
     Uv, Rv = ~np.isnan(U), ~np.isnan(R)
     U0, R0 = np.nan_to_num(U), np.nan_to_num(R)
-    w = FEATURE_WEIGHTS
+    w = FEATURE_WEIGHTS if weights is None else weights
     num = np.zeros((len(U), len(R)), dtype=np.float32)
     den = np.zeros_like(num)
     for k in range(N_FEATURES):
+        if w[k] <= 0:
+            continue
         both = Uv[:, k][:, None] & Rv[:, k][None, :]
         d = np.abs(U0[:, k][:, None] - R0[:, k][None, :])
         num += np.where(both, np.minimum(d, 90.0) * w[k], 0.0)
         den += both * w[k]
-    cost = np.where(den >= MIN_COMMON * 0.8, num / np.maximum(den, 1e-6), missing_cost)
+    need = min(MIN_COMMON * 0.8, 0.8 * float(np.sum(w)))
+    cost = np.where(den >= need, num / np.maximum(den, 1e-6), missing_cost).astype(np.float32)
     u_empty = Uv.sum(1) == 0
     r_empty = Rv.sum(1) == 0
     cost[np.ix_(u_empty, r_empty)] = 0.0  # ikisinde de kişi yok -> eşleşebilir
     return cost
 
 
-def dtw_align(U, R, band_ratio=0.6):
+MAX_DTW_CELLS = 2_000_000  # bundan büyük dizilerde (uzun videolar) seyreltilmiş DTW kullanılır
+
+
+def dtw_align(U, R, band_ratio=0.6, weights=None):
     """
     Dinamik Zaman Bükmesi (DTW) ile iki hareket dizisini hizalar.
+    Uzun videolarda bellek/süre sınırını aşmamak için diziler seyreltilip hizalanır,
+    sonra yol tam çözünürlüğe genişletilir.
     Dönüş: path [(u_idx, r_idx), ...], toplam ortalama maliyet
     """
     n, m = len(U), len(R)
     if n == 0 or m == 0:
         return [], np.inf
-    C = _cost_matrix(U, R)
+    if n * m > MAX_DTW_CELLS:
+        s = int(np.ceil(np.sqrt(n * m / MAX_DTW_CELLS)))
+        sub_path, cost = _dtw_core(U[::s], R[::s], band_ratio, weights)
+        return _expand_path(sub_path, s, n, m), cost
+    return _dtw_core(U, R, band_ratio, weights)
+
+
+def _expand_path(sub_path, s, n, m):
+    """Seyreltilmiş yolu tam kare çözünürlüğüne genişletir (doğrusal ara değer)."""
+    su = np.array([p[0] for p in sub_path], dtype=np.float64) * s
+    sr = np.array([p[1] for p in sub_path], dtype=np.float64) * s
+    # her kullanıcı karesi için referans karesi
+    ui = np.arange(n)
+    # aynı u değerine birden çok r eşleşebilir: monoton artan bir eşleme için ortalamasını al
+    uniq_u, idx = np.unique(su, return_index=True)
+    r_at = np.array([sr[su == u].mean() for u in uniq_u])
+    r_full = np.interp(ui, uniq_u, r_at)
+    r_full = np.clip(np.round(r_full), 0, m - 1).astype(int)
+    r_full = np.maximum.accumulate(r_full)
+    path = []
+    prev_r = r_full[0]
+    for u in range(n):
+        r = int(r_full[u])
+        for rr in range(prev_r + 1 if u > 0 else 0, r):  # atlanan referans karelerini de yola ekle
+            path.append((max(0, u - 1), rr))
+        path.append((u, r))
+        prev_r = r
+    for rr in range(prev_r + 1, m):
+        path.append((n - 1, rr))
+    return path
+
+
+def _dtw_core(U, R, band_ratio, weights):
+    n, m = len(U), len(R)
+    C = _cost_matrix(U, R, weights=weights)
     band = max(int(max(n, m) * band_ratio), abs(n - m) + 5)
     INF = np.float32(1e12)
     D = np.full((n + 1, m + 1), INF, dtype=np.float32)

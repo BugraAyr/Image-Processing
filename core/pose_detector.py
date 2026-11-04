@@ -1,6 +1,10 @@
+import os
+
 import cv2
 import numpy as np
 from ultralytics import YOLO
+
+_PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 COCO_KEYPOINTS = [
     "NOSE", "LEFT_EYE", "RIGHT_EYE", "LEFT_EAR", "RIGHT_EAR",
@@ -25,6 +29,11 @@ class PoseDetector:
     """
 
     def __init__(self, model_path="yolov8n-pose.pt", conf_threshold=0.35, device=None):
+        # Uygulama başka bir klasörden çalıştırılsa da proje içindeki model dosyası kullanılsın
+        if not os.path.isabs(model_path) and not os.path.exists(model_path):
+            cand = os.path.join(_PROJECT_DIR, model_path)
+            if os.path.exists(cand):
+                model_path = cand
         self.model = YOLO(model_path)
         self.conf_threshold = conf_threshold
         self.device = device

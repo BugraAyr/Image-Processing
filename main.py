@@ -34,7 +34,7 @@ def run_offline(args):
         sys.stdout.flush()
 
     rep = analyze_videos(args.ref, args.user, "results", "cache", cb, mirror=args.mirror,
-                         strictness=args.level, slow=args.slow, pause_on_errors=not args.no_pause)
+                         strictness=args.level, slow=args.slow, pause_on_errors=not args.no_pause, focus=args.focus)
     print("\n")
     print("=" * 60)
     print(f" SONUÇ: %{rep['overall_score']}  ->  {rep['verdict']}")
@@ -55,6 +55,8 @@ def run_offline(args):
     print("=" * 60)
     if rep.get("video"):
         print(f" Karşılaştırma videosu: results/{rep['video']}")
+    if rep.get("csv"):
+        print(f" Açı tablosu (Excel): results/{rep['csv']}")
     print(f" Rapor: results/{rep['report_file']}")
 
 
@@ -65,7 +67,7 @@ def run_live(args, source):
 
     voice = SoundAlertManager(cooldown_seconds=3.0, enabled=not args.no_voice)
     s = LiveSession(args.ref, source, speed=args.speed, mirror=args.mirror, loop=True, cache_dir="cache",
-                    strictness=args.level)
+                    strictness=args.level, focus=args.focus, results_dir="results")
     s.start()
     win = "AI Hareket Kocu - Referans | Sen"
     cv2.namedWindow(win, cv2.WINDOW_NORMAL)
@@ -162,6 +164,8 @@ def main():
     ap.add_argument("--no_voice", action="store_true", help="Sesli uyarıyı kapat")
     ap.add_argument("--level", default="normal", choices=["easy", "normal", "hard"],
                     help="Değerlendirme katılığı: easy (başlangıç) / normal / hard (ileri)")
+    ap.add_argument("--focus", default="full", choices=["full", "upper", "lower"],
+                    help="Değerlendirilecek bölge: full (tüm vücut) / upper (kollar+gövde) / lower (bacaklar+gövde)")
     ap.add_argument("--slow", type=float, default=0.5, help="Karşılaştırma videosu hızı (0.25 / 0.5 / 1)")
     ap.add_argument("--no_pause", action="store_true", help="Karşılaştırma videosu hata anlarında durmasın")
     ap.add_argument("--mode", default=None, help="Eski kural tabanlı mod (örn. fitness_squat)")

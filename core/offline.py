@@ -8,16 +8,18 @@ Video <-> Video karşılaştırma (çevrimdışı analiz).
 5. Rapor + yan yana karşılaştırma videosu (yavaş çekim, hata anlarında duraklatma) +
    her hata anı için açıklamalı görsel üretilir
 """
+import csv
 import json
 import os
 import time
+import uuid
 import warnings
 from collections import Counter
 
 import numpy as np
 
-from core.comparator import (compare_frame, dtw_align, frame_score, get_tolerance, joint_similarity,
-                             timing_analysis, user_to_ref_map)
+from core.comparator import (compare_frame, dtw_align, frame_score, get_tolerance, get_weights,
+                             joint_similarity, timing_analysis, user_to_ref_map)
 from core.features import FEATURES, compute_features, mirror_keypoints, smooth_features
 from core.motion import extract_motion
 from core.pose_detector import PoseDetector
@@ -116,36 +118,49 @@ def _detect_events(frames, user_fps, max_events=6):
     return events
 
 
+FOCUS_NAMES = {"full": "Tüm vücut", "upper": "Üst vücut (kollar + gövde)", "lower": "Alt vücut (bacaklar + gövde)"}
+
+
 def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", progress_cb=None,
-                   mirror="auto", render_video=True, strictness="normal", slow=0.5, pause_on_errors=True):
+                   mirror="auto", render_video=True, strictness="normal", slow=0.5, pause_on_errors=True,
+                   focus="full", should_stop=None):
     """
     strictness: "easy" | "normal" | "hard"  -> eşik değerleri
     slow:       karşılaştırma videosunun oynatma hızı (0.5 = 2 kat yavaş)
+    focus:      "full" | "upper" | "lower" -> değerlendirilecek vücut bölgesi
     """
     t0 = time.time()
     os.makedirs(out_dir, exist_ok=True)
     tol = get_tolerance(strictness)
+    weights = get_weights(focus)
+    if focus not in FOCUS_NAMES:
+        focus = "full"
 
     def prog(stage, p):
         if progress_cb:
             progress_cb(stage, float(np.clip(p, 0, 1)))
 
     detector = PoseDetector()
-    ref = extract_motion(ref_path, detector, cache_dir, lambda p: prog("Referans video analiz ediliyor", p * 0.35))
+    ref = extract_motion(ref_path, detector, cache_dir, lambda p: prog("Referans video analiz ediliyor", p * 0.35),
+                         should_stop=should_stop)
     user = extract_motion(user_path, detector, cache_dir,
-                          lambda p: prog("Senin videon analiz ediliyor", 0.35 + p * 0.35))
+                          lambda p: prog("Senin videon analiz ediliyor", 0.35 + p * 0.35), should_stop=should_stop)
     if not ref.detected.any():
-        raise ValueError("Referans videoda kişi tespit edilemedi.")
+        raise ValueError("Referans videoda kişi tespit edilemedi. Tüm vücudun göründüğü bir video seçin.")
     if not user.detected.any():
-        raise ValueError("Kullanıcı videosunda kişi tespit edilemedi.")
+        raise ValueError("Senin videonda kişi tespit edilemedi. Tüm vücudun göründüğü bir video seçin.")
+    if int(ref.detected.sum()) < 8:
+        raise ValueError("Referans videoda kişi çok az karede görünüyor (en az ~0,3 sn gerekli).")
+    if int(user.detected.sum()) < 4:
+        raise ValueError("Senin videonda kişi çok az karede görünüyor.")
 
     # ---------------- Hizalama (normal / ayna)
     prog("Hareketler hizalanıyor (DTW)", 0.72)
-    path_n, cost_n = dtw_align(user.features, ref.features)
+    path_n, cost_n = dtw_align(user.features, ref.features, weights=weights)
     mirrored, path, uf = False, path_n, user.features
     if mirror in ("auto", True, "on"):
         uf_m = _user_features(user, True)
-        path_m, cost_m = dtw_align(uf_m, ref.features)
+        path_m, cost_m = dtw_align(uf_m, ref.features, weights=weights)
         if mirror in (True, "on") or cost_m < cost_n * 0.9:
             mirrored, path, uf = True, path_m, uf_m
     u2r = user_to_ref_map(path, len(user))
@@ -158,7 +173,7 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
             frames.append({"i": i, "t": round(i / user.fps, 3), "ref_i": j, "score": None, "feedback": None,
                            "worst_id": None, "level": None, "joints": [], "worst": None})
             continue
-        c = compare_frame(uf[i], ref.features[j], mirrored, tol)
+        c = compare_frame(uf[i], ref.features[j], mirrored, tol, weights)
         c.update({"i": i, "t": round(i / user.fps, 3), "ref_i": j})
         frames.append(c)
     scored = [f for f in frames if f["score"] is not None]
@@ -172,7 +187,7 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
     for ui, rj in path:
         if not ref.detected[rj]:
             continue
-        sc = frame_score(uf[ui], ref.features[rj], tol) if user.detected[ui] else 0.0
+        sc = frame_score(uf[ui], ref.features[rj], tol, weights) if user.detected[ui] else 0.0
         if not np.isnan(sc):
             acc.setdefault(rj, []).append(sc)
     for rj, v in acc.items():
@@ -185,7 +200,7 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         warnings.simplefilter("ignore")
         r_rng = np.nanpercentile(ref.features[a:b + 1], 95, axis=0) - np.nanpercentile(ref.features[a:b + 1], 5, axis=0)
         u_rng = np.nanpercentile(uf[user.detected], 95, axis=0) - np.nanpercentile(uf[user.detected], 5, axis=0)
-    m = ~np.isnan(r_rng) & ~np.isnan(u_rng) & (r_rng > 20)
+    m = ~np.isnan(r_rng) & ~np.isnan(u_rng) & (r_rng > 20) & (weights > 0)
     rom = float(np.sum(np.minimum(u_rng[m], r_rng[m])) / np.sum(r_rng[m])) if m.any() else 1.0
 
     # ---------------- Fazlar + zamanlama
@@ -260,12 +275,17 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
     verdict, verdict_desc = _verdict(overall)
     tips = [j["tip"] for j in joints if j["tip"]][:3]
 
-    stem = lambda p: os.path.splitext(os.path.basename(p))[0]
-    base = f"{stem(user_path)}_vs_{stem(ref_path)}_{int(time.time())}"
+    def stem(p):
+        st = os.path.splitext(os.path.basename(p))[0]
+        st = "".join(ch if (ch.isascii() and (ch.isalnum() or ch in "-_")) else "_" for ch in st)
+        return st[:40] or "video"
+    base = f"{stem(user_path)}_vs_{stem(ref_path)}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     report = {
         "reference": os.path.basename(ref_path), "user": os.path.basename(user_path),
         "overall_score": overall, "verdict": verdict, "verdict_desc": verdict_desc,
+        "type": "video", "created": time.time(),
         "mirrored": mirrored, "strictness": strictness if isinstance(strictness, str) else "custom",
+        "focus": focus, "focus_name": FOCUS_NAMES[focus],
         "pose_score": round(pose_score, 1) if pose_score is not None else None,
         "timing_score": timing_score,
         "range_of_motion": round(rom * 100, 1),
@@ -290,9 +310,37 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
             e["snapshot"] = os.path.basename(s) if s else None
             e["video_t"] = vt[e["peak_i"]] if e["peak_i"] < len(vt) else None
 
+    # Kare kare açı tablosu (Excel / Kinovea benzeri dışa aktarım)
+    csv_name = base + "_acilar.csv"
+    _write_csv(os.path.join(out_dir, csv_name), frames, ref, user, uf, u2r, mirrored)
+    report["csv"] = csv_name
+
     report["elapsed_sec"] = round(time.time() - t0, 1)
     with open(os.path.join(out_dir, base + ".json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
     report["report_file"] = base + ".json"
     prog("Tamamlandı", 1.0)
     return report
+
+
+def _write_csv(path, frames, ref, user, uf, u2r, mirrored):
+    from core.comparator import MIRROR_PARTNER
+    cols = []
+    for i, f in enumerate(FEATURES):
+        uid = FEATURES[MIRROR_PARTNER[i]]["id"] if mirrored else f["id"]
+        cols.append((i, uid))
+    with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh, delimiter=";")
+        head = ["kare", "zaman_sn", "referans_kare", "referans_zaman_sn", "benzerlik"]
+        for _, uid in cols:
+            head += [f"{uid}_sen", f"{uid}_referans"]
+        w.writerow(head)
+        for fr in frames:
+            i, j = fr["i"], int(u2r[fr["i"]])
+            num = lambda v, d=1: f"{v:.{d}f}".replace(".", ",")  # Türkçe Excel ondalık virgül kullanır
+            row = [i, num(i / user.fps, 3), j, num(j / ref.fps, 3),
+                   "" if fr["score"] is None else num(fr["score"])]
+            for k, _ in cols:
+                a, b = uf[i][k], ref.features[j][k]
+                row += ["" if np.isnan(a) else num(a), "" if np.isnan(b) else num(b)]
+            w.writerow(row)
