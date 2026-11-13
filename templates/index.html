@@ -900,7 +900,7 @@ function showReport(rep, scroll = true) {
   const ms = rep.measures || [], ds = rep.details || [];
   $('#secMeasures').classList.toggle('hidden', !ms.length); $('#secDetails').classList.toggle('hidden', !ds.length);
   const stc = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', na: 'var(--dim)' };
-  $('#measures').innerHTML = ms.map(m => `<div class="mcard"><small>${esc(m.label)}</small><div class="v"><b style="color:${stc[m.status]}">${fv(m.user, m.unit)}</b>${m.status === 'na' ? '' : `<span>referans ${fv(m.ref, m.unit)}</span>`}</div><p>${m.note ? esc(m.note) : 'Referansla uyumlu'}</p></div>`).join('');
+  $('#measures').innerHTML = ms.map(m => `<div class="mcard"><small>${esc(m.label)}</small><div class="v"><b style="color:${stc[m.status]}${typeof m.user === 'string' ? ';font-size:15px' : ''}">${fv(m.user, m.unit)}</b>${m.status === 'na' ? '' : `<span>referans ${fv(m.ref, m.unit)}</span>`}</div><p>${m.note ? esc(m.note) : 'Referansla uyumlu'}</p></div>`).join('');
   $('#detailTable').innerHTML = ds.map(d => `<tr><td><b>${esc(d.label)}</b></td>
       <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="bar grow"><div style="width:${d.score}%;background:${scoreColor(d.score)}"></div></div><span class="num tnum">${pct(d.score)}</span></div></td>
       <td class="num">${fv(d.user, d.unit)}</td><td class="num">${fv(d.ref, d.unit)}</td><td class="num">%${Math.round(d.wrong_ratio)}</td><td class="muted">${d.tip ? esc(d.tip) : '—'}</td></tr>`).join('');

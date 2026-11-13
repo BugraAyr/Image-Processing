@@ -288,7 +288,7 @@ def api_trim():
     return jsonify({"name": out_name})
 
 
-APP_VERSION = "3.0"
+APP_VERSION = "3.2"
 
 
 @app.route("/api/system")

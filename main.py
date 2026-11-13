@@ -41,7 +41,14 @@ def run_offline(args):
     print(f" {rep['verdict_desc']}")
     print(f" Poz: %{rep['pose_score']}   Zamanlama: %{rep['timing_score']}   "
           f"Hareket genliği: %{rep['range_of_motion']}   Ayna: {rep['mirrored']}")
+    if rep.get("detail_score") is not None:
+        print(f" Duruş ve konum: %{rep['detail_score']}")
     print(f" Tempo: {rep['tempo']['message']}")
+    if rep.get("measures"):
+        print("-" * 60)
+        for m in rep["measures"]:
+            val = m["note"] if m["status"] == "na" else f"sen {m['user']} / referans {m['ref']} {m['unit']}".rstrip()
+            print(f"  {m['label']:<46} {val}" + (f"  -> {m['note']}" if m["note"] and m["status"] != "na" else ""))
     if len(rep.get("reps") or []) > 1:
         print("-" * 60)
         for r in rep["reps"]:
