@@ -84,9 +84,14 @@ def build_pdf(report, out_path, results_dir):
                                  ("LEFTPADDING", (0, 0), (-1, -1), 10)]))
     S += [summary, Spacer(1, 6)]
     t = report.get("tempo") or {}
-    S += [tbl([["Poz doğruluğu", "Zamanlama", "Hareket genliği", "Süre (sen / referans)"],
-               [pct(report.get("pose_score")), pct(report.get("timing_score")), pct(report.get("range_of_motion")),
-                f"{t.get('user_sec', '-')} sn / {t.get('ref_sec', '-')} sn"]], [W / 4] * 4),
+    heads = ["Poz doğruluğu", "Zamanlama", "Hareket genliği"]
+    vals = [pct(report.get("pose_score")), pct(report.get("timing_score")), pct(report.get("range_of_motion"))]
+    if report.get("detail_score") is not None:
+        heads.append("Duruş ve konum")
+        vals.append(pct(report["detail_score"]))
+    heads.append("Süre (sen / referans)")
+    vals.append(f"{t.get('user_sec', '-')} sn / {t.get('ref_sec', '-')} sn")
+    S += [tbl([heads, vals], [W / len(heads)] * len(heads)),
           Paragraph(t.get("message", ""), ParagraphStyle("tm", parent=body, textColor=muted, spaceBefore=3))]
 
     if report.get("tips"):
@@ -114,6 +119,25 @@ def build_pdf(report, out_path, results_dir):
                 (f"{p['timing']['ratio']:.2f}" if p.get("timing") else "-"),
                 (p.get("top_issue") or "—") + (f" ({p['tempo_note']})" if p.get("tempo_note") else "")]
                for p in report.get("phases", [])], [2.6, 3.0, 2.0, 2.0, W - 9.6])]
+
+    def fv(v, u):
+        if v is None:
+            return "—"
+        if isinstance(v, str):
+            return v
+        return f"{v:.0f}°" if u == "°" else (f"{v:.2f}".replace(".", ",") + "×" if u == "x" else f"{v:.0f} {u}".strip())
+
+    if report.get("measures"):
+        S += [Paragraph("Ölçümler (hareket başına)", h),
+              tbl([["Ölçüm", "Sen", "Referans", "Değerlendirme"]] +
+                  [[m["label"], fv(m["user"], m["unit"]), fv(m["ref"], m["unit"]), m.get("note") or "Referansla uyumlu"]
+                   for m in report["measures"]], [6.2, 2.0, 2.2, W - 10.4])]
+    if report.get("details"):
+        S += [Paragraph("Duruş ve konum (x = gövde boyu)", h),
+              tbl([["Ölçüm", "Uyum", "Sen (ort.)", "Referans (ort.)", "Farklı kare", "Öneri"]] +
+                  [[d["label"], pct(d["score"]), fv(d["user"], d["unit"]), fv(d["ref"], d["unit"]),
+                    f"%{d['wrong_ratio']:.0f}", d.get("tip") or "—"] for d in report["details"]],
+                  [3.6, 1.5, 1.9, 2.4, 1.9, W - 11.3])]
 
     S += [Paragraph("Eklem bazında analiz", h),
           tbl([["Eklem", "Uyum", "Ort. sapma", "Hatalı kare", "Öneri"]] +
@@ -146,7 +170,9 @@ def build_pdf(report, out_path, results_dir):
             parts = [Paragraph("Farklar (hata anları)", h)] if k == 0 else []
             parts += [Paragraph(f"<b>{'Küçük sapma' if e.get('severity') == 'warn' else 'Hata'} {e['index']}</b> · {e['joint']} · {e['start']:.1f}–{e['end']:.1f} sn — {e['message']}"
                                + (f" (senin açın {e['user_angle']:.0f}°, olması gereken {e['ref_angle']:.0f}°)"
-                                  if e.get("user_angle") is not None else ""), body)]
+                                  if e.get("user_angle") is not None else
+                                  (f" (sende {fv(e['user_value'], e.get('unit'))}, referansta {fv(e['ref_value'], e.get('unit'))})"
+                                   if e.get("user_value") is not None else "")), body)]
             for x in (e.get("also") or []):
                 if x.get("message"):
                     parts.append(Paragraph(f"&nbsp;&nbsp;+ {x['message']}"

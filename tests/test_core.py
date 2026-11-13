@@ -273,3 +273,48 @@ def test_detect_events_reports_every_wrong_joint():
     assert [e["severity"] for e in ev] == ["bad", "warn"]
     assert ev[0]["joint_id"] == "left_elbow" and [x["joint_id"] for x in ev[0]["also"]] == ["right_knee"]
     assert ev[1]["joint_id"] == "right_shoulder" and ev[1]["end_i"] - ev[1]["start_i"] >= 15
+
+
+def _kp(points):
+    from core.pose_detector import KP
+    k = np.zeros((17, 3), np.float32)
+    for name, (x, y) in points.items():
+        k[KP[name]] = (x, y, 0.95)
+    return k
+
+
+_STAND = {"NOSE": (100, 40), "LEFT_SHOULDER": (120, 80), "RIGHT_SHOULDER": (80, 80), "LEFT_ELBOW": (125, 120),
+          "RIGHT_ELBOW": (75, 120), "LEFT_WRIST": (125, 160), "RIGHT_WRIST": (75, 160), "LEFT_HIP": (115, 180),
+          "RIGHT_HIP": (85, 180), "LEFT_KNEE": (115, 250), "RIGHT_KNEE": (85, 250), "LEFT_ANKLE": (115, 320),
+          "RIGHT_ANKLE": (85, 320)}
+
+
+def test_details_measure_stance_hands_and_tilt():
+    from core.details import DETAILS, compute_details
+    ix = {d["id"]: i for i, d in enumerate(DETAILS)}
+    base = compute_details(_kp(_STAND))
+    assert abs(base[ix["stance"]] - 0.3) < 0.01 and abs(base[ix["shoulder_tilt"]]) < 0.5
+    assert base[ix["hand_l"]] < 0                                  # el omuzun altında
+    wide = dict(_STAND, LEFT_ANKLE=(165, 320), RIGHT_ANKLE=(35, 320))
+    assert compute_details(_kp(wide))[ix["stance"]] > base[ix["stance"]] + 0.9
+    up = dict(_STAND, LEFT_WRIST=(125, 20))
+    assert compute_details(_kp(up))[ix["hand_l"]] > 0.5            # el omuzun üstünde
+    tilt = dict(_STAND, RIGHT_SHOULDER=(80, 95))
+    assert compute_details(_kp(tilt))[ix["shoulder_tilt"]] > 15    # sağ omuz düşük
+    big = {k: (x * 3, y * 3) for k, (x, y) in _STAND.items()}      # ölçekten bağımsız
+    assert np.allclose(compute_details(_kp(big)), base, atol=1e-3, equal_nan=True)
+
+
+def test_compare_details_flags_wide_stance_only():
+    from core.details import ND, DETAILS, compare_details, compute_details
+    ix = {d["id"]: i for i, d in enumerate(DETAILS)}
+    T, fps = 60, 30.0
+    rd = np.tile(compute_details(_kp(_STAND)), (T, 1))
+    ud = rd.copy()
+    ud[20:45, ix["stance"]] += 0.8
+    frames = [{"i": i, "ref_i": i, "rep": 1, "outside": False, "score": 90.0} for i in range(T)]
+    stats, events, fs = compare_details(ud, rd, frames, fps)
+    assert ud.shape[1] == ND and len(events) == 1
+    assert events[0]["joint_id"] == "detail:stance" and events[0]["message"] == "Ayaklarını biraz kapat"
+    assert 20 <= events[0]["peak_i"] < 45 and fs[5] == 100.0 and fs[30] < 90
+    assert stats[0]["id"] == "stance" and all(s["score"] == 100.0 for s in stats[1:])

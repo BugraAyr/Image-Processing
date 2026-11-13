@@ -21,6 +21,7 @@ import numpy as np
 from core.comparator import (MIRROR_PARTNER, compare_frame, dtw_align, find_repetitions, frame_score,
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
                              user_to_ref_map)
+from core.details import compare_details, sequence_details, summary_measures
 from core.features import FEATURES, spans
 from core.motion import extract_motion
 from core.pose_detector import PoseDetector
@@ -280,6 +281,13 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         frames.append(c)
     scored = [f for f in frames if f["score"] is not None]
 
+    # ---------------- Ayrıntı ölçümleri (duruş, el konumu, kalça, gövde dönüşü…)
+    ud, rd = sequence_details(user, mirrored), sequence_details(ref)
+    if focus == "full":
+        detail_stats, detail_events, detail_frame = compare_details(ud, rd, frames, user.fps, mirrored, strictness)
+    else:  # odak bölgesi seçiliyken yalnız seçilen eklem açıları değerlendirilir
+        detail_stats, detail_events, detail_frame = [], [], np.full(len(frames), np.nan, np.float32)
+
     # ---------------- Tekrar başına puanlar
     # Poz doğruluğu referans merkezlidir: referanstaki HER hareket anı kullanıcıda karşılık bulmalı;
     # hareketin bir kısmını hiç yapmayan / sabit duran kullanıcı düşük puan alır.
@@ -301,9 +309,13 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         rom_k = float(rp["rom"])
         if pose_k is not None:
             base_k = pose_k * (0.55 + 0.45 * rom_k)
-            overall_k = round(0.85 * base_k + 0.15 * (timing_k if timing_k is not None else base_k), 1)
+            overall_k = 0.85 * base_k + 0.15 * (timing_k if timing_k is not None else base_k)
         else:
             overall_k = None
+        detail_k = _nanmean(detail_frame[rp["start"]:rp["end"] + 1])
+        if overall_k is not None and detail_k is not None:
+            overall_k = 0.8 * overall_k + 0.2 * detail_k   # duruş/konum farkları da puana yansır
+        overall_k = round(overall_k, 1) if overall_k is not None else None
         fs = [f for f in scored if f["rep"] == k + 1]
         msgs = Counter(f["feedback"].split(" (~")[0] for f in fs if f["feedback"] and f["level"] == "bad")
         rep_rows.append({
@@ -311,7 +323,7 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
             "start_i": int(rp["start"]), "end_i": int(rp["end"]),
             "duration": round((rp["end"] - rp["start"] + 1) / user.fps, 2),
             "score": overall_k, "pose_score": pose_k, "timing_score": timing_k,
-            "range_of_motion": round(rom_k * 100, 1),
+            "range_of_motion": round(rom_k * 100, 1), "detail_score": detail_k,
             "top_issue": msgs.most_common(1)[0][0] if msgs else None,
         })
         ref_scores_all.append(rs)
@@ -382,8 +394,23 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
 
     events = _detect_events(frames, user.fps, tol, weights, max_bad=10 if not multi else 14,
                             max_warn=8 if not multi else 10)
-    for e in events:
+    # ayrıntı farkları: yakınında eklem hatası varsa ona eklenir, yoksa ayrı bir hata anı olur
+    near = int(0.35 * user.fps)
+    for de in detail_events:
+        host = next((e for e in events if e["severity"] == "bad" and abs(e["peak_i"] - de["peak_i"]) <= near), None)
+        if host is not None:
+            host["also"].append({"joint": de["joint"], "joint_id": de["joint_id"], "message": de["message"],
+                                 "user_angle": None, "ref_angle": None, "user_value": de["user_value"],
+                                 "ref_value": de["ref_value"], "unit": de["unit"]})
+        else:
+            events.append(de)
+    events.sort(key=lambda e: e["start"])
+    for k, e in enumerate(events):
+        e["index"] = k + 1
         e["rep"] = int(rep_of[e["peak_i"]])
+    detail_score = _mean([r["detail_score"] for r in rep_rows])
+    measures = summary_measures(ref.features[a:b + 1], rd[a:b + 1], ref.fps, uf, ud, user.fps,
+                                [(r["start_i"], r["end_i"]) for r in rep_rows], strictness) if focus == "full" else []
 
     # ---------------- Tempo (genel)
     ref_dur = (b - a + 1) / ref.fps
@@ -404,6 +431,7 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         scs = [r["score"] for r in valid_reps]
         verdict_desc += f" {len(reps)} tekrar bulundu; en iyisi %{max(scs):.0f}, en düşüğü %{min(scs):.0f}."
     tips = [j["tip"] for j in joints if j["tip"]][:3]
+    tips += [d["tip"] for d in detail_stats if d["tip"] and d["score"] < 85][:2]
 
     def stem(p):
         st = os.path.splitext(os.path.basename(p))[0]
@@ -419,6 +447,8 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         "pose_score": round(pose_score, 1) if pose_score is not None else None,
         "timing_score": timing_score,
         "range_of_motion": round(rom * 100, 1),
+        "detail_score": round(detail_score, 1) if detail_score is not None else None,
+        "details": detail_stats, "measures": measures,
         "coverage": round(100 * len(scored) / max(1, int((rep_of > 0).sum())), 1),
         "reps": rep_rows, "best_rep": best_rep["index"] if best_rep else None,
         "rep_std": round(float(np.std([r["score"] for r in valid_reps])), 1) if len(valid_reps) > 1 else None,

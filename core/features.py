@@ -164,7 +164,7 @@ def feature_confidence(kpts):
     return out
 
 
-def mask_unreliable(seq, conf, fps, max_sec=0.4, low_conf=0.8, min_speed=900.0):
+def mask_unreliable(seq, conf, fps, max_sec=0.4, low_conf=0.8, min_speed=900.0, floor=20.0):
     """
     Modelin güvenilmez algıladığı bölümleri bulur (ör. sıçrama anında bulanıklaşan kolun birkaç
     kare boyunca gövdenin yanında görünmesi). Bir açı, max_sec içinde insan ekleminin yapamayacağı
@@ -176,7 +176,7 @@ def mask_unreliable(seq, conf, fps, max_sec=0.4, low_conf=0.8, min_speed=900.0):
     seq = np.asarray(seq, dtype=np.float32).copy()
     mask = np.zeros(seq.shape, dtype=bool)
     L = max(2, int(round(max_sec * fps)))
-    J = max(20.0, min_speed / max(fps, 1.0))
+    J = max(floor, min_speed / max(fps, 1.0))
     for k in range(seq.shape[1]):
         col = seq[:, k]
         v = np.flatnonzero(~np.isnan(col))

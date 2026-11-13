@@ -27,6 +27,7 @@ python app.py          # http://127.0.0.1:5000
 - **Tespit iyileştirmeleri**: yüksek çözünürlüklü videoda küçük görünen kişi kırpılıp ikinci kez analiz edilir (ölçümde anahtar nokta hatası ~%40 azaldı), modelin anlık sol/sağ uzuv karıştırmaları düzeltilir, kısa algılama boşlukları doldurulur; isteğe bağlı **Hassas** model (yolov8s); NVIDIA ekran kartı varsa otomatik kullanılır
 - **Tüm farkları bulma**: her eklem ayrı ayrı izlenir; aynı anda birden fazla eklemde olan hatalar tek hata anında birlikte listelenir, küçük ama uzun süren sapmalar da “küçük sapma” olarak gösterilir
 - **Güvenilirlik denetimi**: hızlı hareket/bulanıklık yüzünden modelin eklemi yanlış gördüğü anlar (insan ekleminin yapamayacağı hızda git-gel sıçrama + düşük güven) yanlış uyarı üretmemesi için değerlendirme dışı bırakılır ve raporda “Değerlendirilemeyen bölümler” olarak belirtilir
+- **Duruş ve konum ölçümleri** (ticari ürünlerdeki gibi): ayak ve diz aralığı, el yükseklikleri, eller arası mesafe, omuz/kalça hattı eğimi, kalça yüksekliği, ağırlık aktarımı, gövde dönüşü kare kare karşılaştırılır; hareket başına **ölçüm kartları**: en derin diz açısı, kalça iniş-çıkışı, en yüksek el seviyesi, gövde eğimi, en hızlı dirsek/diz açılması. Uzunluklar gövde boyuna oranlanır (boydan ve kamera uzaklığından bağımsız); bu farklar genel puanın %20'sini oluşturur
 - **Üç ayrı puan**: poz doğruluğu, zamanlama (faz bazında) ve hareket genliği (kıpırdamadan duran yüksek puan alamaz)
 - **Katılık seviyesi** (Başlangıç / Normal / İleri) ve **odak bölgesi** (Tüm vücut / Üst vücut / Alt vücut)
 - **Otomatik ayna algılama**: eğitmeni ayna gibi takip eden kullanıcıda bile uyarılar kişinin kendi sağ/soluna göre verilir
@@ -48,7 +49,7 @@ python app.py          # http://127.0.0.1:5000
 **Sesli asistan**
 - Sesli komutlarla eller serbest kullanım: “başlat”, “durdur”, “puanım kaç”, “sonraki hata”, “yavaşlat”, “canlı”, “yardım”… (Chrome / Edge, mikrofon izni ve internet gerekir)
 - Analiz sonucunu ve canlı oturum özetini sesli okur; canlı modda sesli geri sayım ve her tekrarın puanı
-- **Karşılaştırma sırasında sesli anlatım**: karşılaştırma videosu oynarken her hata anında düzeltmeyi (“Sağ dizini daha fazla bük”) ve tekrar numarasını söyler; videonun altındaki düğmeyle açılıp kapatılır
+- **Karşılaştırma sırasında sesli anlatım**: karşılaştırma videosu oynarken her hata anında düzeltmeyi (“Sağ dizini daha fazla bük”) ve tekrar numarasını söyler; cümle bitmeden video ilerlemez (ses kayması olmaz); videonun altındaki düğmeyle açılıp kapatılır
 
 **Kullanılabilirlik**
 - Yenilenen arayüz: yan menü (Karşılaştır / Canlı / Videolar / İlerleme), **açık ve koyu tema**, sürükle-bırak yükleme, telefon ekranına uyum
@@ -105,8 +106,8 @@ coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tab
 |---|---|---|
 | [Kinovea](https://kinovea.org/) (açık kaynak) | İki videoyu yan yana senkronlama, açı ölçme, dışa aktarma | DTW ile otomatik senkron, otomatik açı ölçümü, CSV dışa aktarma |
 | [Onform](https://apps.apple.com/US/app/id1490334045) (ticari) | Yan yana / üst üste karşılaştırma, yavaş çekim | Yan yana + hayalet iskelet, yavaş çekim, kare kare inceleme |
-| [HomeCourt](https://www.homecourt.ai/faq/shotanalysis) (ticari) | Şut analizinde bacak açısı, çıkış açısı gibi ölçümler; anında geri bildirim | Eklem açısı ölçümü ve grafikleri, canlı sesli geri bildirim |
-| [Sportsbox 3D Golf](https://apps.apple.com/us/app/id1578921026) (ticari) | Kayıtlı/pro hareketle karşılaştırma, ölçüm kutucukları, hedef aralıkları, zaman içinde ilerleme | Anahtar pozlar, vücut haritası, önceki denemeye göre fark, ilerleme sayfası |
+| [HomeCourt](https://www.homecourt.ai/faq/shotanalysis) (ticari) | Şut analizinde çıkış süresi, çıkış açısı, sıçrama, hız, bacak açısı | Ölçüm kartları (en derin diz açısı, açılma hızları), eklem açısı grafikleri, canlı sesli geri bildirim |
+| [Sportsbox 3D Golf](https://apps.apple.com/us/app/id1578921026) (ticari) | Kayıtlı/pro hareketle karşılaştırma, ölçüm kutucukları, hedef aralıkları, zaman içinde ilerleme | Anahtar pozlar, vücut haritası, önceki denemeye göre fark, ilerleme sayfası; kalça kayması (sway), kalça yüksekliği (lift), yana eğilme ölçümleri |
 | [Kemtai](https://www.t3.com/reviews/kemtai) (ticari) | Canlı form puanı, tekrar başına puan, ilerleme takibi | Canlı puan, tekrar puanları, ilerleme grafiği, yerleşim rehberi |
 | [dance-scoring](https://github.com/Ai-Rook/dance-scoring) | 9 açı + DTW, 0–100 puan, en kötü eklem vurgusu | Aynı yaklaşım + zamanlama/genlik puanı ve düzeltme okları |
 | [Mimeflow](https://github.com/lguibr/Mimeflow) | Kayan pencereyle canlı eşleşme, seri/streak | Canlı modda ±0,8 sn pencere, 🔥 seri sayacı |
@@ -126,6 +127,7 @@ coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tab
 
 - Tüm vücut (baştan ayak bileğine) görünmeli, ortam iyi aydınlatılmalı, mümkünse kadrajda tek kişi olmalı.
 - Analiz 2B poz kullanır: referans ile kullanıcı **aynı açıdan** (önden ↔ önden, yandan ↔ yandan) çekilmelidir.
+- Ölçülmeyenler: sıçrama yüksekliği ve yer değiştirme (kamera hareket ederse yanıltır), top, parmak/bilek ayrıntısı, kameraya doğru/derinlik hareketi (2B).
 - Eşikler `core/comparator.py` (`TOLERANCES`), uyarı cümleleri `core/features.py` içinden değiştirilebilir.
 - "Hassas" tespit ilk kullanımda `yolov8s-pose.pt` dosyasını (~23 MB) indirir; internet yoksa hızlı modele döner.
 - Sesli komut tanıma tarayıcının hizmetidir (Chrome/Edge); Firefox'ta yalnızca sesli okuma çalışır.

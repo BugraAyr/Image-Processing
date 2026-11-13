@@ -106,6 +106,10 @@ def _panel(frame, kpts, crop=None):
     return cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR), R.scale_kpts(kpts, s)
 
 
+def _val(v, unit):
+    return f"{v:.0f}°" if unit == "°" else f"{v:.2f}".replace(".", ",") + " x"
+
+
 def _fit_text(text, max_w, size, bold=True, min_size=14):
     while R.text_width(text, size, bold) > max_w and size > min_size:
         size -= 1
@@ -382,8 +386,8 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
             ev = ev_at.get(i)
             if ev is not None:  # hata anı: açıklamalı kare (galeri için her zaman, video için isteğe bağlı)
                 fz = base_canvas
-                feat_u = FEATURE_BY_ID[ev["joint_id"]]
-                feat_r = FEATURE_BY_ID[_swap(ev["joint_id"]) if mirrored else ev["joint_id"]]
+                feat_u = FEATURE_BY_ID.get(ev["joint_id"])   # ayrıntı ölçümlerinde (duruş vb.) eklem yok
+                feat_r = FEATURE_BY_ID.get(_swap(ev["joint_id"]) if mirrored else ev["joint_id"])
                 # kullanıcı panelinde düzeltme oku (orijinal koordinatlarda çizip panel üzerine)
                 up2, uk2 = _panel(fu, user.kp(i), user_crops[min(i, len(user_crops) - 1)])
                 R.draw_ghost(up2, rk, uk2, flip=mirrored, alpha=0.3) if rk is not None and uk2 is not None else None
@@ -392,10 +396,12 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                 for x in also:  # aynı andaki diğer hatalı eklemler (daha ince)
                     if x.get("ref_angle") is not None and x["joint_id"] in FEATURE_BY_ID:
                         R.draw_correction(up2, uk2, FEATURE_BY_ID[x["joint_id"]], x["ref_angle"], scale=0.7)
-                R.draw_correction(up2, uk2, feat_u, ev["ref_angle"])
+                if feat_u is not None:
+                    R.draw_correction(up2, uk2, feat_u, ev["ref_angle"])
                 fz[0:up2.shape[0], ox:ox + up2.shape[1]] = up2
                 rp2 = rp.copy()
-                R.highlight_joint(rp2, rk, feat_r, R.C_OK)
+                if feat_r is not None:
+                    R.highlight_joint(rp2, rk, feat_r, R.C_OK)
                 fz[0:rp2.shape[0], x_r:x_r + rp2.shape[1]] = rp2
                 ft = []
                 _chip(ft, fz, x_r + 12, 12, "REFERANS", R.C_REF)
@@ -403,7 +409,7 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                 # açıklama kartı
                 cw = min(W - 40, 760)
                 cx1 = (W - cw) // 2
-                ap = R.anchor_point(uk2, feat_u) if uk2 is not None else None
+                ap = R.anchor_point(uk2, feat_u) if (uk2 is not None and feat_u is not None) else None
                 # kart hatalı eklemi kapatmasın: eklem alttaysa kart üste
                 cy1 = 96 if (ap is not None and ap[1] > ph * 0.45) else ph - 190
                 ch = 168 + 26 * len(also)
@@ -413,7 +419,10 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                 head = f"HATA {ev['index']}/{len(events)}  ·  {ev['joint']}  ·  {ev['peak_t']:.1f}. saniye"
                 ft.append((head, (cx1 + 22, cy1 + 16), _fit_text(head, cw - 44, 17), R.C_BAD, True))
                 ft.append((ev["message"], (cx1 + 22, cy1 + 46), _fit_text(ev["message"], cw - 44, 30), (255, 255, 255), True))
-                if ev.get("user_angle") is not None:
+                if ev.get("user_value") is not None:
+                    line = f"Sende: {_val(ev['user_value'], ev.get('unit'))}   →   Referansta: {_val(ev['ref_value'], ev.get('unit'))}"
+                    ft.append((line, (cx1 + 22, cy1 + 94), _fit_text(line, cw - 44, 22), R.C_REF, True))
+                elif ev.get("user_angle") is not None:
                     if feat_u["kind"] == "lean":
                         line = f"Gövde eğimin: {int(round(ev['user_angle']))}°   →   Olması gereken: {int(round(ev['ref_angle']))}°"
                     else:
@@ -423,8 +432,11 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                     line = f"Ayrıca: {x['message']}"
                     if x.get("user_angle") is not None:
                         line += f"  ({int(round(x['user_angle']))}° → {int(round(x['ref_angle']))}°)"
+                    elif x.get("user_value") is not None:
+                        line += f"  ({_val(x['user_value'], x.get('unit'))} → {_val(x['ref_value'], x.get('unit'))})"
                     ft.append((line, (cx1 + 22, cy1 + 126 + 26 * q), _fit_text(line, cw - 44, 18), R.C_WARN, True))
-                legend = "Kırmızı: şu anki uzvun   ·   Mavi kesikli: olması gereken konum"
+                legend = ("Kırmızı: şu anki uzvun   ·   Mavi kesikli: olması gereken konum" if feat_u is not None
+                          else "Değerler gövde boyuna göre oranlıdır (x = gövde boyu)")
                 ft.append((legend, (cx1 + 22, cy1 + 130 + 26 * len(also)), _fit_text(legend, cw - 44, 15, False), (190, 190, 190), False))
                 # alt bar
                 cv2.rectangle(fz, (0, ph), (W, H), BAR_BG, -1)

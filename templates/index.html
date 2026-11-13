@@ -121,7 +121,8 @@ select{background:var(--surface2);color:var(--text);border:1px solid var(--line)
 .ring .val small{color:var(--muted);font-size:10.5px;font-weight:700;letter-spacing:.09em}
 .verdict{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
 .vdesc{color:var(--muted);margin:6px 0 12px;max-width:560px}
-.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.mcard{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface2)}.mcard small{display:block;color:var(--dim);font-size:11.5px;min-height:2.6em}.mcard .v{display:flex;align-items:baseline;gap:8px;margin-top:4px}.mcard .v b{font-size:22px;font-variant-numeric:tabular-nums}.mcard .v span{color:var(--dim);font-size:12.5px}.mcard p{margin:6px 0 0;font-size:12px;color:var(--muted)}
 .metric{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .metric small{display:flex;justify-content:space-between;color:var(--muted);font-size:11.5px;font-weight:600}
 .metric b{font-size:22px;font-weight:750;letter-spacing:-.02em}
@@ -347,7 +348,7 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
       <div id="results" class="stack hidden">
         <nav class="subnav" id="subnav">
           <button data-t="secSummary" class="on">Özet</button><button data-t="secVideo">Video</button><button data-t="secPoses">Anahtar pozlar</button>
-          <button data-t="secErrors">Hata anları</button><button data-t="secCharts">Grafikler</button><button data-t="secJoints">Eklemler</button>
+          <button data-t="secErrors">Hata anları</button><button data-t="secCharts">Grafikler</button><button data-t="secMeasures">Ölçümler</button><button data-t="secJoints">Eklemler</button>
         </nav>
 
         <div id="secSummary" class="stack">
@@ -412,6 +413,10 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
           <div class="card"><div class="sec">Hareket fazları</div><div class="phases" id="phases"></div></div>
         </div>
 
+        <div class="card hidden" id="secMeasures"><div class="sec">Ölçümler <span class="n">hareket başına · sen ↔ referans</span></div>
+          <div class="mcards" id="measures"></div></div>
+        <div class="card hidden" id="secDetails"><div class="sec">Duruş ve konum <span class="n">açıların göstermediği farklar · x = gövde boyu</span></div>
+          <div style="overflow-x:auto"><table><thead><tr><th>Ölçüm</th><th style="width:26%">Uyum</th><th>Sen (ort.)</th><th>Referans (ort.)</th><th>Farklı kare</th><th>Öneri</th></tr></thead><tbody id="detailTable"></tbody></table></div></div>
         <div class="card" id="secJoints"><div class="sec">Eklem bazında analiz</div>
           <div style="overflow-x:auto"><table><thead><tr><th>Eklem</th><th style="width:30%">Uyum</th><th>Ort. sapma</th><th>Hatalı kare</th><th>Öneri</th></tr></thead><tbody id="jointTable"></tbody></table></div>
         </div>
@@ -818,7 +823,7 @@ async function pollJob(id) {
 
 const deltaHTML = (d, unit = '') => d == null ? '' : `<span class="delta ${d > 0.5 ? 'up' : d < -0.5 ? 'down' : 'same'}">${d > 0.5 ? '▲ +' : d < -0.5 ? '▼ ' : '= '}${Math.round(d)}${unit}</span>`;
 function showReport(rep, scroll = true) {
-  state.report = rep; state.angleJoint = null; NAR.ev = -1; NAR.rep = 0; NAR.last = 0; narrUI(); $('#results').classList.remove('hidden');
+  state.report = rep; state.angleJoint = null; NAR.ev = -1; NAR.rep = 0; NAR.last = 0; narRelease(false); narrUI(); $('#results').classList.remove('hidden');
   const reps = rep.reps || [], prev = rep.previous;
   ringSVG($('#mainRing'), rep.overall_score);
   $('#verdict').textContent = rep.verdict; $('#verdict').style.color = scoreColor(rep.overall_score);
@@ -829,7 +834,8 @@ function showReport(rep, scroll = true) {
     rep.quality === 'accurate' ? 'Hassas tespit' : null, rep.mirrored ? 'Ayna' : null].filter(Boolean).map(x => `<span class="pill neutral">${x}</span>`).join('');
   $('#metrics').innerHTML = [['Poz doğruluğu', rep.pose_score, prev && prev.pose_delta, 'Eklem açılarının referansa uyumu'],
     ['Zamanlama', rep.timing_score, prev && prev.timing_delta, 'Her bölümü referansla aynı sürede yapma'],
-    ['Hareket genliği', rep.range_of_motion, prev && prev.rom_delta, 'Hareketin referans kadar geniş yapılması']]
+    ['Hareket genliği', rep.range_of_motion, prev && prev.rom_delta, 'Hareketin referans kadar geniş yapılması'],
+    ['Duruş ve konum', rep.detail_score, null, 'Ayak/diz aralığı, el konumu, kalça ve omuz hattı, ağırlık aktarımı, gövde dönüşü']].filter(m => m[1] != null || m[0] !== 'Duruş ve konum')
     .map(([n, v, d, tip]) => `<div class="metric" title="${tip}"><small><span>${n}</span></small><div class="row" style="gap:8px;align-items:baseline;flex-wrap:nowrap"><b style="color:${scoreColor(v)}">${pct(v)}</b>${deltaHTML(d)}</div>
       <div class="bar"><div style="width:${v || 0}%;background:${scoreColor(v)}"></div></div></div>`).join('');
   $('#tempoMsg').textContent = '⏱ ' + ((rep.tempo && rep.tempo.message) || '');
@@ -854,7 +860,8 @@ function showReport(rep, scroll = true) {
   const evs = rep.events || [];
   const nBad = evs.filter(e => (e.severity || 'bad') === 'bad').length, nWarn = evs.length - nBad;
   $('#evCount').textContent = evs.length ? `${nBad} hata${nWarn ? ` · ${nWarn} küçük sapma` : ''} · tıkla → videoda git` : '';
-  const ang = e => e.user_angle != null ? ` · sen ${Math.round(e.user_angle)}° → hedef ${Math.round(e.ref_angle)}°` : '';
+  const uv = (v, u) => u === '°' ? Math.round(v) + '°' : v.toFixed(2).replace('.', ',') + '×';
+  const ang = e => e.user_angle != null ? ` · sen ${Math.round(e.user_angle)}° → hedef ${Math.round(e.ref_angle)}°` : (e.user_value != null ? ` · sen ${uv(e.user_value, e.unit)} → referans ${uv(e.ref_value, e.unit)}` : '');
   $('#events').innerHTML = evs.length ? evs.map((e, k) => `<button class="ev${e.severity === 'warn' ? ' warn' : ''}" data-k="${k}"><span class="t">${fmtT(e.start)}</span>
       <div class="grow">${esc(e.message)}<small>${e.severity === 'warn' ? 'küçük sapma · ' : ''}${esc(e.joint)}${ang(e)}${reps.length > 1 && e.rep ? ` · tekrar ${e.rep}` : ''}</small>
       ${(e.also || []).filter(x => x.message).map(x => `<span class="also"><b>+</b> ${esc(x.message)}<small style="display:inline">${ang(x)}</small></span>`).join('')}</div></button>`).join('')
@@ -889,6 +896,14 @@ function showReport(rep, scroll = true) {
       ${p.timing ? `<div class="dim" style="font-size:11.5px;margin-top:2px">⏱ sen ${p.timing.user_sec} sn / ref ${p.timing.ref_sec} sn${p.tempo_note ? ' — ' + esc(p.tempo_note) : ''}</div>` : ''}</div></div>`).join('');
 
   const jd = (prev && prev.joints) || {};
+  const fv = (v, u) => v == null ? '—' : (typeof v === 'string' ? esc(v) : (u === '°' ? Math.round(v) + '°' : (u === 'x' ? v.toFixed(2).replace('.', ',') + '×' : Math.round(v) + (u ? ' ' + u : ''))));
+  const ms = rep.measures || [], ds = rep.details || [];
+  $('#secMeasures').classList.toggle('hidden', !ms.length); $('#secDetails').classList.toggle('hidden', !ds.length);
+  const stc = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' };
+  $('#measures').innerHTML = ms.map(m => `<div class="mcard"><small>${esc(m.label)}</small><div class="v"><b style="color:${stc[m.status]}">${fv(m.user, m.unit)}</b><span>referans ${fv(m.ref, m.unit)}</span></div><p>${m.note ? esc(m.note) : 'Referansla uyumlu'}</p></div>`).join('');
+  $('#detailTable').innerHTML = ds.map(d => `<tr><td><b>${esc(d.label)}</b></td>
+      <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="bar grow"><div style="width:${d.score}%;background:${scoreColor(d.score)}"></div></div><span class="num tnum">${pct(d.score)}</span></div></td>
+      <td class="num">${fv(d.user, d.unit)}</td><td class="num">${fv(d.ref, d.unit)}</td><td class="num">%${Math.round(d.wrong_ratio)}</td><td class="muted">${d.tip ? esc(d.tip) : '—'}</td></tr>`).join('');
   $('#jointTable').innerHTML = (rep.joints || []).map(j => `<tr><td><b>${esc(j.label)}</b></td>
       <td><div class="row" style="gap:10px;flex-wrap:nowrap"><div class="bar grow"><div style="width:${j.score}%;background:${scoreColor(j.score)}"></div></div><span class="num tnum">${pct(j.score)}</span>${deltaHTML(jd[j.id])}</div></td>
       <td class="num">${j.mean_error}°</td><td class="num">%${Math.round(j.wrong_ratio)}</td><td class="muted">${j.tip ? esc(j.tip) : '—'}</td></tr>`).join('');
@@ -1011,28 +1026,42 @@ const stepFrame = d => { const v = $('#resVideo'); v.pause(); v.currentTime = Ma
 $('#stepBack').onclick = () => stepFrame(-1); $('#stepFwd').onclick = () => stepFrame(1);
 $('#resVideo').addEventListener('timeupdate', drawTimeline);
 /* ---- karşılaştırma videosu oynarken sesli anlatım: hata anında uyarıyı, tekrar başında tekrar numarasını söyler */
-const NAR = { ev: -1, rep: 0, last: 0 };
+const NAR = { ev: -1, rep: 0, last: 0, talking: false, hold: false, holdAt: null, timer: null };
+function narRelease(resume) {            // konuşma bitti: video anlatım için bekletildiyse devam ettir
+  clearTimeout(NAR.timer); NAR.talking = false; NAR.holdAt = null;
+  if (NAR.hold) { NAR.hold = false; if (resume) $('#resVideo').play().catch(() => {}); }
+}
 function narrate() {
   const v = $('#resVideo'), rep = state.report, t = v.currentTime;
   if (!rep || !state.narrate || v.paused || v.seeking) { NAR.last = t; return; }
-  const evs = rep.events || [], reps = rep.reps || [];
-  if (t < NAR.last - 0.3 || t > NAR.last + 2.5) {            // video sarıldı: geçilmiş olanları işaretle
+  const evs = rep.events || [], reps = rep.reps || [], vt = rep.video_times || [];
+  const spoken = e => (e.severity || 'bad') === 'bad';     // video yalnız bu hatalarda durur; anlatım da onlara eşlenir
+  if (t < NAR.last - 0.3 || t > NAR.last + 2.5) {            // video sarıldı: geçilmiş olanları işaretle, eski konuşmayı kes
     NAR.ev = -1; evs.forEach((e, k) => { if (evVideoT(e) < t - 0.6) NAR.ev = k; });
     NAR.rep = 0; reps.forEach(r => { if (userToVideo(r.start) < t - 0.6) NAR.rep = r.index; });
+    if (NAR.talking) { speechSynthesis.cancel(); narRelease(false); }
   }
   NAR.last = t;
+  // Ses kaymasın: konuşma, videonun o hata için durduğu süreden uzun sürerse video konuşma bitene kadar bekletilir
+  if (NAR.talking && NAR.holdAt != null && t >= NAR.holdAt) { NAR.hold = true; v.pause(); return; }
   if (reps.length > 1) { const r = reps.find(r => r.index > NAR.rep && userToVideo(r.start) <= t);
-    if (r) { NAR.rep = r.index; say(`Tekrar ${r.index}.`, { interrupt: false }); } }
-  const k = evs.findIndex((e, i) => i > NAR.ev && evVideoT(e) - 0.25 <= t);
-  if (k >= 0) { NAR.ev = k; const al = (evs[k].also || []).filter(x => x.message).slice(0, 2).map(x => x.message);
-    say(evs[k].message + '.' + (al.length ? ' Ayrıca: ' + al.join('. ') + '.' : ''), { interrupt: false }); }
+    if (r) { NAR.rep = r.index; if (!NAR.talking) say(`Tekrar ${r.index}.`); } }
+  const k = evs.findIndex((e, i) => i > NAR.ev && spoken(e) && evVideoT(e) - 0.1 <= t);
+  if (k >= 0) {
+    const e = evs[k]; NAR.ev = k;
+    const al = (e.also || []).filter(x => x.message).slice(0, 2).map(x => x.message);
+    const next = vt[e.peak_i + 1];                          // duraklamanın bittiği an
+    NAR.holdAt = next != null && next > evVideoT(e) + 0.5 ? next - 0.2 : null;
+    NAR.talking = say(e.message + '.' + (al.length ? ' Ayrıca: ' + al.join('. ') + '.' : ''), { onend: () => narRelease(true) });
+    clearTimeout(NAR.timer); NAR.timer = setTimeout(() => narRelease(true), 12000);   // tarayıcı "bitti" demezse takılmasın
+  }
 }
 function narrUI() { const b = $('#narrBtn'); b.textContent = (state.narrate ? '🔊' : '🔇') + ' Sesli anlatım: ' + (state.narrate ? 'açık' : 'kapalı'); b.setAttribute('aria-pressed', !!state.narrate); }
-function setNarrate(on) { state.narrate = !!on; saveSettings(); narrUI(); if (!on && 'speechSynthesis' in window) speechSynthesis.cancel(); }
+function setNarrate(on) { state.narrate = !!on; saveSettings(); narrUI(); if (!on && 'speechSynthesis' in window) { speechSynthesis.cancel(); narRelease(true); } }
 $('#narrBtn').onclick = () => setNarrate(!state.narrate);
 $('#resVideo').addEventListener('timeupdate', narrate);
 $('#resVideo').addEventListener('ended', () => { const r = state.report; if (state.narrate && r && r.overall_score != null)
-  say(`Karşılaştırma bitti. Genel puanın yüzde ${Math.round(r.overall_score)}. ${r.verdict}.`, { interrupt: false }); });
+  say(`Karşılaştırma bitti. Genel puanın yüzde ${Math.round(r.overall_score)}. ${r.verdict}.`); });
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(redrawCharts, 120); });
 $$('#subnav button').forEach(b => b.onclick = () => { $$('#subnav button').forEach(x => x.classList.remove('on')); b.classList.add('on');
   const el = document.getElementById(b.dataset.t); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 56, behavior: 'smooth' }); });
@@ -1116,7 +1145,7 @@ function say(text, opts = {}) {
   const u = new SpeechSynthesisUtterance(text); u.lang = 'tr-TR'; u.rate = opts.rate || 1.05;
   const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith('tr')); if (v) u.voice = v;
   u.onstart = () => { VA.speaking = true; vaUI(); };
-  u.onend = u.onerror = () => { VA.speaking = speechSynthesis.speaking && speechSynthesis.pending; VA.mutedUntil = Date.now() + 500; vaUI(); };
+  u.onend = u.onerror = () => { VA.speaking = speechSynthesis.speaking && speechSynthesis.pending; VA.mutedUntil = Date.now() + 500; vaUI(); if (opts.onend) opts.onend(); };
   speechSynthesis.speak(u); return true;
 }
 function speak(text) { if (state.voice) say(text); }          // canlı uyarılar ("Sesli uyarı" anahtarına bağlı)
