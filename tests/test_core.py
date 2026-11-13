@@ -318,3 +318,28 @@ def test_compare_details_flags_wide_stance_only():
     assert events[0]["joint_id"] == "detail:stance" and events[0]["message"] == "Ayaklarını biraz kapat"
     assert 20 <= events[0]["peak_i"] < 45 and fs[5] == 100.0 and fs[30] < 90
     assert stats[0]["id"] == "stance" and all(s["score"] == 100.0 for s in stats[1:])
+
+
+def test_jump_height_ignores_camera_motion():
+    from core.details import jump_height
+    from core.motion import Motion
+    T = 60
+    kp = np.stack([_kp(_STAND) for _ in range(T)])
+    lift = np.zeros(T, np.float32)
+    lift[25:35] = 40.0                                   # 10 kare boyunca 40 px sıçrama (gövde 100 px)
+    kp[:, :, 1] -= lift[:, None]
+    still = np.zeros((T, 3), np.float32)
+    still[:, 2] = 1
+    v, why = jump_height(Motion("x", kp, 30.0, 200, 400, still), 0, T - 1)
+    assert why is None and 30 < v < 45
+    pan = 30 * np.sin(np.arange(T) / 6.0)                # kamera yukarı-aşağı sallanıyor
+    kp2 = kp.copy()
+    kp2[:, :, 1] += pan[:, None].astype(np.float32)
+    cam = still.copy()
+    cam[1:, 1] = np.diff(pan)
+    v2, _ = jump_height(Motion("x", kp2, 30.0, 200, 400, cam), 0, T - 1)
+    assert abs(v2 - v) < 4
+    bad = still.copy()
+    bad[:, 2] = 0                                        # kamera izlenemedi -> ölçüm verilmez
+    assert jump_height(Motion("x", kp2, 30.0, 200, 400, bad), 0, T - 1)[0] is None
+    assert jump_height(Motion("x", kp2, 30.0, 200, 400, None), 0, T - 1)[0] is None

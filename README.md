@@ -27,7 +27,7 @@ python app.py          # http://127.0.0.1:5000
 - **Tespit iyileştirmeleri**: yüksek çözünürlüklü videoda küçük görünen kişi kırpılıp ikinci kez analiz edilir (ölçümde anahtar nokta hatası ~%40 azaldı), modelin anlık sol/sağ uzuv karıştırmaları düzeltilir, kısa algılama boşlukları doldurulur; isteğe bağlı **Hassas** model (yolov8s); NVIDIA ekran kartı varsa otomatik kullanılır
 - **Tüm farkları bulma**: her eklem ayrı ayrı izlenir; aynı anda birden fazla eklemde olan hatalar tek hata anında birlikte listelenir, küçük ama uzun süren sapmalar da “küçük sapma” olarak gösterilir
 - **Güvenilirlik denetimi**: hızlı hareket/bulanıklık yüzünden modelin eklemi yanlış gördüğü anlar (insan ekleminin yapamayacağı hızda git-gel sıçrama + düşük güven) yanlış uyarı üretmemesi için değerlendirme dışı bırakılır ve raporda “Değerlendirilemeyen bölümler” olarak belirtilir
-- **Duruş ve konum ölçümleri** (ticari ürünlerdeki gibi): ayak ve diz aralığı, el yükseklikleri, eller arası mesafe, omuz/kalça hattı eğimi, kalça yüksekliği, ağırlık aktarımı, gövde dönüşü kare kare karşılaştırılır; hareket başına **ölçüm kartları**: en derin diz açısı, kalça iniş-çıkışı, en yüksek el seviyesi, gövde eğimi, en hızlı dirsek/diz açılması. Uzunluklar gövde boyuna oranlanır (boydan ve kamera uzaklığından bağımsız); bu farklar genel puanın %20'sini oluşturur
+- **Duruş ve konum ölçümleri** (ticari ürünlerdeki gibi): ayak ve diz aralığı, el yükseklikleri, eller arası mesafe, omuz/kalça hattı eğimi, kalça yüksekliği, ağırlık aktarımı, gövde dönüşü kare kare karşılaştırılır; hareket başına **ölçüm kartları**: en derin diz açısı, kalça iniş-çıkışı, en yüksek el seviyesi, gövde eğimi, en hızlı dirsek/diz açılması, **sıçrama yüksekliği** (kamera hareketinden arındırılmış), **hareket sırası**. Uzunluklar gövde boyuna oranlanır (boydan ve kamera uzaklığından bağımsız); bu farklar genel puanın %20'sini oluşturur
 - **Üç ayrı puan**: poz doğruluğu, zamanlama (faz bazında) ve hareket genliği (kıpırdamadan duran yüksek puan alamaz)
 - **Katılık seviyesi** (Başlangıç / Normal / İleri) ve **odak bölgesi** (Tüm vücut / Üst vücut / Alt vücut)
 - **Otomatik ayna algılama**: eğitmeni ayna gibi takip eden kullanıcıda bile uyarılar kişinin kendi sağ/soluna göre verilir
@@ -127,7 +127,8 @@ coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tab
 
 - Tüm vücut (baştan ayak bileğine) görünmeli, ortam iyi aydınlatılmalı, mümkünse kadrajda tek kişi olmalı.
 - Analiz 2B poz kullanır: referans ile kullanıcı **aynı açıdan** (önden ↔ önden, yandan ↔ yandan) çekilmelidir.
-- Ölçülmeyenler: sıçrama yüksekliği ve yer değiştirme (kamera hareket ederse yanıltır), top, parmak/bilek ayrıntısı, kameraya doğru/derinlik hareketi (2B).
+- Sıçrama yüksekliği kamera kayması çıkarılarak ölçülür (arka plan noktalarının optik akışı); kamera izlenemezse ya da eklemler net değilse ilgili ölçüm “Ölçülemedi” olarak nedeniyle gösterilir. Sıçrama ölçümünün hassasiyeti yaklaşık ±5–8 puandır.
+- Ölçülmeyenler: top, parmak/bilek ayrıntısı, kameraya doğru/derinlik hareketi (2B).
 - Eşikler `core/comparator.py` (`TOLERANCES`), uyarı cümleleri `core/features.py` içinden değiştirilebilir.
 - "Hassas" tespit ilk kullanımda `yolov8s-pose.pt` dosyasını (~23 MB) indirir; internet yoksa hızlı modele döner.
 - Sesli komut tanıma tarayıcının hizmetidir (Chrome/Edge); Firefox'ta yalnızca sesli okuma çalışır.

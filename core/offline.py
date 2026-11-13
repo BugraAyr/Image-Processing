@@ -21,7 +21,7 @@ import numpy as np
 from core.comparator import (MIRROR_PARTNER, compare_frame, dtw_align, find_repetitions, frame_score,
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
                              user_to_ref_map)
-from core.details import compare_details, sequence_details, summary_measures
+from core.details import compare_details, jump_height, sequence_details, summary_measures
 from core.features import FEATURES, spans
 from core.motion import extract_motion
 from core.pose_detector import PoseDetector
@@ -410,7 +410,9 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         e["rep"] = int(rep_of[e["peak_i"]])
     detail_score = _mean([r["detail_score"] for r in rep_rows])
     measures = summary_measures(ref.features[a:b + 1], rd[a:b + 1], ref.fps, uf, ud, user.fps,
-                                [(r["start_i"], r["end_i"]) for r in rep_rows], strictness) if focus == "full" else []
+                                [(r["start_i"], r["end_i"]) for r in rep_rows], strictness,
+                                jumps=(jump_height(ref, a, b), [jump_height(user, r["start_i"], r["end_i"])
+                                                                for r in rep_rows])) if focus == "full" else []
 
     # ---------------- Tempo (genel)
     ref_dur = (b - a + 1) / ref.fps

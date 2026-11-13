@@ -237,6 +237,48 @@ def _peak_speed(feats, ids, fps):
     return best, at
 
 
+def jump_height(motion, a, b):
+    """
+    [a, b] kare aralığındaki sıçrama yüksekliği, gövde boyunun yüzdesi olarak.
+    Yerde kalan (en alttaki) ayağın en yüksek noktası ile zemin seviyesi arasındaki fark ölçülür;
+    kamera kayması CameraTracker ile çıkarılır, böylece elde tutulan / kişiyi takip eden kamerada da
+    çalışır. Ölçüm güvenilir değilse (None, neden) döner.
+    """
+    if motion.cam is None:
+        return None, "kamera hareketi bilgisi yok"
+    a, b = int(max(0, a)), int(min(len(motion) - 1, b))
+    if b - a < 8:
+        return None, "bölüm çok kısa"
+    cam = motion.cam[a:b + 1]
+    if float(np.mean(cam[1:, 2])) < 0.85:
+        return None, "kamera hareketi güvenilir izlenemedi (arka plan düz ya da çok hızlı kayıyor)"
+    shift = np.cumsum(np.where(cam[:, 2] > 0, cam[:, 1], 0.0))
+    shift -= shift[0]
+    k = motion.kpts[a:b + 1]
+    la, ra = k[:, KP["LEFT_ANKLE"]], k[:, KP["RIGHT_ANKLE"]]
+    ok = (la[:, 2] >= MIN_CONF) & (ra[:, 2] >= MIN_CONF)
+    sh = (k[:, KP["LEFT_SHOULDER"], :2] + k[:, KP["RIGHT_SHOULDER"], :2]) / 2
+    hp = (k[:, KP["LEFT_HIP"], :2] + k[:, KP["RIGHT_HIP"], :2]) / 2
+    tor_ok = np.min(k[:, [KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"], KP["LEFT_HIP"], KP["RIGHT_HIP"]], 2], axis=1) >= MIN_CONF
+    if ok.mean() < 0.7 or tor_ok.sum() < 5:
+        return None, "ayaklar yeterince net görünmüyor"
+    torso = float(np.median(np.linalg.norm(sh - hp, axis=1)[tor_ok]))
+    if torso < 1e-3:
+        return None, "gövde ölçülemedi"
+    foot = np.maximum(la[:, 1], ra[:, 1]) - shift          # en alttaki ayak, kamera kayması çıkarılmış
+    foot = foot[ok]
+    if len(foot) >= 5:                                      # tek karelik sıçramaları yumuşat
+        foot = np.convolve(np.pad(foot, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+    # Zemin seviyesi tepe noktasının hemen öncesi/sonrasından (kalkış ve iniş) alınır; böylece kişinin
+    # kameraya yaklaşıp uzaklaşması ya da yürümesi sıçrama sanılmaz.
+    i = int(np.argmin(foot))
+    w = max(3, int(0.45 * motion.fps))
+    sides = [float(np.max(x)) for x in (foot[max(0, i - w):i], foot[i + 1:i + w + 1]) if len(x) >= 2]
+    if not sides:
+        return None, "sıçrama anı bölümün kenarında kaldı"
+    return max(0.0, (float(np.mean(sides)) - float(foot[i])) / torso * 100.0), None
+
+
 def _segment_measures(feats, det, fps):
     def col(i):
         return feats[:, _F[i]]
@@ -253,7 +295,7 @@ def _segment_measures(feats, det, fps):
     order = []
     for name, ids in _SEQ:
         v, at = _peak_speed(feats, ids, fps)
-        if at is not None and v >= 60.0:   # belirgin hareket eden bölümler
+        if at is not None and v >= 120.0:   # yalnız belirgin ve güvenilir ölçülen bölümler
             order.append((at, name))
     return {
         "knee_min": nan(lambda x: np.percentile(x, 3), knees),
@@ -283,7 +325,13 @@ _MEASURES = [
 ]
 
 
-def summary_measures(ref_feats, ref_det, ref_fps, user_feats, user_det, user_fps, rep_ranges, strictness="normal"):
+def _na(mid, label, reason):
+    return {"id": mid, "label": label, "unit": "", "user": None, "ref": None, "diff": None,
+            "status": "na", "note": "Ölçülemedi: " + reason}
+
+
+def summary_measures(ref_feats, ref_det, ref_fps, user_feats, user_det, user_fps, rep_ranges, strictness="normal",
+                     jumps=None):
     """
     Ürünlerdeki "ölçüm kartları" gibi: hareket başına tek sayılar, referansla yan yana.
     rep_ranges: kullanıcı videosundaki tekrarların (başlangıç, bitiş_dahil) kare aralıkları.
@@ -305,4 +353,38 @@ def summary_measures(ref_feats, ref_det, ref_fps, user_feats, user_det, user_fps
         out.append({"id": mid, "label": label, "unit": unit, "user": round(u, 1), "ref": round(float(r[mid]), 1),
                     "diff": round(d, 1), "status": status,
                     "note": None if status == "ok" else (low if d < 0 else high)})
+
+    # ---- sıçrama yüksekliği (jumps: ((referans değeri, neden), [(kullanıcı değeri, neden), ...]))
+    label = "Sıçrama yüksekliği (gövde boyunun %'si)"
+    if jumps is not None:
+        (rj, r_why), uj = jumps
+        uv = [v for v, _ in uj if v is not None]
+        if rj is None:
+            out.append(_na("jump", label, "referans videoda " + r_why))
+        elif not uv:
+            out.append(_na("jump", label, "senin videonda " + (uj[0][1] if uj else "tekrar bulunamadı")))
+        elif max(rj, max(uv)) < 8.0:   # iki tarafta da sıçrama yok: gösterilecek bir fark da yok
+            pass
+        else:
+            u = float(np.mean(uv))
+            d = u - rj
+            status = "ok" if abs(d) <= 8 * k_tol else ("warn" if abs(d) <= 16 * k_tol else "bad")
+            out.append({"id": "jump", "label": label, "unit": "%", "user": round(u, 1), "ref": round(rj, 1),
+                        "diff": round(d, 1), "status": status,
+                        "note": None if status == "ok" else ("Referans kadar yükseğe sıçramadın" if d < 0
+                                                             else "Referanstan daha yükseğe sıçradın")})
+
+    # ---- hareket sırası: vücut bölümlerinin en hızlı açıldığı anların sırası (kinematik zincir)
+    label = "Hareket sırası (en hızlı açılma anları)"
+    rs, usq = r["sequence"], us[0]["sequence"]
+    common = [x for x in rs if x in usq]
+    if len(common) < 3:
+        who = "referans videoda" if len(rs) < 3 else "senin videonda"
+        out.append(_na("sequence", label, who + " en az üç vücut bölümünün hareketi net izlenemedi"))
+    else:
+        mine = [x for x in usq if x in common]
+        same = common == mine
+        out.append({"id": "sequence", "label": label, "unit": "", "user": " → ".join(mine), "ref": " → ".join(common),
+                    "diff": None, "status": "ok" if same else "warn",
+                    "note": None if same else "Vücut bölümlerini referanstan farklı sırayla hareket ettirdin"})
     return out
