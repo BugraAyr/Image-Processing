@@ -31,10 +31,19 @@ BONE_FEATURES = {
 # ---------------------------------------------------------------- Türkçe yazı
 _FONT_CANDIDATES = {
     False: ["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/Library/Fonts/Arial.ttf"],
+            "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
     True: ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf",
-           "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/Library/Fonts/Arial Bold.ttf"],
+           "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/Library/Fonts/Arial Bold.ttf",
+           "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
 }
+try:  # her platformda bulunan yedek: matplotlib (Ultralytics ile gelir) DejaVu yazı tipini içerir
+    import matplotlib as _mpl
+    _d = os.path.join(os.path.dirname(_mpl.__file__), "mpl-data", "fonts", "ttf")
+    _FONT_CANDIDATES[False].append(os.path.join(_d, "DejaVuSans.ttf"))
+    _FONT_CANDIDATES[True].append(os.path.join(_d, "DejaVuSans-Bold.ttf"))
+except Exception:  # pragma: no cover
+    pass
 _font_cache = {}
 
 try:

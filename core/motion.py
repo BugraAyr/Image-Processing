@@ -8,11 +8,11 @@ import os
 import cv2
 import numpy as np
 
-from core.features import compute_features, smooth_features, N_FEATURES
+from core.features import compute_features, fill_gaps, smooth_features, N_FEATURES
 from core.io_utils import atomic_save_npz, open_video
 from core.pose_detector import PoseDetector
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 
 class Motion:
@@ -25,7 +25,7 @@ class Motion:
         raw = np.stack([compute_features(k if d else None) for k, d in zip(self.kpts, self.detected)]) \
             if len(self.kpts) else np.zeros((0, N_FEATURES), np.float32)
         self.features_raw = raw
-        self.features = smooth_features(raw, window=5)
+        self.features = smooth_features(fill_gaps(raw, max_gap=max(2, int(round(self.fps * 0.13)))), window=5)
 
     def __len__(self):
         return len(self.kpts)
@@ -46,9 +46,9 @@ class Motion:
         return int(idx[0]), int(idx[-1])
 
 
-def _cache_path(video_path, cache_dir):
+def _cache_path(video_path, cache_dir, quality="fast"):
     st = os.stat(video_path)
-    key = f"{os.path.abspath(video_path)}|{st.st_size}|{int(st.st_mtime)}|v{CACHE_VERSION}"
+    key = f"{os.path.abspath(video_path)}|{st.st_size}|{int(st.st_mtime)}|v{CACHE_VERSION}|{quality}"
     h = hashlib.md5(key.encode("utf-8")).hexdigest()[:12]
     stem = os.path.splitext(os.path.basename(video_path))[0]
     return os.path.join(cache_dir, f"{stem}_{h}.npz")
@@ -67,7 +67,7 @@ def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=Non
     if not os.path.exists(video_path):
         raise FileNotFoundError(video_path)
     os.makedirs(cache_dir, exist_ok=True)
-    cpath = _cache_path(video_path, cache_dir)
+    cpath = _cache_path(video_path, cache_dir, getattr(detector, "quality", "fast"))
     if use_cache and os.path.exists(cpath):
         try:
             with np.load(cpath) as d:

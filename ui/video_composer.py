@@ -9,6 +9,8 @@ Anlaşılır yan yana karşılaştırma videosu üretici.
 - Kapanışta özet kartı
 Ayrıca her hata anı için açıklamalı bir JPEG kaydedilir (arayüzdeki galeri için).
 """
+import os
+
 import cv2
 import numpy as np
 
@@ -205,8 +207,11 @@ def _summary_card(W, H, report):
 
 def render_comparison_video(ref, user, frames, u2r, mirrored, events, report, out_path, slow=0.5,
                             pause_on_errors=True, snapshot_prefix=None, progress_cb=None,
-                            intro_sec=3.0, pause_sec=3.5, outro_sec=5.0, zoom=True):
-    """Dönüş: (her kullanıcı karesinin çıktı videosundaki zamanı [sn], hata anı görsel yolları)"""
+                            intro_sec=3.0, pause_sec=3.5, outro_sec=5.0, zoom=True, key_poses=None):
+    """
+    Dönüş: (her kullanıcı karesinin çıktı videosundaki zamanı [sn], hata anı görsel yolları)
+    key_poses verilirse her biri için "image" alanı (kaydedilen görselin adı) doldurulur.
+    """
     ref_crops = compute_crops(ref) if zoom else [None] * len(ref)
     user_crops = compute_crops(user) if zoom else [None] * len(user)
 
@@ -234,13 +239,14 @@ def render_comparison_video(ref, user, frames, u2r, mirrored, events, report, ou
     try:
         return _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, slow, pause_on_errors,
                        snapshot_prefix, progress_cb, intro_sec, pause_sec, outro_sec, ref_panels, ref_kps,
-                       user_crops)
+                       user_crops, key_poses or [])
     finally:
         cap_u.release()
 
 
 def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, slow, pause_on_errors,
-            snapshot_prefix, progress_cb, intro_sec, pause_sec, outro_sec, ref_panels, ref_kps, user_crops):
+            snapshot_prefix, progress_cb, intro_sec, pause_sec, outro_sec, ref_panels, ref_kps, user_crops,
+            key_poses):
     ok, f0 = cap_u.read()
     if not ok:
         raise ValueError("Kullanıcı videosu okunamadı")
@@ -268,6 +274,17 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
 
     timeline = _Timeline(frames, events, W - 40)
     ev_at = {e["peak_i"]: e for e in events}
+    kp_at = {k["user_i"]: k for k in key_poses}
+    n_reps = len(report.get("reps") or [])
+    # Hareket dışı (bekleme) bölümler videoya alınmaz; her tekrarın 0,4 sn öncesi/sonrası gösterilir
+    inside = np.array([not f.get("outside") for f in frames], dtype=bool)
+    margin = max(1, int(0.4 * fps))
+    show = inside.copy()
+    for d in range(1, margin + 1):
+        show[:-d] |= inside[d:]
+        show[d:] |= inside[:-d]
+    if not show.any():
+        show[:] = True
     video_times = []
     snaps = [None] * len(events)
     try:
@@ -284,6 +301,9 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                 if not ok:
                     break
             fr = frames[i]
+            if not show[i]:
+                video_times.append(round(out_frames[0] / fps, 3))
+                continue
             j = min(int(u2r[min(i, len(u2r) - 1)]), len(ref_panels) - 1)
             rp = cv2.imdecode(ref_panels[j], cv2.IMREAD_COLOR)
             rk = ref_kps[j]
@@ -303,6 +323,8 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
             _chip(texts, canvas, ox + 12, 12, "SEN", (255, 255, 255))
             if rep > 1:
                 _chip(texts, canvas, x_r + 12, 52, f"{slow:g}x yavaş çekim", (180, 180, 180), size=14)
+            if n_reps > 1 and fr.get("rep"):
+                _chip(texts, canvas, ox + 12, 52, f"Tekrar {fr['rep']}/{n_reps}", R.C_OK, size=14)
 
             if fr["score"] is not None:
                 recent.append(fr["score"])
@@ -321,7 +343,9 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                 shown.update(msg=fr["feedback"], level=fr["level"], until=i + int(fps * 0.7))
             elif i > shown["until"]:
                 shown.update(msg=None, level=None)
-            if fr["score"] is None:
+            if fr.get("outside"):
+                stripe, tag, msg = (150, 150, 150), "BEKLEME", "Hareket dışı bölüm (puanlanmaz)"
+            elif fr["score"] is None:
                 stripe, tag, msg = (150, 150, 150), "BİLGİ", "Kişi algılanamadı / referansta hareket yok"
             elif shown["msg"] is None:
                 stripe, tag, msg = R.C_OK, "DOĞRU", "Referansla uyumlu"
@@ -339,6 +363,14 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
             base_canvas = canvas.copy()
             R.draw_texts(canvas, texts)
             emit(canvas, rep)
+            kp = kp_at.get(i)
+            if kp is not None and snapshot_prefix:  # anahtar poz görseli (referans | sen)
+                still = canvas[0:ph].copy()
+                path = f"{snapshot_prefix}_poz{key_poses.index(kp) + 1}.jpg"
+                sc_ = 0.6
+                if imwrite(path, cv2.resize(still, (int(still.shape[1] * sc_), int(still.shape[0] * sc_)),
+                                            interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 85]):
+                    kp["image"] = os.path.basename(path)
             video_times.append(round((out_frames[0] - rep) / fps, 3))
 
             # ---- hata anında dur ve açıkla

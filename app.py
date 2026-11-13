@@ -117,6 +117,50 @@ def _load_report(p):
     return r
 
 
+def _attach_previous(report):
+    """Aynı referansla yapılan bir önceki video analizini bulur ve farkı rapora ekler."""
+    try:
+        prev = None
+        for p in glob.glob(os.path.join(RESULT_DIR, "*.json")):
+            if os.path.basename(p) == report.get("report_file"):
+                continue
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    r = json.load(fh)
+            except Exception:
+                continue
+            if r.get("type", "video") != "video" or r.get("reference") != report["reference"] \
+                    or r.get("overall_score") is None:
+                continue
+            c = r.get("created") or os.path.getmtime(p)
+            if c < report["created"] and (prev is None or c > prev[0]):
+                prev = (c, r)
+        if prev and report.get("overall_score") is not None:
+            c, r = prev
+            jprev = {j["id"]: j["score"] for j in r.get("joints", [])}
+            report["previous"] = {
+                "created": c, "user": r.get("user"), "score": r["overall_score"],
+                "delta": round(report["overall_score"] - r["overall_score"], 1),
+                "pose_delta": _delta(report.get("pose_score"), r.get("pose_score")),
+                "timing_delta": _delta(report.get("timing_score"), r.get("timing_score")),
+                "rom_delta": _delta(report.get("range_of_motion"), r.get("range_of_motion")),
+                "joints": {j["id"]: round(j["score"] - jprev[j["id"]], 1) for j in report.get("joints", [])
+                           if j["id"] in jprev},
+            }
+            path = os.path.join(RESULT_DIR, report["report_file"])
+            with open(path, encoding="utf-8") as fh:
+                full = json.load(fh)
+            full["previous"] = report["previous"]
+            from core.io_utils import atomic_write_text
+            atomic_write_text(path, json.dumps(full, ensure_ascii=False, indent=2))
+    except Exception as e:  # karşılaştırma bilgisi olmadan da rapor geçerlidir
+        print(f"[app] Önceki analizle karşılaştırma eklenemedi: {e}")
+
+
+def _delta(a, b):
+    return round(a - b, 1) if a is not None and b is not None else None
+
+
 @app.errorhandler(HTTPException)
 def _http_error(e):
     if request.path.startswith("/api/"):
@@ -244,6 +288,38 @@ def api_trim():
     return jsonify({"name": out_name})
 
 
+APP_VERSION = "3.0"
+
+
+@app.route("/api/system")
+def api_system():
+    """Arayüzdeki 'Sistem' bilgisi: donanım, model dosyaları, disk kullanımı."""
+    from core.pose_detector import MODEL_FILES, pick_device
+    dev = pick_device()
+    name = "CPU"
+    if dev != "cpu":
+        try:
+            import torch
+            name = "GPU · " + torch.cuda.get_device_name(0)
+        except Exception:
+            name = "GPU"
+
+    def folder_mb(d):
+        total = 0
+        for root, _, files in os.walk(d):
+            for f in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, f))
+                except OSError:
+                    pass
+        return round(total / 1e6, 1)
+    return jsonify({
+        "version": APP_VERSION, "device": name,
+        "models": {k: os.path.exists(os.path.join(BASE_DIR, v)) for k, v in MODEL_FILES.items()},
+        "storage_mb": {"videos": folder_mb(VIDEO_DIR), "results": folder_mb(RESULT_DIR), "cache": folder_mb(CACHE_DIR)},
+    })
+
+
 @app.route("/api/cameras")
 def api_cameras():
     s = live["session"]
@@ -267,6 +343,7 @@ def _run_job(job_id, ref_path, user_path, opts):
             if cancelled():
                 raise Cancelled()
             report = analyze_videos(ref_path, user_path, RESULT_DIR, CACHE_DIR, cb, should_stop=cancelled, **opts)
+        _attach_previous(report)
         with jobs_lock:
             jobs[job_id].update(status="done", result=report, progress=1.0, stage="Tamamlandı")
     except Cancelled:
@@ -290,6 +367,7 @@ def api_analyze():
         "slow": min(1.0, max(0.1, float(data.get("slow", 0.5)))),
         "pause_on_errors": bool(data.get("pause", True)),
         "focus": data.get("focus") if data.get("focus") in ("full", "upper", "lower") else "full",
+        "quality": data.get("quality") if data.get("quality") in ("fast", "accurate") else "fast",
     }
     job_id = uuid.uuid4().hex[:10]
     with jobs_lock:
@@ -327,7 +405,7 @@ def api_history():
             r = _load_report(p)
         except Exception:
             continue
-        for k in ("timeline", "video_times", "joints", "phases"):
+        for k in ("timeline", "video_times", "joints", "phases", "series", "key_poses", "events"):
             r.pop(k, None)
         items.append(r)
     return jsonify(items)

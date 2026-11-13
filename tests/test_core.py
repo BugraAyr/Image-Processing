@@ -145,3 +145,92 @@ def test_end_to_end_self_comparison(tmp_path):
     r2 = analyze_videos(os.path.join(ROOT, "orijinal.mp4"), os.path.join(ROOT, "test.mp4"), str(tmp_path),
                         os.path.join(ROOT, "cache"), render_video=False)
     assert 40 < r2["overall_score"] < 95
+
+
+# ---------------------------------------------------------------- yeni: tekrar bulma, boşluk doldurma, sol/sağ düzeltme
+from core.comparator import find_repetitions, range_of_motion  # noqa: E402
+from core.features import fill_gaps  # noqa: E402
+
+
+def _synthetic_motion(n=90, seed=0):
+    """Durağan başlayıp biten, ortada belirgin hareket içeren sentetik açı dizisi."""
+    t = np.linspace(0, 1, n)
+    bump = np.exp(-((t - 0.55) ** 2) / 0.02)
+    cols = [150 - 70 * bump * (0.5 + 0.5 * np.cos(k)) + 5 * np.sin(6 * t + k) for k in range(N_FEATURES)]
+    return np.stack(cols, 1).astype(np.float32)
+
+
+def test_find_repetitions_single_with_idle():
+    R = _synthetic_motion()
+    idle = np.repeat(R[:1], 50, 0)
+    U = np.concatenate([idle, R, idle])
+    reps = find_repetitions(U, R)
+    assert len(reps) == 1
+    assert reps[0]["start"] <= 55 and reps[0]["end"] >= 130
+    assert reps[0]["path"][0][1] == 0 and reps[0]["path"][-1][1] == len(R) - 1
+
+
+def test_find_repetitions_multiple_and_speed():
+    R = _synthetic_motion()
+    idle = np.repeat(R[:1], 40, 0)
+    U = np.concatenate([idle, R, idle, R[::2], idle, np.repeat(R, 2, 0), idle])
+    reps = find_repetitions(U, R)
+    assert len(reps) == 3
+    assert all(a["end"] < b["start"] for a, b in zip(reps, reps[1:]))  # çakışma yok, zamana göre sıralı
+    assert all(r["rom"] > 0.5 for r in reps)
+
+
+def test_find_repetitions_ignores_still_user():
+    R = _synthetic_motion()
+    assert find_repetitions(np.repeat(R[:1], 200, 0), R) == []
+    assert range_of_motion(np.repeat(R[:1], 50, 0), R) < 0.1
+    assert range_of_motion(R, R) == pytest.approx(1.0)
+
+
+def test_find_repetitions_long_sequence_downsampled():
+    R = _synthetic_motion()
+    idle = np.repeat(R[:1], 60, 0)
+    U = np.concatenate([np.concatenate([idle, R]) for _ in range(60)] + [idle])  # 9060 kare
+    reps = find_repetitions(U, R, max_reps=100)
+    assert len(reps) >= 55
+    assert all(0 <= u < len(U) and 0 <= r < len(R) for rp in reps for u, r in (rp["path"][0], rp["path"][-1]))
+
+
+def test_fill_gaps_short_only():
+    x = np.tile(np.arange(20, dtype=np.float32)[:, None], (1, N_FEATURES))
+    x[5:7, 0] = np.nan      # kısa boşluk: doldurulur
+    x[10:18, 1] = np.nan    # uzun boşluk: dokunulmaz
+    x[0, 2] = np.nan        # baştaki boşluk: dokunulmaz (iki yanında değer yok)
+    y = fill_gaps(x, max_gap=3)
+    assert y[5, 0] == pytest.approx(5.0) and y[6, 0] == pytest.approx(6.0)
+    assert np.isnan(y[10:18, 1]).all() and np.isnan(y[0, 2])
+
+
+def test_side_swap_is_corrected():
+    from core.pose_detector import PoseDetector
+    det = PoseDetector.__new__(PoseDetector)  # model yüklemeden yalnızca düzeltme mantığını dene
+    det.conf_threshold, det._prev_gap = 0.35, 0
+    prev = _pose(90)
+    prev[KP["LEFT_KNEE"], :2] = (70, 215)     # bacaklar birbirinden ayrık dursun
+    prev[KP["LEFT_ANKLE"], :2] = (60, 280)
+    det._prev_kpts = prev
+    cur = prev.copy()
+    for a, b in ((11, 12), (13, 14), (15, 16)):  # model bu karede bacak etiketlerini karıştırdı
+        cur[[a, b]] = cur[[b, a]]
+    fixed = det._fix_side_swaps(cur)
+    assert np.allclose(fixed[13], prev[13]) and np.allclose(fixed[16], prev[16])
+    assert np.allclose(det._fix_side_swaps(prev.copy()), prev)  # karışıklık yoksa dokunma
+
+
+@pytest.mark.skipif(not (os.path.exists(os.path.join(ROOT, "orijinal.mp4")) and os.path.exists(os.path.join(ROOT, "test.mp4"))),
+                    reason="demo videolar yok")
+def test_report_is_json_serializable_and_complete(tmp_path):
+    import json
+    from core.offline import analyze_videos
+    r = analyze_videos(os.path.join(ROOT, "orijinal.mp4"), os.path.join(ROOT, "test.mp4"), str(tmp_path),
+                       os.path.join(ROOT, "cache"), render_video=False, focus="upper")
+    json.dumps(r)
+    assert r["reps"] and r["reps"][0]["score"] is not None
+    assert {j["id"] for j in r["series"]["joints"]} <= {"left_elbow", "right_elbow", "left_shoulder", "right_shoulder", "torso"}
+    assert len(r["series"]["t"]) == len(r["series"]["joints"][0]["user"])
+    assert all(0 <= k["user_i"] < len(r["timeline"]) for k in r["key_poses"])

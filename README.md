@@ -7,6 +7,10 @@ Bir **orijinal (referans) video** seçersiniz; ardından aynı hareketi **başka
 1. Python 3.10 veya 3.11 kurulu olsun.
 2. Proje klasöründe **`baslat.bat`** dosyasına çift tıklayın. İlk çalıştırmada gerekli paketleri kurar, ardından tarayıcıda arayüzü açar.
 
+**macOS / Linux:** Terminal'de proje klasöründe `./baslat.command` çalıştırın (macOS'ta Finder'dan çift tıklanabilir). Paketleri proje içindeki `.venv` klasörüne kurar. Canlı mod için ilk açılışta Terminal'e kamera izni verin (Sistem Ayarları → Gizlilik ve Güvenlik → Kamera).
+
+> **Disk alanı:** Proje ~10 MB'tır; yer kaplayan PyTorch'tur. Windows ve macOS'ta kurulum ~1–2 GB tutar. Linux'ta düz `pip install torch` birkaç GB'lık GPU (CUDA) paketlerini indirir; `baslat.command` bunun yerine CPU sürümünü kurar. Elle kuruyorsanız: `pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`
+
 Elle kurmak isterseniz:
 
 ```bash
@@ -19,13 +23,15 @@ python app.py          # http://127.0.0.1:5000
 **Analiz**
 - YOLOv8-Pose ile her karede 17 anahtar nokta; kadrajda birden fazla kişi varsa hareketi yapan ana kişi takip edilir
 - Kamera uzaklığından / kişinin boyundan bağımsız 9 eklem açısı (dirsek, omuz, kalça, diz, gövde eğimi)
-- **DTW zaman hizalama**: daha hızlı/yavaş yapılan veya farklı anda başlayan hareketler eşleşir; uzun videolarda otomatik seyreltme
+- **Hareketi videoda bulma (alt-dizi DTW)**: videonun başındaki/sonundaki beklemeler ayıklanır, hareket **birkaç kez tekrarlandıysa her tekrar ayrı puanlanır**; daha hızlı/yavaş yapılan hareketler eşleşir
+- **Tespit iyileştirmeleri**: yüksek çözünürlüklü videoda küçük görünen kişi kırpılıp ikinci kez analiz edilir (ölçümde anahtar nokta hatası ~%40 azaldı), modelin anlık sol/sağ uzuv karıştırmaları düzeltilir, kısa algılama boşlukları doldurulur; isteğe bağlı **Hassas** model (yolov8s); NVIDIA ekran kartı varsa otomatik kullanılır
 - **Üç ayrı puan**: poz doğruluğu, zamanlama (faz bazında) ve hareket genliği (kıpırdamadan duran yüksek puan alamaz)
 - **Katılık seviyesi** (Başlangıç / Normal / İleri) ve **odak bölgesi** (Tüm vücut / Üst vücut / Alt vücut)
 - **Otomatik ayna algılama**: eğitmeni ayna gibi takip eden kullanıcıda bile uyarılar kişinin kendi sağ/soluna göre verilir
 
 **Video ile karşılaştırma**
 - Kişiye otomatik yakınlaşan, 0.5× yavaş çekimli, **hata anlarında duran** yan yana karşılaştırma videosu; hatalı uzuv kırmızı, olması gereken konum **mavi kesikli çizgi + ok** ("Senin açın 171° → Olması gereken 129°")
+- **Vücut haritası**, **anahtar pozlar** (faz geçişlerinde referans | sen), **açı grafikleri** (her eklem için sen ve referans eğrisi), tekrar puanları, **önceki denemeye göre fark**
 - Hata anları galerisi, tıklanabilir zaman çizelgesi, 4 hareket fazının puanı ve tempo notu, eklem bazında tablo
 - Oynatma hızı, kare kare ilerleme, önceki/sonraki hata; klavye kısayolları (Boşluk, ←/→, N/P)
 - İndirilebilir çıktılar: **PDF rapor**, **açı tablosu (CSV/Excel)**, karşılaştırma videosu, ham JSON
@@ -37,7 +43,12 @@ python app.py          # http://127.0.0.1:5000
 - **Oturumu kaydet**: kamera görüntüsü kaydedilir, bitince tek tıkla ayrıntılı (video) analize gönderilir
 - Kamera tarama (birden fazla kamera), One Euro filtresiyle titremesiz iskelet
 
+**Sesli asistan**
+- Sesli komutlarla eller serbest kullanım: “başlat”, “durdur”, “puanım kaç”, “sonraki hata”, “yavaşlat”, “canlı”, “yardım”… (Chrome / Edge, mikrofon izni ve internet gerekir)
+- Analiz sonucunu ve canlı oturum özetini sesli okur; canlı modda sesli geri sayım ve her tekrarın puanı
+
 **Kullanılabilirlik**
+- Yenilenen arayüz: yan menü (Karşılaştır / Canlı / Videolar / İlerleme), **açık ve koyu tema**, sürükle-bırak yükleme, telefon ekranına uyum
 - Video yükleme (ilerleme çubuklu), silme, **kesme** (uzun videodan yalnızca hareket bölümünü ayırma)
 - **Geçmiş ve ilerleme grafiği**: aynı referansla yapılan tüm denemelerin puan gelişimi
 - Ayarlar tarayıcıda hatırlanır; uzun analizler iptal edilebilir; sekme kapanınca kamera otomatik bırakılır
@@ -51,7 +62,7 @@ python main.py --ref orijinal.mp4 --camera 0               # canlı kamera (Open
 python main.py --ref orijinal.mp4 --user test.mp4 --live   # canlı modu videoyla dene
 python main.py --mode fitness_squat                        # eski kural tabanlı mod (config/exercises.py)
 ```
-Ek seçenekler: `--speed 0.75`, `--mirror auto|on|off`, `--level easy|normal|hard`, `--focus full|upper|lower`, `--slow 0.5`, `--no_pause`, `--no_voice`.
+Ek seçenekler: `--speed 0.75`, `--mirror auto|on|off`, `--level easy|normal|hard`, `--focus full|upper|lower`, `--quality fast|accurate`, `--slow 0.5`, `--no_pause`, `--no_voice`.
 
 ## Testler
 
@@ -65,6 +76,7 @@ python -m pytest -q
 app.py                 Flask web sunucusu (API, canlı MJPEG yayınları)
 main.py                Komut satırı arayüzü
 baslat.bat             Windows için tek tıkla kurulum + başlatma
+baslat.command         macOS / Linux için tek tıkla kurulum + başlatma
 templates/index.html   Web arayüzü
 core/
   pose_detector.py     YOLOv8-Pose, ana kişi seçimi/takibi
@@ -90,6 +102,8 @@ coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tab
 |---|---|---|
 | [Kinovea](https://kinovea.org/) (açık kaynak) | İki videoyu yan yana senkronlama, açı ölçme, dışa aktarma | DTW ile otomatik senkron, otomatik açı ölçümü, CSV dışa aktarma |
 | [Onform](https://apps.apple.com/US/app/id1490334045) (ticari) | Yan yana / üst üste karşılaştırma, yavaş çekim | Yan yana + hayalet iskelet, yavaş çekim, kare kare inceleme |
+| [HomeCourt](https://www.homecourt.ai/faq/shotanalysis) (ticari) | Şut analizinde bacak açısı, çıkış açısı gibi ölçümler; anında geri bildirim | Eklem açısı ölçümü ve grafikleri, canlı sesli geri bildirim |
+| [Sportsbox 3D Golf](https://apps.apple.com/us/app/id1578921026) (ticari) | Kayıtlı/pro hareketle karşılaştırma, ölçüm kutucukları, hedef aralıkları, zaman içinde ilerleme | Anahtar pozlar, vücut haritası, önceki denemeye göre fark, ilerleme sayfası |
 | [Kemtai](https://www.t3.com/reviews/kemtai) (ticari) | Canlı form puanı, tekrar başına puan, ilerleme takibi | Canlı puan, tekrar puanları, ilerleme grafiği, yerleşim rehberi |
 | [dance-scoring](https://github.com/Ai-Rook/dance-scoring) | 9 açı + DTW, 0–100 puan, en kötü eklem vurgusu | Aynı yaklaşım + zamanlama/genlik puanı ve düzeltme okları |
 | [Mimeflow](https://github.com/lguibr/Mimeflow) | Kayan pencereyle canlı eşleşme, seri/streak | Canlı modda ±0,8 sn pencere, 🔥 seri sayacı |
@@ -110,7 +124,8 @@ coach.py, core/evaluator.py, config/exercises.py, ui/overlay.py   Eski kural tab
 - Tüm vücut (baştan ayak bileğine) görünmeli, ortam iyi aydınlatılmalı, mümkünse kadrajda tek kişi olmalı.
 - Analiz 2B poz kullanır: referans ile kullanıcı **aynı açıdan** (önden ↔ önden, yandan ↔ yandan) çekilmelidir.
 - Eşikler `core/comparator.py` (`TOLERANCES`), uyarı cümleleri `core/features.py` içinden değiştirilebilir.
-- Daha yüksek doğruluk için `core/pose_detector.py` içindeki model `yolov8s-pose.pt` yapılabilir (daha yavaş; ilk çalıştırmada indirilir).
+- "Hassas" tespit ilk kullanımda `yolov8s-pose.pt` dosyasını (~23 MB) indirir; internet yoksa hızlı modele döner.
+- Sesli komut tanıma tarayıcının hizmetidir (Chrome/Edge); Firefox'ta yalnızca sesli okuma çalışır.
 
 ## Rapor
 

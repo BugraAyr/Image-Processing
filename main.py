@@ -19,7 +19,6 @@ Web arayüzü için:  python app.py
 import argparse
 import os
 import sys
-import time
 
 import cv2
 import numpy as np
@@ -34,7 +33,8 @@ def run_offline(args):
         sys.stdout.flush()
 
     rep = analyze_videos(args.ref, args.user, "results", "cache", cb, mirror=args.mirror,
-                         strictness=args.level, slow=args.slow, pause_on_errors=not args.no_pause, focus=args.focus)
+                         strictness=args.level, slow=args.slow, pause_on_errors=not args.no_pause, focus=args.focus,
+                         quality=args.quality)
     print("\n")
     print("=" * 60)
     print(f" SONUÇ: %{rep['overall_score']}  ->  {rep['verdict']}")
@@ -42,6 +42,11 @@ def run_offline(args):
     print(f" Poz: %{rep['pose_score']}   Zamanlama: %{rep['timing_score']}   "
           f"Hareket genliği: %{rep['range_of_motion']}   Ayna: {rep['mirrored']}")
     print(f" Tempo: {rep['tempo']['message']}")
+    if len(rep.get("reps") or []) > 1:
+        print("-" * 60)
+        for r in rep["reps"]:
+            star = " *" if r["index"] == rep.get("best_rep") else ""
+            print(f"  Tekrar {r['index']}{star}: {r['start']:.1f}-{r['end']:.1f} sn  %{r['score']}  {r['top_issue'] or ''}")
     print("-" * 60)
     for p in rep["phases"]:
         print(f"  {p['name']:<12} %{p['score']}   {p['top_issue'] or ''}")
@@ -166,6 +171,8 @@ def main():
                     help="Değerlendirme katılığı: easy (başlangıç) / normal / hard (ileri)")
     ap.add_argument("--focus", default="full", choices=["full", "upper", "lower"],
                     help="Değerlendirilecek bölge: full (tüm vücut) / upper (kollar+gövde) / lower (bacaklar+gövde)")
+    ap.add_argument("--quality", default="fast", choices=["fast", "accurate"],
+                    help="Tespit modeli: fast (yolov8n) / accurate (yolov8s; daha kararlı, ~2,5 kat yavaş)")
     ap.add_argument("--slow", type=float, default=0.5, help="Karşılaştırma videosu hızı (0.25 / 0.5 / 1)")
     ap.add_argument("--no_pause", action="store_true", help="Karşılaştırma videosu hata anlarında durmasın")
     ap.add_argument("--mode", default=None, help="Eski kural tabanlı mod (örn. fitness_squat)")

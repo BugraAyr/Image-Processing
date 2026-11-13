@@ -151,3 +151,32 @@ def smooth_features(seq, window=5):
             out[t] = np.where(n > 0, s / np.maximum(n, 1), np.nan)
     out[~valid] = np.nan  # yalnızca gerçekten görülen kareleri doldur
     return out
+
+
+def fill_gaps(seq, max_gap=4):
+    """
+    Kısa süreli (≤ max_gap kare) eksik değerleri doğrusal ara değerle doldurur.
+    Bir eklem bir-iki karede algılanamadığında puanlamada boşluk oluşmasını önler;
+    uzun boşluklara (eklem gerçekten görünmüyor) dokunulmaz.
+    """
+    seq = np.asarray(seq, dtype=np.float32).copy()
+    T = len(seq)
+    if T < 3:
+        return seq
+    for k in range(seq.shape[1]):
+        col = seq[:, k]
+        nan = np.isnan(col)
+        if not nan.any() or nan.all():
+            continue
+        t = 0
+        while t < T:
+            if not nan[t]:
+                t += 1
+                continue
+            e = t
+            while e < T and nan[e]:
+                e += 1
+            if t > 0 and e < T and (e - t) <= max_gap:
+                col[t:e] = np.interp(np.arange(t, e), [t - 1, e], [col[t - 1], col[e]])
+            t = e
+    return seq

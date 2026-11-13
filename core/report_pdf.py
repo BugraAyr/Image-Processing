@@ -9,6 +9,7 @@ _FONT_CANDIDATES = [
     ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
     ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"),
     ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
     ("/Library/Fonts/Arial.ttf", "/Library/Fonts/Arial Bold.ttf"),
 ]
 
@@ -92,6 +93,21 @@ def build_pdf(report, out_path, results_dir):
         S += [Paragraph("Öne çıkan düzeltmeler", h)]
         S += [Paragraph(f"{i}. {x}", body) for i, x in enumerate(report["tips"], 1)]
 
+    prev = report.get("previous")
+    if prev and prev.get("delta") is not None:
+        d = prev["delta"]
+        S += [Paragraph(f"Önceki denemeye göre: <b>{'+' if d >= 0 else ''}{d:.0f} puan</b> "
+                        f"(önceki %{prev['score']:.0f})", body)]
+
+    reps = report.get("reps") or []
+    if len(reps) > 1:
+        S += [Paragraph("Tekrarlar", h),
+              tbl([["Tekrar", "Zaman aralığı", "Puan", "Poz", "Zamanlama", "Genlik", "Öne çıkan hata"]] +
+                  [[f"{r['index']}{' ★' if r['index'] == report.get('best_rep') else ''}",
+                    f"{r['start']:.1f}–{r['end']:.1f} sn", pct(r.get("score")), pct(r.get("pose_score")),
+                    pct(r.get("timing_score")), pct(r.get("range_of_motion")), r.get("top_issue") or "—"]
+                   for r in reps], [1.6, 2.8, 1.5, 1.5, 2.0, 1.6, W - 11.0])]
+
     S += [Paragraph("Hareket fazları", h),
           tbl([["Faz", "Referans aralığı", "Poz puanı", "Süre oranı", "Öne çıkan hata"]] +
               [[p["name"], f"{p['ref_start']}–{p['ref_end']} sn", pct(p.get("score")),
@@ -103,6 +119,26 @@ def build_pdf(report, out_path, results_dir):
           tbl([["Eklem", "Uyum", "Ort. sapma", "Hatalı kare", "Öneri"]] +
               [[j["label"], pct(j["score"]), f"{j['mean_error']}°", f"%{j['wrong_ratio']:.0f}", j.get("tip") or "—"]
                for j in report.get("joints", [])], [4.4, 1.6, 2.0, 2.0, W - 10.0])]
+
+    kps = [k for k in (report.get("key_poses") or []) if k.get("image")
+           and os.path.exists(os.path.join(results_dir, k["image"]))]
+    if kps:
+        from PIL import Image as PILImage
+        cells, caps = [], []
+        cw = (W / 2) * cm - 6
+        for k in kps:
+            iw, ih = PILImage.open(os.path.join(results_dir, k["image"])).size
+            cells.append(Image(os.path.join(results_dir, k["image"]), width=cw, height=cw * ih / iw))
+            caps.append(Paragraph(f"<b>{k['name']}</b> · {pct(k.get('score'))}"
+                                  + (f"<br/>{k['feedback']}" if k.get("feedback") else ""), cell))
+        rows = []
+        for i in range(0, len(cells), 2):
+            rows.append(cells[i:i + 2] + [""] * (2 - len(cells[i:i + 2])))
+            rows.append(caps[i:i + 2] + [""] * (2 - len(caps[i:i + 2])))
+        kt = Table(rows, colWidths=[(W / 2) * cm] * 2)
+        kt.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                                ("RIGHTPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+        S += [KeepTogether([Paragraph("Anahtar pozlar (sol: referans, sağ: sen)", h), kt])]
 
     evs = report.get("events") or []
     if evs:

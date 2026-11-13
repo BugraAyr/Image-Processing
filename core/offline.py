@@ -18,9 +18,10 @@ from collections import Counter
 
 import numpy as np
 
-from core.comparator import (compare_frame, dtw_align, frame_score, get_tolerance, get_weights,
-                             joint_similarity, timing_analysis, user_to_ref_map)
-from core.features import FEATURES, compute_features, mirror_keypoints, smooth_features
+from core.comparator import (MIRROR_PARTNER, compare_frame, dtw_align, find_repetitions, frame_score,
+                             get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
+                             user_to_ref_map)
+from core.features import FEATURES, compute_features, fill_gaps, mirror_keypoints, smooth_features
 from core.motion import extract_motion
 from core.pose_detector import PoseDetector
 
@@ -51,7 +52,7 @@ def _user_features(motion, mirrored):
         return motion.features
     raw = np.stack([compute_features(mirror_keypoints(k) if d else None)
                     for k, d in zip(motion.kpts, motion.detected)])
-    return smooth_features(raw, 5)
+    return smooth_features(fill_gaps(raw, max_gap=max(2, int(round(motion.fps * 0.13)))), 5)
 
 
 def phase_boundaries(ref, n_phases=len(PHASE_NAMES)):
@@ -123,7 +124,7 @@ FOCUS_NAMES = {"full": "Tüm vücut", "upper": "Üst vücut (kollar + gövde)", 
 
 def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", progress_cb=None,
                    mirror="auto", render_video=True, strictness="normal", slow=0.5, pause_on_errors=True,
-                   focus="full", should_stop=None):
+                   focus="full", should_stop=None, quality="fast"):
     """
     strictness: "easy" | "normal" | "hard"  -> eşik değerleri
     slow:       karşılaştırma videosunun oynatma hızı (0.5 = 2 kat yavaş)
@@ -140,7 +141,7 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         if progress_cb:
             progress_cb(stage, float(np.clip(p, 0, 1)))
 
-    detector = PoseDetector()
+    detector = PoseDetector(quality=quality)
     ref = extract_motion(ref_path, detector, cache_dir, lambda p: prog("Referans video analiz ediliyor", p * 0.35),
                          should_stop=should_stop)
     user = extract_motion(user_path, detector, cache_dir,
@@ -154,65 +155,126 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
     if int(user.detected.sum()) < 4:
         raise ValueError("Senin videonda kişi çok az karede görünüyor.")
 
-    # ---------------- Hizalama (normal / ayna)
+    # ---------------- Hizalama: hareketi kullanıcı videosunda bul (ön/son bekleme, çoklu tekrar)
     prog("Hareketler hizalanıyor (DTW)", 0.72)
-    path_n, cost_n = dtw_align(user.features, ref.features, weights=weights)
-    mirrored, path, uf = False, path_n, user.features
+    a, b = ref.active_range()
+    R = ref.features[a:b + 1]
+    ua, ub = user.active_range()
+
+    def align(feats):
+        reps = find_repetitions(feats, R, weights=weights, fps_ratio=user.fps / ref.fps)
+        if not reps:  # belirgin bir eşleşme yok: tüm videoyu tek hareket say (klasik DTW)
+            path, cost = dtw_align(feats[ua:ub + 1], R, weights=weights)
+            reps = [{"path": [(u + ua, r) for u, r in path], "cost": float(cost), "start": ua, "end": ub,
+                     "rom": round(range_of_motion(feats[ua:ub + 1], R, weights), 3)}]
+        lens = np.array([r["end"] - r["start"] + 1 for r in reps], dtype=np.float64)
+        cost = float(np.sum(lens * np.array([r["cost"] for r in reps])) / lens.sum())
+        return reps, cost, float(lens.sum())
+
+    # Ayna kararı: yalnızca maliyete bakmak simetrik hareketlerde yanıltır (bir yön, hareketin küçük bir
+    # parçasını düşük maliyetle eşleştirebilir). Bu yüzden eşleşen toplam süre de hesaba katılır.
+    reps, cost_n, cov_n = align(user.features)
+    mirrored, uf = False, user.features
     if mirror in ("auto", True, "on"):
         uf_m = _user_features(user, True)
-        path_m, cost_m = dtw_align(uf_m, ref.features, weights=weights)
-        if mirror in (True, "on") or cost_m < cost_n * 0.9:
-            mirrored, path, uf = True, path_m, uf_m
-    u2r = user_to_ref_map(path, len(user))
+        reps_m, cost_m, cov_m = align(uf_m)
+        cov = max(cov_n, cov_m)
+        adj_n = cost_n * (1 + 0.5 * (1 - cov_n / cov))
+        adj_m = cost_m * (1 + 0.5 * (1 - cov_m / cov))
+        if mirror in (True, "on") or adj_m < adj_n * 0.9:
+            mirrored, uf, reps = True, uf_m, reps_m
+    for rp in reps:  # referans indekslerini videonun tamamına göre ifade et
+        rp["path"] = [(u, r + a) for u, r in rp["path"]]
+    multi = len(reps) > 1
+
+    # her kullanıcı karesi için: hangi tekrar, hangi referans karesi
+    u2r = np.full(len(user), a, dtype=np.int32)
+    rep_of = np.zeros(len(user), dtype=np.int32)  # 0 = hareket dışı
+    for k, rp in enumerate(reps):
+        seg_map = user_to_ref_map([(u - rp["start"], r) for u, r in rp["path"]], rp["end"] - rp["start"] + 1)
+        u2r[rp["start"]:rp["end"] + 1] = seg_map
+        rep_of[rp["start"]:rp["end"] + 1] = k + 1
+    u2r[reps[-1]["end"] + 1:] = b
 
     # ---------------- Kare kare karşılaştırma
     frames = []
     for i in range(len(user)):
         j = int(u2r[i])
-        if not user.detected[i] or not ref.detected[j]:
-            frames.append({"i": i, "t": round(i / user.fps, 3), "ref_i": j, "score": None, "feedback": None,
-                           "worst_id": None, "level": None, "joints": [], "worst": None})
+        base_f = {"i": i, "t": round(i / user.fps, 3), "ref_i": j, "rep": int(rep_of[i]), "outside": rep_of[i] == 0}
+        if rep_of[i] == 0 or not user.detected[i] or not ref.detected[j]:
+            frames.append({**base_f, "score": None, "feedback": None, "worst_id": None, "level": None,
+                           "joints": [], "worst": None})
             continue
         c = compare_frame(uf[i], ref.features[j], mirrored, tol, weights)
-        c.update({"i": i, "t": round(i / user.fps, 3), "ref_i": j})
+        c.update(base_f)
         frames.append(c)
     scored = [f for f in frames if f["score"] is not None]
 
-    # ---------------- Poz doğruluğu (referans merkezli)
-    # Referanstaki HER hareket anı kullanıcıda karşılık bulmalı; hareketin bir kısmını
-    # hiç yapmayan / sabit duran kullanıcı düşük puan alır.
-    a, b = ref.active_range()
-    ref_scores = np.full(len(ref), np.nan, dtype=np.float32)
-    acc = {}
-    for ui, rj in path:
-        if not ref.detected[rj]:
-            continue
-        sc = frame_score(uf[ui], ref.features[rj], tol, weights) if user.detected[ui] else 0.0
-        if not np.isnan(sc):
-            acc.setdefault(rj, []).append(sc)
-    for rj, v in acc.items():
-        ref_scores[rj] = max(v)
-    valid_ref = ref_scores[a:b + 1][~np.isnan(ref_scores[a:b + 1])]
-    pose_score = float(np.mean(valid_ref)) if len(valid_ref) else None
+    # ---------------- Tekrar başına puanlar
+    # Poz doğruluğu referans merkezlidir: referanstaki HER hareket anı kullanıcıda karşılık bulmalı;
+    # hareketin bir kısmını hiç yapmayan / sabit duran kullanıcı düşük puan alır.
+    edges = phase_boundaries(ref)
+    rep_rows, ref_scores_all, timing_all = [], [], []
+    for k, rp in enumerate(reps):
+        rs = np.full(len(ref), np.nan, dtype=np.float32)
+        acc = {}
+        for ui, rj in rp["path"]:
+            if not ref.detected[rj]:
+                continue
+            sc = frame_score(uf[ui], ref.features[rj], tol, weights) if user.detected[ui] else 0.0
+            if not np.isnan(sc):
+                acc.setdefault(rj, []).append(sc)
+        for rj, v in acc.items():
+            rs[rj] = max(v)
+        pose_k = _nanmean(rs[a:b + 1])
+        timing_k, tphases_k = timing_analysis(rp["path"], len(user), ref.fps, user.fps, edges)
+        rom_k = float(rp["rom"])
+        if pose_k is not None:
+            base_k = pose_k * (0.55 + 0.45 * rom_k)
+            overall_k = round(0.85 * base_k + 0.15 * (timing_k if timing_k is not None else base_k), 1)
+        else:
+            overall_k = None
+        fs = [f for f in scored if f["rep"] == k + 1]
+        msgs = Counter(f["feedback"].split(" (~")[0] for f in fs if f["feedback"] and f["level"] == "bad")
+        rep_rows.append({
+            "index": k + 1, "start": round(rp["start"] / user.fps, 2), "end": round((rp["end"] + 1) / user.fps, 2),
+            "start_i": int(rp["start"]), "end_i": int(rp["end"]),
+            "duration": round((rp["end"] - rp["start"] + 1) / user.fps, 2),
+            "score": overall_k, "pose_score": pose_k, "timing_score": timing_k,
+            "range_of_motion": round(rom_k * 100, 1),
+            "top_issue": msgs.most_common(1)[0][0] if msgs else None,
+        })
+        ref_scores_all.append(rs)
+        timing_all.append(tphases_k)
 
-    # ---------------- Hareket genliği (range of motion)
+    def _mean(vals):
+        vals = [v for v in vals if v is not None]
+        return float(np.mean(vals)) if vals else None
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        r_rng = np.nanpercentile(ref.features[a:b + 1], 95, axis=0) - np.nanpercentile(ref.features[a:b + 1], 5, axis=0)
-        u_rng = np.nanpercentile(uf[user.detected], 95, axis=0) - np.nanpercentile(uf[user.detected], 5, axis=0)
-    m = ~np.isnan(r_rng) & ~np.isnan(u_rng) & (r_rng > 20) & (weights > 0)
-    rom = float(np.sum(np.minimum(u_rng[m], r_rng[m])) / np.sum(r_rng[m])) if m.any() else 1.0
+        ref_scores = np.nanmean(np.stack(ref_scores_all), axis=0)
+    pose_score = _mean([r["pose_score"] for r in rep_rows])
+    timing_score = _mean([r["timing_score"] for r in rep_rows])
+    timing_score = round(timing_score, 1) if timing_score is not None else None
+    rom = float(np.mean([r["range_of_motion"] for r in rep_rows])) / 100.0
+    overall = _mean([r["score"] for r in rep_rows])
+    overall = round(overall, 1) if overall is not None else None
+    valid_reps = [r for r in rep_rows if r["score"] is not None]
+    best_rep = max(valid_reps, key=lambda r: r["score"]) if valid_reps else None
 
-    # ---------------- Fazlar + zamanlama
-    edges = phase_boundaries(ref)
-    timing_score, timing_phases = timing_analysis(path, len(user), ref.fps, user.fps, edges)
-
+    # ---------------- Fazlar (tekrarların ortalaması)
     phases = []
     for k, name in enumerate(PHASE_NAMES):
         lo, hi = edges[k], edges[k + 1]
         fs = [f for f in scored if lo <= f["ref_i"] < hi]
         msgs = Counter(f["feedback"].split(" (~")[0] for f in fs if f["feedback"] and f["level"] == "bad")
-        tp = timing_phases[k] if k < len(timing_phases) else None
+        tps = [t[k] for t in timing_all if k < len(t) and t[k]]
+        tp = None
+        if tps:
+            tp = {"ref_sec": tps[0]["ref_sec"], "user_sec": round(float(np.mean([t["user_sec"] for t in tps])), 2),
+                  "ratio": round(float(np.mean([t["ratio"] for t in tps])), 2),
+                  "score": round(float(np.mean([t["score"] for t in tps])), 1)}
         tempo_note = None
         if tp:
             if tp["ratio"] < 0.8:
@@ -227,13 +289,6 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
             "top_issue": msgs.most_common(1)[0][0] if msgs else None,
             "timing": tp, "tempo_note": tempo_note,
         })
-
-    # ---------------- Genel skor
-    if pose_score is not None:
-        base_score = pose_score * (0.55 + 0.45 * rom)
-        overall = round(0.85 * base_score + 0.15 * (timing_score if timing_score is not None else base_score), 1)
-    else:
-        overall = None
 
     # ---------------- Eklem istatistikleri
     joints = []
@@ -255,12 +310,13 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         })
     joints.sort(key=lambda x: x["score"])
 
-    events = _detect_events(frames, user.fps)
+    events = _detect_events(frames, user.fps, max_events=6 if not multi else 8)
+    for e in events:
+        e["rep"] = int(rep_of[e["peak_i"]])
 
     # ---------------- Tempo (genel)
-    ua, ub = user.active_range()
     ref_dur = (b - a + 1) / ref.fps
-    user_dur = (ub - ua + 1) / user.fps
+    user_dur = float(np.mean([r["duration"] for r in rep_rows]))
     ratio = user_dur / ref_dur if ref_dur > 0 else 1.0
     if ratio < 0.85:
         tempo_msg = f"Hareketi referanstan %{int(round((1 - ratio) * 100))} daha hızlı yaptın, biraz yavaşla."
@@ -273,6 +329,9 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         tempo_msg += " Zamanlaması farklı bölümler: " + ", ".join(rushed) + "."
 
     verdict, verdict_desc = _verdict(overall)
+    if multi and overall is not None:
+        scs = [r["score"] for r in valid_reps]
+        verdict_desc += f" {len(reps)} tekrar bulundu; en iyisi %{max(scs):.0f}, en düşüğü %{min(scs):.0f}."
     tips = [j["tip"] for j in joints if j["tip"]][:3]
 
     def stem(p):
@@ -285,23 +344,49 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         "overall_score": overall, "verdict": verdict, "verdict_desc": verdict_desc,
         "type": "video", "created": time.time(),
         "mirrored": mirrored, "strictness": strictness if isinstance(strictness, str) else "custom",
-        "focus": focus, "focus_name": FOCUS_NAMES[focus],
+        "focus": focus, "focus_name": FOCUS_NAMES[focus], "quality": detector.quality,
         "pose_score": round(pose_score, 1) if pose_score is not None else None,
         "timing_score": timing_score,
         "range_of_motion": round(rom * 100, 1),
-        "coverage": round(100 * len(scored) / max(1, len(frames)), 1),
+        "coverage": round(100 * len(scored) / max(1, int((rep_of > 0).sum())), 1),
+        "reps": rep_rows, "best_rep": best_rep["index"] if best_rep else None,
+        "rep_std": round(float(np.std([r["score"] for r in valid_reps])), 1) if len(valid_reps) > 1 else None,
         "tempo": {"ref_sec": round(ref_dur, 2), "user_sec": round(user_dur, 2),
                   "ratio": round(ratio, 2), "message": tempo_msg},
         "phases": phases, "joints": joints, "events": events, "tips": tips,
-        "timeline": [{"t": f["t"], "score": f["score"], "ref_t": round(f["ref_i"] / ref.fps, 3)} for f in frames],
+        "timeline": [{"t": f["t"], "score": f["score"], "ref_t": round(f["ref_i"] / ref.fps, 3),
+                      "rep": f["rep"]} for f in frames],
+        "series": _angle_series(frames, ref, user, uf, u2r, mirrored, weights),
+        "key_poses": [],
         "fps": user.fps, "video": None, "video_times": None, "slow": slow, "elapsed_sec": None,
     }
+
+    # Anahtar pozlar: faz geçişlerindeki (hareketin yavaşladığı) anlar, en iyi tekrarda
+    key_poses = []
+    if best_rep is not None:
+        rp = reps[best_rep["index"] - 1]
+        r2u = {}
+        for u, r in rp["path"]:
+            r2u.setdefault(r, []).append(u)
+        names = ["Başlangıç pozu", "Hazırlığa geçiş", "Ana harekete geçiş", "Bitişe geçiş"]
+        targets = [a + max(1, int(0.03 * (b - a))), int(edges[1]), int(edges[2]), int(edges[3])]
+        for name, rj in zip(names, targets):
+            rj = int(np.clip(rj, a, b))
+            us = r2u.get(rj)
+            if not us:
+                continue
+            ui = int(np.median(us))
+            key_poses.append({"name": name, "ref_i": rj, "user_i": ui, "ref_t": round(rj / ref.fps, 2),
+                              "user_t": round(ui / user.fps, 2), "score": frames[ui]["score"],
+                              "feedback": frames[ui]["feedback"], "image": None})
+    report["key_poses"] = key_poses
 
     if render_video:
         from ui.video_composer import render_comparison_video
         vid_name = base + ".mp4"
         vt, snaps = render_comparison_video(
             ref, user, frames, u2r, mirrored, events, report, os.path.join(out_dir, vid_name),
+            key_poses=key_poses,
             slow=slow, pause_on_errors=pause_on_errors, snapshot_prefix=os.path.join(out_dir, base),
             progress_cb=lambda p: prog("Karşılaştırma videosu oluşturuluyor", 0.75 + 0.25 * p))
         report["video"] = vid_name
@@ -323,24 +408,45 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
     return report
 
 
+def _angle_series(frames, ref, user, uf, u2r, mirrored, weights, max_points=400):
+    """Arayüzdeki açı grafikleri için: her eklemin zaman içindeki açısı (sen / referans)."""
+    n = len(frames)
+    step = max(1, int(np.ceil(n / max_points)))
+    idx = list(range(0, n, step))
+
+    def val(v):
+        return None if np.isnan(v) else round(float(v), 1)
+    out = {"t": [round(i / user.fps, 3) for i in idx], "joints": []}
+    for k, f in enumerate(FEATURES):
+        if weights[k] <= 0:
+            continue
+        own = FEATURES[MIRROR_PARTNER[k]] if mirrored else f
+        out["joints"].append({
+            "id": own["id"], "label": own["label"],
+            "user": [val(uf[i][k]) for i in idx],
+            "ref": [None if frames[i]["outside"] else val(ref.features[int(u2r[i])][k]) for i in idx],
+        })
+    return out
+
+
 def _write_csv(path, frames, ref, user, uf, u2r, mirrored):
-    from core.comparator import MIRROR_PARTNER
     cols = []
     for i, f in enumerate(FEATURES):
         uid = FEATURES[MIRROR_PARTNER[i]]["id"] if mirrored else f["id"]
         cols.append((i, uid))
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh, delimiter=";")
-        head = ["kare", "zaman_sn", "referans_kare", "referans_zaman_sn", "benzerlik"]
+        head = ["kare", "zaman_sn", "tekrar", "referans_kare", "referans_zaman_sn", "benzerlik"]
         for _, uid in cols:
             head += [f"{uid}_sen", f"{uid}_referans"]
         w.writerow(head)
         for fr in frames:
             i, j = fr["i"], int(u2r[fr["i"]])
             num = lambda v, d=1: f"{v:.{d}f}".replace(".", ",")  # Türkçe Excel ondalık virgül kullanır
-            row = [i, num(i / user.fps, 3), j, num(j / ref.fps, 3),
+            out = fr.get("outside")
+            row = [i, num(i / user.fps, 3), fr.get("rep") or "", "" if out else j, "" if out else num(j / ref.fps, 3),
                    "" if fr["score"] is None else num(fr["score"])]
             for k, _ in cols:
-                a, b = uf[i][k], ref.features[j][k]
+                a, b = uf[i][k], (np.nan if out else ref.features[j][k])
                 row += ["" if np.isnan(a) else num(a), "" if np.isnan(b) else num(b)]
             w.writerow(row)

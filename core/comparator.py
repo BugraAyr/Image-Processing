@@ -294,3 +294,131 @@ def timing_analysis(path, n_user, ref_fps, user_fps, phase_edges):
                     "ratio": round(float(ratio), 2), "score": round(sc, 1)})
     vals = [o["score"] for o in out if o]
     return (round(float(np.mean(vals)), 1) if vals else None), out
+
+
+# ====================================================================== alt-dizi hizalama / tekrarlar
+MAX_SUBSEQ_CELLS = 700_000
+MIN_REP_ROM = 0.3  # bir bölümün "tekrar" sayılması için referanstaki hareket genliğinin en az bu kadarı olmalı
+
+
+def range_of_motion(Useg, R, weights=None):
+    """
+    Hareket genliği oranı (0..1): referansta belirgin değişen her açının (5–95. yüzdelik aralığı)
+    ne kadarı kullanıcıda da var? Sabit duran kullanıcıda 0'a yaklaşır.
+    Referansta belirgin hareket yoksa (statik poz) 1 döner.
+    """
+    import warnings
+    w = FEATURE_WEIGHTS if weights is None else weights
+    if len(Useg) == 0 or len(R) == 0:
+        return 0.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r_rng = np.nanpercentile(R, 95, axis=0) - np.nanpercentile(R, 5, axis=0)
+        u_rng = np.nanpercentile(Useg, 95, axis=0) - np.nanpercentile(Useg, 5, axis=0)
+    m = ~np.isnan(r_rng) & (r_rng > 20) & (w > 0)
+    if not m.any():
+        return 1.0
+    u = np.where(np.isnan(u_rng), 0.0, u_rng)
+    return float(np.sum(np.minimum(u[m], r_rng[m])) / np.sum(r_rng[m]))
+
+
+def find_repetitions(U, R, weights=None, fps_ratio=1.0, step_pen=1.0, max_reps=20, min_len_ratio=0.35):
+    """
+    Referans hareketi (R) kullanıcı dizisi (U) içinde arar (alt-dizi DTW).
+
+    Klasik DTW iki videonun baştan sona aynı hareket olduğunu varsayar. Gerçek kullanımda ise
+    kullanıcı videosunda hareketten önce/sonra bekleme olur ya da hareket birkaç kez tekrarlanır.
+    Burada referansın tamamı, kullanıcı videosunun HERHANGİ bir bölümüyle eşleşebilir. Maliyeti düşük,
+    yeterince hareket içeren ve birbiriyle çakışmayan eşleşmeler ayrı birer "tekrar" olarak döner.
+    Her tekrarın sınırları, referansın ilk/son pozuna benzeyen komşu karelerle (bekleme) genişletilir
+    ve bölüm içinde klasik DTW ile kesin hizalama yapılır.
+
+    fps_ratio = kullanıcı_fps / referans_fps
+    Dönüş: [{"path": [(u, r), ...], "cost", "start", "end", "rom"}, ...] (zamana göre sıralı);
+           uygun bölüm bulunamazsa boş liste.
+    """
+    n, m = len(U), len(R)
+    if n == 0 or m == 0:
+        return []
+    s = 1
+    if n * m > MAX_SUBSEQ_CELLS:
+        s = int(np.ceil(np.sqrt(n * m / MAX_SUBSEQ_CELLS)))
+    segs = _subseq_core(U[::s], R[::s], weights, fps_ratio, step_pen, max_reps, min_len_ratio)
+    if not segs:
+        return []
+    segs = [(u0 * s, min(n - 1, u1 * s + s - 1), c) for u0, u1, c in segs]
+
+    out = []
+    for u0, u1, c in segs:
+        path, cost = dtw_align(U[u0:u1 + 1], R, weights=weights)
+        out.append({"path": [(u + u0, r) for u, r in path], "cost": float(cost), "start": int(u0), "end": int(u1),
+                    "rom": round(range_of_motion(U[u0:u1 + 1], R, weights), 3)})
+    return out
+
+
+def _subseq_core(U, R, weights, fps_ratio, step_pen, max_reps, min_len_ratio):
+    """Dönüş: [(u_başlangıç, u_bitiş, maliyet)] zamana göre sıralı."""
+    n, m = len(U), len(R)
+    C = _cost_matrix(U, R, weights=weights).T.astype(np.float64)  # (m, n): satır = referans karesi
+    # Asimetrik adım düzeni: her referans karesi tam bir kez eşleşir (maliyet m'ye bölünerek adil
+    # karşılaştırılır). Kullanıcı kare ilerleyişi: 0 (kullanıcı daha hızlı), 1, 2 veya 3 (3 kata kadar yavaş).
+    pen_v, pen_s = float(step_pen) * 2.0, float(step_pen) * 0.5
+    acc = np.empty((m, n), dtype=np.float64)
+    acc[0] = C[0]  # başlangıç serbest: hareket videonun herhangi bir anında başlayabilir
+    for j in range(1, m):
+        prev = acc[j - 1]
+        best = prev + pen_v
+        best[1:] = np.minimum(best[1:], prev[:-1])
+        if n > 2:
+            best[2:] = np.minimum(best[2:], prev[:-2] + pen_s)
+        if n > 3:
+            best[3:] = np.minimum(best[3:], prev[:-3] + 2 * pen_s)
+        acc[j] = best + C[j]
+    end_cost = acc[m - 1] / m
+
+    def backtrack_start(i_end):
+        i = i_end
+        for j in range(m - 1, 0, -1):
+            prev = acc[j - 1]
+            cands = [(prev[i] + pen_v, 0)]
+            if i >= 1:
+                cands.append((prev[i - 1], 1))
+            if i >= 2:
+                cands.append((prev[i - 2] + pen_s, 2))
+            if i >= 3:
+                cands.append((prev[i - 3] + 2 * pen_s, 3))
+            i -= min(cands)[1]
+        return i
+
+    min_len = max(3, int(min_len_ratio * m * fps_ratio))
+    target = int(round(m * fps_ratio))
+    segs, taken, limit = [], np.zeros(n, dtype=bool), None
+    for i_end in np.argsort(end_cost):
+        c = float(end_cost[i_end])
+        if c >= 50.0 or (limit is not None and c > limit) or len(segs) >= max_reps:
+            break
+        if taken[i_end]:
+            continue
+        if (i_end > 0 and end_cost[i_end - 1] < c) or (i_end < n - 1 and end_cost[i_end + 1] < c):
+            continue  # yalnızca yerel minimumlar tekrar sonu olabilir
+        u0, u1 = backtrack_start(int(i_end)), int(i_end)
+        if u1 - u0 + 1 < min_len or taken[u0:u1 + 1].mean() > 0.15:
+            continue
+        if range_of_motion(U[u0:u1 + 1], R, weights) < MIN_REP_ROM:
+            continue  # hareketsiz bölüm (bekleme) tekrar sayılmaz
+        if limit is None:
+            limit = min(45.0, max(c * 1.6, c + 6.0))
+        # sınırları genişlet: referansın ilk / son pozunda bekleyen komşu kareler tekrara dahildir
+        # (en fazla, tekrar referansla aynı süreye ulaşana kadar)
+        thr = max(12.0, c * 1.3)
+        budget = max(0, target - (u1 - u0 + 1))
+        while budget > 0 and u0 > 0 and not taken[u0 - 1] and C[0, u0 - 1] <= thr:
+            u0 -= 1
+            budget -= 1
+        while budget > 0 and u1 < n - 1 and not taken[u1 + 1] and C[m - 1, u1 + 1] <= thr:
+            u1 += 1
+            budget -= 1
+        taken[u0:u1 + 1] = True
+        segs.append((u0, u1, c))
+    segs.sort()
+    return segs
