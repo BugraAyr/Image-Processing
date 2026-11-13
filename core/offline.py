@@ -21,7 +21,7 @@ import numpy as np
 from core.comparator import (MIRROR_PARTNER, compare_frame, dtw_align, find_repetitions, frame_score,
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
                              user_to_ref_map)
-from core.features import FEATURES, compute_features, fill_gaps, mirror_keypoints, smooth_features
+from core.features import FEATURES, spans
 from core.motion import extract_motion
 from core.pose_detector import PoseDetector
 
@@ -48,11 +48,19 @@ def _verdict(score):
 
 
 def _user_features(motion, mirrored):
-    if not mirrored:
-        return motion.features
-    raw = np.stack([compute_features(mirror_keypoints(k) if d else None)
-                    for k, d in zip(motion.kpts, motion.detected)])
-    return smooth_features(fill_gaps(raw, max_gap=max(2, int(round(motion.fps * 0.13)))), 5)
+    return motion.mirrored_features()[0] if mirrored else motion.features
+
+
+def _reliability(mask, fps, who, mirrored=False):
+    """Algılamanın güvenilmez olduğu (o eklemlerin değerlendirilmediği) zaman aralıkları."""
+    out = []
+    if not len(mask):
+        return out
+    for lo, hi in spans(mask.any(axis=1), min_len=max(3, int(0.15 * fps)), join=3):
+        ks = np.flatnonzero(mask[lo:hi + 1].any(axis=0))
+        labels = [FEATURES[MIRROR_PARTNER[k] if mirrored else k]["label"] for k in ks]
+        out.append({"who": who, "start": round(lo / fps, 2), "end": round((hi + 1) / fps, 2), "joints": labels})
+    return out
 
 
 def phase_boundaries(ref, n_phases=len(PHASE_NAMES)):
@@ -78,43 +86,105 @@ def phase_boundaries(ref, n_phases=len(PHASE_NAMES)):
     return edges
 
 
-def _detect_events(frames, user_fps, max_events=6):
-    """Aynı eklemde ≥0.2 sn süren hataları 'hata anı' olarak gruplar (1-2 karelik boşluklar tolere edilir)."""
-    min_len = max(3, int(0.2 * user_fps))
-    gap = max(1, int(0.08 * user_fps))
-    events, cur = [], None
+def _detect_events(frames, user_fps, tol, weights=None, max_bad=10, max_warn=8):
+    """
+    Referanstan farklılaşan anları bulur. HER eklem ayrı ayrı izlenir (yalnızca karedeki en kötü
+    eklem değil), böylece aynı anda birden fazla eklemde olan hatalar da yakalanır.
 
-    def close(c):
-        if c and c["end"] - c["start"] + 1 >= min_len:
-            peak = min(c["frames"], key=lambda i: frames[i]["score"])
-            w = frames[peak]["worst"] or {}
-            events.append({
-                "start_i": c["start"], "end_i": c["end"], "peak_i": peak,
-                "start": round(c["start"] / user_fps, 2), "end": round((c["end"] + 1) / user_fps, 2),
-                "peak_t": round(peak / user_fps, 2),
-                "joint": FEATURE_BY_ID[c["id"]]["label"], "joint_id": c["id"],
-                "message": w.get("message") or c["msg"],
-                "user_angle": w.get("user"), "ref_angle": w.get("ref"),
-                "score": round(float(np.mean([frames[i]["score"] for i in c["frames"]])), 1),
-                "ref_i": frames[peak]["ref_i"],
-            })
-
+    - "bad":  eklem farkı tol.warn üzerinde ve ≥0,2 sn sürüyor  (videoda durup açıklanır)
+    - "warn": fark tol.ok+3 üzerinde ve ≥0,5 sn sürüyor         (küçük ama süren sapma; listelenir)
+    Aynı ana denk gelen farklı eklemler tek "hata anı"nda toplanır: en ciddisi ana hata,
+    diğerleri e["also"] listesinde.
+    """
+    wv = {f["id"]: float(f["weight"] if weights is None else weights[k]) for k, f in enumerate(FEATURES)}
+    gap = max(1, int(0.1 * user_fps))
+    min_bad, min_warn = max(3, int(0.2 * user_fps)), max(5, int(0.5 * user_fps))
+    per = {}  # eklem -> {kare: joint dict}
     for f in frames:
-        wid = f["worst_id"] if (f["score"] is not None and f["score"] < 85 and f["level"] == "bad") else None
-        if cur and wid == cur["id"]:
-            cur["end"] = f["i"]
-            cur["frames"].append(f["i"])
+        if f["score"] is None or f.get("outside"):
             continue
-        if cur and wid is None and f["i"] - cur["end"] <= gap:
-            continue  # kısa boşluk
-        close(cur)
-        cur = {"id": wid, "start": f["i"], "end": f["i"], "frames": [f["i"]],
-               "msg": (f["feedback"] or "").split(" (~")[0]} if wid else None
-    close(cur)
-    # en ciddi olanları seç, zamana göre sırala
-    events.sort(key=lambda e: e["score"])
-    events = sorted(events[:max_events], key=lambda e: e["start"])
+        for jd in f["joints"]:
+            per.setdefault(jd["id"], {})[f["i"]] = jd
+    rep_at = {f["i"]: f.get("rep", 0) for f in frames}
+
+    def runs_of(jid, thr, min_len):
+        out, cur = [], None
+        for i in sorted(per[jid]):
+            jd = per[jid][i]
+            if abs(jd["diff"]) <= thr:
+                continue
+            sign = 1 if jd["diff"] > 0 else -1
+            if cur and i - cur["end"] <= gap + 1 and sign == cur["sign"] and rep_at.get(i) == cur["rep"]:
+                cur["end"] = i
+                cur["idx"].append(i)
+            else:
+                if cur:
+                    out.append(cur)
+                cur = {"id": jid, "start": i, "end": i, "idx": [i], "sign": sign, "rep": rep_at.get(i)}
+        if cur:
+            out.append(cur)
+        res = []
+        for c in out:
+            if c["end"] - c["start"] + 1 < min_len:
+                continue
+            c["peak"] = max(c["idx"], key=lambda i: abs(per[jid][i]["diff"]))
+            c["err"] = abs(per[jid][c["peak"]]["diff"])
+            c["sev"] = c["err"] * wv.get(jid, 1.0)
+            res.append(c)
+        return res
+
+    bad, warn = [], []
+    for jid in per:
+        if wv.get(jid, 0) <= 0:
+            continue
+        b = runs_of(jid, tol.warn, min_bad)
+        bad += b
+        for w in runs_of(jid, tol.ok + 3, min_warn):
+            # içinde zaten "bad" bölüm olan sapmalar tekrar listelenmez
+            if not any(x["start"] <= w["end"] and w["start"] <= x["end"] for x in b):
+                # uzun süren ve tepe noktası büyük olan sapma da "hata" sayılır
+                (bad if w["err"] > tol.warn else warn).append(w)
+
+    def moments(runs, severity, limit):
+        runs = sorted(runs, key=lambda c: -c["sev"])
+        used, out = set(), []
+        for k, c in enumerate(runs):
+            if k in used:
+                continue
+            used.add(k)
+            also = []
+            for m, o in enumerate(runs):
+                if m in used or o["id"] == c["id"]:
+                    continue
+                if o["start"] - gap <= c["peak"] <= o["end"] + gap or abs(o["peak"] - c["peak"]) <= 0.35 * user_fps:
+                    used.add(m)
+                    c["start"], c["end"] = min(c["start"], o["start"]), max(c["end"], o["end"])
+                    i = o["peak"] if c["peak"] not in per[o["id"]] else c["peak"]
+                    jd = per[o["id"]][i]
+                    if abs(jd["diff"]) <= tol.ok + 3:
+                        jd = per[o["id"]][o["peak"]]
+                    also.append({"joint": jd["label"], "joint_id": o["id"], "message": jd["message"],
+                                 "user_angle": jd["user"], "ref_angle": jd["ref"]})
+            jd = per[c["id"]][c["peak"]]
+            fr = frames[c["peak"]]
+            out.append({
+                "start_i": c["start"], "end_i": c["end"], "peak_i": c["peak"],
+                "start": round(c["start"] / user_fps, 2), "end": round((c["end"] + 1) / user_fps, 2),
+                "peak_t": round(c["peak"] / user_fps, 2),
+                "joint": jd["label"], "joint_id": c["id"], "message": jd["message"],
+                "user_angle": jd["user"], "ref_angle": jd["ref"],
+                "score": round(float(fr["score"]), 1), "ref_i": fr["ref_i"],
+                "severity": severity, "also": also, "_sev": c["sev"],
+            })
+        out.sort(key=lambda e: -e["_sev"])
+        return out[:limit]
+
+    events = moments(bad, "bad", max_bad)
+    taken = {e["peak_i"] for e in events}
+    events += [e for e in moments(warn, "warn", max_warn) if e["peak_i"] not in taken]
+    events.sort(key=lambda e: e["start"])
     for k, e in enumerate(events):
+        e.pop("_sev", None)
         e["index"] = k + 1
     return events
 
@@ -310,7 +380,8 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
         })
     joints.sort(key=lambda x: x["score"])
 
-    events = _detect_events(frames, user.fps, max_events=6 if not multi else 8)
+    events = _detect_events(frames, user.fps, tol, weights, max_bad=10 if not multi else 14,
+                            max_warn=8 if not multi else 10)
     for e in events:
         e["rep"] = int(rep_of[e["peak_i"]])
 
@@ -358,6 +429,8 @@ def analyze_videos(ref_path, user_path, out_dir="results", cache_dir="cache", pr
                       "rep": f["rep"]} for f in frames],
         "series": _angle_series(frames, ref, user, uf, u2r, mirrored, weights),
         "key_poses": [],
+        "reliability": _reliability(ref.unreliable, ref.fps, "ref")
+        + _reliability(user.mirrored_features()[1] if mirrored else user.unreliable, user.fps, "user", mirrored),
         "fps": user.fps, "video": None, "video_times": None, "slow": slow, "elapsed_sec": None,
     }
 

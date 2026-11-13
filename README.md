@@ -25,6 +25,8 @@ python app.py          # http://127.0.0.1:5000
 - Kamera uzaklığından / kişinin boyundan bağımsız 9 eklem açısı (dirsek, omuz, kalça, diz, gövde eğimi)
 - **Hareketi videoda bulma (alt-dizi DTW)**: videonun başındaki/sonundaki beklemeler ayıklanır, hareket **birkaç kez tekrarlandıysa her tekrar ayrı puanlanır**; daha hızlı/yavaş yapılan hareketler eşleşir
 - **Tespit iyileştirmeleri**: yüksek çözünürlüklü videoda küçük görünen kişi kırpılıp ikinci kez analiz edilir (ölçümde anahtar nokta hatası ~%40 azaldı), modelin anlık sol/sağ uzuv karıştırmaları düzeltilir, kısa algılama boşlukları doldurulur; isteğe bağlı **Hassas** model (yolov8s); NVIDIA ekran kartı varsa otomatik kullanılır
+- **Tüm farkları bulma**: her eklem ayrı ayrı izlenir; aynı anda birden fazla eklemde olan hatalar tek hata anında birlikte listelenir, küçük ama uzun süren sapmalar da “küçük sapma” olarak gösterilir
+- **Güvenilirlik denetimi**: hızlı hareket/bulanıklık yüzünden modelin eklemi yanlış gördüğü anlar (insan ekleminin yapamayacağı hızda git-gel sıçrama + düşük güven) yanlış uyarı üretmemesi için değerlendirme dışı bırakılır ve raporda “Değerlendirilemeyen bölümler” olarak belirtilir
 - **Üç ayrı puan**: poz doğruluğu, zamanlama (faz bazında) ve hareket genliği (kıpırdamadan duran yüksek puan alamaz)
 - **Katılık seviyesi** (Başlangıç / Normal / İleri) ve **odak bölgesi** (Tüm vücut / Üst vücut / Alt vücut)
 - **Otomatik ayna algılama**: eğitmeni ayna gibi takip eden kullanıcıda bile uyarılar kişinin kendi sağ/soluna göre verilir

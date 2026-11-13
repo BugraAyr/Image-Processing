@@ -8,7 +8,7 @@ import os
 import cv2
 import numpy as np
 
-from core.features import compute_features, fill_gaps, smooth_features, N_FEATURES
+from core.features import sequence_features
 from core.io_utils import atomic_save_npz, open_video
 from core.pose_detector import PoseDetector
 
@@ -22,10 +22,15 @@ class Motion:
         self.fps = float(fps) or 30.0
         self.width, self.height = int(width), int(height)
         self.detected = self.kpts[:, :, 2].max(axis=1) > 0
-        raw = np.stack([compute_features(k if d else None) for k, d in zip(self.kpts, self.detected)]) \
-            if len(self.kpts) else np.zeros((0, N_FEATURES), np.float32)
-        self.features_raw = raw
-        self.features = smooth_features(fill_gaps(raw, max_gap=max(2, int(round(self.fps * 0.13)))), window=5)
+        self.features_raw, self.features, self.unreliable = sequence_features(self.kpts, self.detected, self.fps)
+        self._mirrored = None
+
+    def mirrored_features(self):
+        """Ayna (sol-sağ çevrilmiş) kişi için özellikler ve güvenilmezlik maskesi."""
+        if self._mirrored is None:
+            _, f, m = sequence_features(self.kpts, self.detected, self.fps, mirror=True)
+            self._mirrored = (f, m)
+        return self._mirrored
 
     def __len__(self):
         return len(self.kpts)

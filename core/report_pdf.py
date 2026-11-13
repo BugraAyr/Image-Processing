@@ -143,10 +143,15 @@ def build_pdf(report, out_path, results_dir):
     evs = report.get("events") or []
     if evs:
         for k, e in enumerate(evs):
-            parts = [Paragraph("Hata anları", h)] if k == 0 else []
-            parts += [Paragraph(f"<b>Hata {e['index']}</b> · {e['joint']} · {e['start']:.1f}–{e['end']:.1f} sn — {e['message']}"
+            parts = [Paragraph("Farklar (hata anları)", h)] if k == 0 else []
+            parts += [Paragraph(f"<b>{'Küçük sapma' if e.get('severity') == 'warn' else 'Hata'} {e['index']}</b> · {e['joint']} · {e['start']:.1f}–{e['end']:.1f} sn — {e['message']}"
                                + (f" (senin açın {e['user_angle']:.0f}°, olması gereken {e['ref_angle']:.0f}°)"
                                   if e.get("user_angle") is not None else ""), body)]
+            for x in (e.get("also") or []):
+                if x.get("message"):
+                    parts.append(Paragraph(f"&nbsp;&nbsp;+ {x['message']}"
+                                           + (f" ({x['user_angle']:.0f}° → {x['ref_angle']:.0f}°)"
+                                              if x.get("user_angle") is not None else ""), body))
             snap = e.get("snapshot")
             p = os.path.join(results_dir, snap) if snap else None
             if p and os.path.exists(p):
@@ -157,6 +162,13 @@ def build_pdf(report, out_path, results_dir):
             parts.append(Spacer(1, 6))
             S.append(KeepTogether(parts))
 
+    rel = report.get("reliability") or []
+    if rel:
+        S += [Paragraph("Değerlendirilemeyen bölümler", h)]
+        S += [Paragraph(f"{'Referans video' if r['who'] == 'ref' else 'Senin videon'} {r['start']:.1f}–{r['end']:.1f} sn: "
+                        f"{', '.join(r['joints'])}", body) for r in rel]
+        S += [Paragraph("Bu anlarda eklem net algılanamadı (hızlı hareket / bulanıklık); yanlış uyarı vermemek için "
+                        "bu eklemler o karelerde karşılaştırılmadı.", ParagraphStyle("rn", parent=body, textColor=muted))]
     S += [Spacer(1, 6), Paragraph("HareketKoçu ile oluşturuldu · YOLOv8-Pose + DTW tabanlı analiz",
                                   ParagraphStyle("f", parent=body, fontSize=7.5, textColor=muted))]
     doc.build(S)

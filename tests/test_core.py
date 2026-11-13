@@ -234,3 +234,42 @@ def test_report_is_json_serializable_and_complete(tmp_path):
     assert {j["id"] for j in r["series"]["joints"]} <= {"left_elbow", "right_elbow", "left_shoulder", "right_shoulder", "torso"}
     assert len(r["series"]["t"]) == len(r["series"]["joints"][0]["user"])
     assert all(0 <= k["user_i"] < len(r["timeline"]) for k in r["key_poses"])
+
+
+def test_mask_unreliable_flags_only_low_confidence_spikes():
+    from core.features import mask_unreliable, N_FEATURES
+    T, fps = 90, 30.0
+    base = np.tile(np.linspace(60, 140, T, dtype=np.float32)[:, None], (1, N_FEATURES))
+    conf = np.full((T, N_FEATURES), 0.95, np.float32)
+    seq = base.copy()
+    seq[40:45, 0] -= 70          # düşük güvenli git-gel sıçrama -> algılama hatası
+    conf[40:45, 0] = 0.6
+    seq[40:45, 1] -= 70          # aynı sıçrama ama yüksek güvenle -> dokunulmaz
+    seq[60:, 2] += 60            # tek yönlü hızlı hareket (geri dönmüyor) -> dokunulmaz
+    conf[58:64, 2] = 0.6
+    out, mask = mask_unreliable(seq, conf, fps)
+    assert mask[40:45, 0].all() and not mask[:40, 0].any() and not mask[45:, 0].any()
+    assert np.isnan(out[40:45, 0]).all()
+    assert not mask[:, 1].any() and not mask[:, 2].any()
+
+
+def test_detect_events_reports_every_wrong_joint():
+    from core.comparator import compare_frame, get_tolerance
+    from core.features import N_FEATURES
+    from core.offline import _detect_events
+    tol, fps, T = get_tolerance("normal"), 30.0, 60
+    ref = np.full(N_FEATURES, 90.0, np.float32)
+    frames = []
+    for i in range(T):
+        u = ref.copy()
+        if 10 <= i < 25:
+            u[0] += 60               # sol dirsek: büyük hata
+            u[7] += 40               # sağ diz: aynı anda daha küçük hata (eskiden gizleniyordu)
+        if 35 <= i < 55:
+            u[3] -= 20               # sağ omuz: küçük ama uzun süren sapma
+        c = compare_frame(u, ref, False, tol)
+        frames.append({"i": i, "rep": 1, "outside": False, "ref_i": i, **c})
+    ev = _detect_events(frames, fps, tol)
+    assert [e["severity"] for e in ev] == ["bad", "warn"]
+    assert ev[0]["joint_id"] == "left_elbow" and [x["joint_id"] for x in ev[0]["also"]] == ["right_knee"]
+    assert ev[1]["joint_id"] == "right_shoulder" and ev[1]["end_i"] - ev[1]["start_i"] >= 15

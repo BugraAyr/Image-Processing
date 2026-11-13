@@ -143,6 +143,9 @@ video.player{width:100%;max-height:620px;border-radius:12px;background:#000;disp
 .ev:hover{background:var(--surface2);border-color:var(--line)}
 .ev .t{font-variant-numeric:tabular-nums;font-weight:700;font-size:12px;padding:3px 7px;border-radius:7px;background:var(--bad-soft);color:var(--bad);white-space:nowrap}
 .ev small{display:block;color:var(--dim);font-size:11.5px}
+.ev{align-items:flex-start}.ev.warn .t{background:var(--warn-soft,rgba(245,158,11,.16));color:var(--warn)}
+.ev .also{display:block;font-size:12.5px;color:var(--muted,var(--dim));margin-top:2px}.ev .also b{color:var(--warn);font-weight:600}
+.relnote{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.5}.relnote b{color:var(--text,inherit)}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
 .gcard{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface2);cursor:pointer;transition:.15s;text-align:left;display:block;width:100%}
 .gcard:hover{border-color:var(--line2);transform:translateY(-2px)}
@@ -388,8 +391,9 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
             <div class="dim" style="font-size:12px;margin-top:10px"><span class="kbd">Boşluk</span> oynat/durdur · <span class="kbd">←</span> <span class="kbd">→</span> kare · <span class="kbd">N</span> / <span class="kbd">P</span> sonraki / önceki hata</div>
           </div>
           <div class="card">
-            <div class="sec">Hata anları <span class="n">tıkla → videoda git</span></div>
+            <div class="sec">Farklar <span class="n" id="evCount">tıkla → videoda git</span></div>
             <div id="events"></div>
+            <div id="relNote" class="relnote hidden"></div>
             <div class="sec" style="margin-top:18px">İndir</div>
             <div class="row" id="downloads"></div>
           </div>
@@ -848,9 +852,17 @@ function showReport(rep, scroll = true) {
   $('#tips').innerHTML = rep.tips && rep.tips.length ? rep.tips.map((x, i) => `<div class="tip"><div class="n">${i + 1}</div><div>${esc(x)}</div></div>`).join('')
     : `<div class="tip"><div class="n" style="background:var(--ok-soft);color:var(--ok)">✓</div><div>Belirgin bir hata yok. Harika iş! Daha katı bir seviyeyle tekrar deneyebilirsin.</div></div>`;
   const evs = rep.events || [];
-  $('#events').innerHTML = evs.length ? evs.map((e, k) => `<button class="ev" data-k="${k}"><span class="t">${fmtT(e.start)}</span>
-      <div class="grow">${esc(e.message)}<small>${esc(e.joint)}${e.user_angle != null ? ` · sen ${Math.round(e.user_angle)}° → hedef ${Math.round(e.ref_angle)}°` : ''}${reps.length > 1 && e.rep ? ` · tekrar ${e.rep}` : ''}</small></div></button>`).join('')
-    : '<div class="empty" style="padding:10px">Belirgin ve süren bir hata anı yok 🎉</div>';
+  const nBad = evs.filter(e => (e.severity || 'bad') === 'bad').length, nWarn = evs.length - nBad;
+  $('#evCount').textContent = evs.length ? `${nBad} hata${nWarn ? ` · ${nWarn} küçük sapma` : ''} · tıkla → videoda git` : '';
+  const ang = e => e.user_angle != null ? ` · sen ${Math.round(e.user_angle)}° → hedef ${Math.round(e.ref_angle)}°` : '';
+  $('#events').innerHTML = evs.length ? evs.map((e, k) => `<button class="ev${e.severity === 'warn' ? ' warn' : ''}" data-k="${k}"><span class="t">${fmtT(e.start)}</span>
+      <div class="grow">${esc(e.message)}<small>${e.severity === 'warn' ? 'küçük sapma · ' : ''}${esc(e.joint)}${ang(e)}${reps.length > 1 && e.rep ? ` · tekrar ${e.rep}` : ''}</small>
+      ${(e.also || []).filter(x => x.message).map(x => `<span class="also"><b>+</b> ${esc(x.message)}<small style="display:inline">${ang(x)}</small></span>`).join('')}</div></button>`).join('')
+    : '<div class="empty" style="padding:10px">Belirgin ve süren bir fark yok 🎉</div>';
+  const rel = rep.reliability || [];
+  $('#relNote').classList.toggle('hidden', !rel.length);
+  $('#relNote').innerHTML = rel.length ? '<b>Değerlendirilemeyen bölümler</b><br>' + rel.map(r => `${r.who === 'ref' ? 'Referans video' : 'Senin videon'} ${fmtT(r.start)}–${fmtT(r.end)}: ${esc(r.joints.join(', '))}`).join('<br>')
+    + '<br>Bu anlarda eklem net algılanamadı (hızlı hareket / bulanıklık); yanlış uyarı vermemek için bu eklemler o karelerde karşılaştırılmadı.' : '';
   $$('.ev').forEach(e => e.onclick = () => gotoEvent(+e.dataset.k));
   const withSnap = evs.filter(e => e.snapshot);
   $('#secErrors').classList.toggle('hidden', !withSnap.length);
@@ -1012,7 +1024,8 @@ function narrate() {
   if (reps.length > 1) { const r = reps.find(r => r.index > NAR.rep && userToVideo(r.start) <= t);
     if (r) { NAR.rep = r.index; say(`Tekrar ${r.index}.`, { interrupt: false }); } }
   const k = evs.findIndex((e, i) => i > NAR.ev && evVideoT(e) - 0.25 <= t);
-  if (k >= 0) { NAR.ev = k; say(evs[k].message + '.', { interrupt: false }); }
+  if (k >= 0) { NAR.ev = k; const al = (evs[k].also || []).filter(x => x.message).slice(0, 2).map(x => x.message);
+    say(evs[k].message + '.' + (al.length ? ' Ayrıca: ' + al.join('. ') + '.' : ''), { interrupt: false }); }
 }
 function narrUI() { const b = $('#narrBtn'); b.textContent = (state.narrate ? '🔊' : '🔇') + ' Sesli anlatım: ' + (state.narrate ? 'açık' : 'kapalı'); b.setAttribute('aria-pressed', !!state.narrate); }
 function setNarrate(on) { state.narrate = !!on; saveSettings(); narrUI(); if (!on && 'speechSynthesis' in window) speechSynthesis.cancel(); }

@@ -133,17 +133,21 @@ class _Timeline:
             strip[:, x1:x2] = col
         self.strip = strip
         self.n = n
-        self.events = [(int(e["peak_i"] / n * width), e["index"]) for e in events]
+        self.events = [(int(e["peak_i"] / n * width), e["index"], e.get("severity", "bad")) for e in events]
 
     def draw(self, canvas, x0, y0, i, texts):
         canvas[y0:y0 + self.h, x0:x0 + self.w] = (self.strip * 0.75).astype(np.uint8)
         px = x0 + int((i + 0.5) / self.n * self.w)
         canvas[y0:y0 + self.h, x0:px] = self.strip[:, :px - x0]
-        for ex, k in self.events:
+        for ex, k, sev in self.events:
             cx = x0 + ex
+            if sev != "bad":  # küçük sapma: numarasız küçük sarı işaret
+                tri = np.array([[cx, y0 - 2], [cx - 4, y0 - 9], [cx + 4, y0 - 9]], np.int32)
+                cv2.fillPoly(canvas, [tri], R.C_WARN, cv2.LINE_AA)
+                continue
             tri = np.array([[cx, y0 - 2], [cx - 7, y0 - 13], [cx + 7, y0 - 13]], np.int32)
             cv2.fillPoly(canvas, [tri], R.C_BAD, cv2.LINE_AA)
-            texts.append((str(k), (cx - 4, y0 - 31), 13, (255, 255, 255), True))
+            texts.append((str(k), (cx - 4 * len(str(k)), y0 - 31), 13, (255, 255, 255), True))
         cv2.line(canvas, (px, y0 - 4), (px, y0 + self.h + 4), (255, 255, 255), 2, cv2.LINE_AA)
 
 
@@ -273,7 +277,8 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
         out_frames[0] += count
 
     timeline = _Timeline(frames, events, W - 40)
-    ev_at = {e["peak_i"]: e for e in events}
+    ev_at = {e["peak_i"]: e for e in events if e.get("severity", "bad") == "bad"}
+    n_bad = len(ev_at)
     kp_at = {k["user_i"]: k for k in key_poses}
     n_reps = len(report.get("reps") or [])
     # Hareket dışı (bekleme) bölümler videoya alınmaz; her tekrarın 0,4 sn öncesi/sonrası gösterilir
@@ -288,7 +293,7 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
     video_times = []
     snaps = [None] * len(events)
     try:
-        emit(_title_card(W, H, report, slow if rep > 1 else 1.0, len(events) if pause_on_errors else 0),
+        emit(_title_card(W, H, report, slow if rep > 1 else 1.0, n_bad if pause_on_errors else 0),
              int(intro_sec * fps))
 
         n = len(user)
@@ -383,6 +388,10 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                 up2, uk2 = _panel(fu, user.kp(i), user_crops[min(i, len(user_crops) - 1)])
                 R.draw_ghost(up2, rk, uk2, flip=mirrored, alpha=0.3) if rk is not None and uk2 is not None else None
                 R.draw_skeleton(up2, uk2, status)
+                also = [x for x in (ev.get("also") or []) if x.get("message")][:3]
+                for x in also:  # aynı andaki diğer hatalı eklemler (daha ince)
+                    if x.get("ref_angle") is not None and x["joint_id"] in FEATURE_BY_ID:
+                        R.draw_correction(up2, uk2, FEATURE_BY_ID[x["joint_id"]], x["ref_angle"], scale=0.7)
                 R.draw_correction(up2, uk2, feat_u, ev["ref_angle"])
                 fz[0:up2.shape[0], ox:ox + up2.shape[1]] = up2
                 rp2 = rp.copy()
@@ -397,7 +406,10 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                 ap = R.anchor_point(uk2, feat_u) if uk2 is not None else None
                 # kart hatalı eklemi kapatmasın: eklem alttaysa kart üste
                 cy1 = 96 if (ap is not None and ap[1] > ph * 0.45) else ph - 190
-                R.rounded_rect(fz, (cx1, cy1), (cx1 + cw, cy1 + 168), (20, 14, 30), radius=16, alpha=0.9, border=R.C_BAD)
+                ch = 168 + 26 * len(also)
+                if cy1 > 96:
+                    cy1 = ph - 22 - ch
+                R.rounded_rect(fz, (cx1, cy1), (cx1 + cw, cy1 + ch), (20, 14, 30), radius=16, alpha=0.9, border=R.C_BAD)
                 head = f"HATA {ev['index']}/{len(events)}  ·  {ev['joint']}  ·  {ev['peak_t']:.1f}. saniye"
                 ft.append((head, (cx1 + 22, cy1 + 16), _fit_text(head, cw - 44, 17), R.C_BAD, True))
                 ft.append((ev["message"], (cx1 + 22, cy1 + 46), _fit_text(ev["message"], cw - 44, 30), (255, 255, 255), True))
@@ -407,8 +419,13 @@ def _render(cap_u, ref, user, frames, u2r, mirrored, events, report, out_path, s
                     else:
                         line = f"Senin açın: {int(round(ev['user_angle']))}°   →   Olması gereken: {int(round(ev['ref_angle']))}°"
                     ft.append((line, (cx1 + 22, cy1 + 94), _fit_text(line, cw - 44, 22), R.C_REF, True))
+                for q, x in enumerate(also):
+                    line = f"Ayrıca: {x['message']}"
+                    if x.get("user_angle") is not None:
+                        line += f"  ({int(round(x['user_angle']))}° → {int(round(x['ref_angle']))}°)"
+                    ft.append((line, (cx1 + 22, cy1 + 126 + 26 * q), _fit_text(line, cw - 44, 18), R.C_WARN, True))
                 legend = "Kırmızı: şu anki uzvun   ·   Mavi kesikli: olması gereken konum"
-                ft.append((legend, (cx1 + 22, cy1 + 130), _fit_text(legend, cw - 44, 15, False), (190, 190, 190), False))
+                ft.append((legend, (cx1 + 22, cy1 + 130 + 26 * len(also)), _fit_text(legend, cw - 44, 15, False), (190, 190, 190), False))
                 # alt bar
                 cv2.rectangle(fz, (0, ph), (W, H), BAR_BG, -1)
                 cv2.rectangle(fz, (0, ph), (7, H), R.C_BAD, -1)

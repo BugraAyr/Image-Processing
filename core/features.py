@@ -153,6 +153,79 @@ def smooth_features(seq, window=5):
     return out
 
 
+def feature_confidence(kpts):
+    """Her özellik için, hesaplandığı anahtar noktaların en düşük güven değeri. kpts: (17,3) veya None."""
+    out = np.zeros(N_FEATURES, dtype=np.float32)
+    if kpts is None:
+        return out
+    conf = kpts[:, 2]
+    for i, f in enumerate(FEATURES):
+        out[i] = float(np.min(conf[[KP[p] for p in f["points"]]]))
+    return out
+
+
+def mask_unreliable(seq, conf, fps, max_sec=0.4, low_conf=0.8, min_speed=900.0):
+    """
+    Modelin güvenilmez algıladığı bölümleri bulur (ör. sıçrama anında bulanıklaşan kolun birkaç
+    kare boyunca gövdenin yanında görünmesi). Bir açı, max_sec içinde insan ekleminin yapamayacağı
+    hızda (min_speed °/sn) bir yöne sıçrayıp ters yöne geri sıçrıyorsa ve arada anahtar nokta güveni düşükse,
+    hangi değerin doğru olduğu bilinemez: bölüm NaN yapılır ve o eklem o karelerde
+    DEĞERLENDİRİLMEZ (yanlış uyarı vermektense). Kısa boşlukları sonradan fill_gaps doldurur.
+    Dönüş: (düzeltilmiş dizi, (T, N) bool maske)
+    """
+    seq = np.asarray(seq, dtype=np.float32).copy()
+    mask = np.zeros(seq.shape, dtype=bool)
+    L = max(2, int(round(max_sec * fps)))
+    J = max(20.0, min_speed / max(fps, 1.0))
+    for k in range(seq.shape[1]):
+        col = seq[:, k]
+        v = np.flatnonzero(~np.isnan(col))
+        if len(v) < 3:
+            continue
+        jumps = [(int(v[m]), float(col[v[m]] - col[v[m - 1]])) for m in range(1, len(v))
+                 if v[m] - v[m - 1] <= 3 and abs(col[v[m]] - col[v[m - 1]]) >= J]
+        for (a, da), (b, db) in zip(jumps, jumps[1:]):
+            if b - a > L or da * db > 0:      # yalnızca "git-gel" (ters yönlü) sıçrama çiftleri
+                continue
+            seg = col[a:b]
+            c = np.where(np.isnan(seg), 0.0, conf[a:b, k])
+            if len(c) and float(np.min(c)) < low_conf:
+                mask[a:b, k] = True
+        col[mask[:, k]] = np.nan
+    return seq, mask
+
+
+def spans(flags, min_len=1, join=0):
+    """bool dizisindeki True bölümlerini [(başlangıç, bitiş_dahil)] olarak verir."""
+    out, t, n = [], 0, len(flags)
+    while t < n:
+        if not flags[t]:
+            t += 1
+            continue
+        e = t
+        while e + 1 < n and flags[e + 1]:
+            e += 1
+        if out and t - out[-1][1] - 1 <= join:
+            out[-1] = (out[-1][0], e)
+        else:
+            out.append((t, e))
+        t = e + 1
+    return [(a, b) for a, b in out if b - a + 1 >= min_len]
+
+
+def sequence_features(kpts_seq, detected, fps, mirror=False):
+    """Bir videonun tüm kareleri için özellikler: ham -> güvenilmez bölümleri ele -> boşluk doldur -> yumuşat."""
+    if not len(kpts_seq):
+        z = np.zeros((0, N_FEATURES), np.float32)
+        return z, z, np.zeros((0, N_FEATURES), bool)
+    ks = [(mirror_keypoints(k) if mirror else k) if d else None for k, d in zip(kpts_seq, detected)]
+    raw = np.stack([compute_features(k) for k in ks])
+    conf = np.stack([feature_confidence(k) for k in ks])
+    clean, mask = mask_unreliable(raw, conf, fps)
+    feats = smooth_features(fill_gaps(clean, max_gap=max(2, int(round(fps * 0.13)))), window=5)
+    return raw, feats, mask & np.isnan(feats)
+
+
 def fill_gaps(seq, max_gap=4):
     """
     Kısa süreli (≤ max_gap kare) eksik değerleri doğrusal ara değerle doldurur.
