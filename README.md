@@ -46,6 +46,7 @@ python app.py          # http://127.0.0.1:5000
 **Sesli asistan**
 - Sesli komutlarla eller serbest kullanım: “başlat”, “durdur”, “puanım kaç”, “sonraki hata”, “yavaşlat”, “canlı”, “yardım”… (Chrome / Edge, mikrofon izni ve internet gerekir)
 - Analiz sonucunu ve canlı oturum özetini sesli okur; canlı modda sesli geri sayım ve her tekrarın puanı
+- **Karşılaştırma sırasında sesli anlatım**: karşılaştırma videosu oynarken her hata anında düzeltmeyi (“Sağ dizini daha fazla bük”) ve tekrar numarasını söyler; videonun altındaki düğmeyle açılıp kapatılır
 
 **Kullanılabilirlik**
 - Yenilenen arayüz: yan menü (Karşılaştır / Canlı / Videolar / İlerleme), **açık ve koyu tema**, sürükle-bırak yükleme, telefon ekranına uyum

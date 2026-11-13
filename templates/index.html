@@ -378,6 +378,7 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
               <button class="btn sm" id="stepFwd" title="Bir kare ileri (→)">Kare ▶</button>
               <button class="btn sm" id="prevErr" title="Önceki hata (P)">⏮ Önceki hata</button>
               <button class="btn sm" id="nextErr" title="Sonraki hata (N)">Sonraki hata ⏭</button>
+              <button class="btn sm" id="narrBtn" title="Video oynarken hataları sesli anlatır" aria-pressed="true">🔊 Sesli anlatım: açık</button>
             </div>
             <div class="legend">
               <span><i style="background:var(--ref)"></i>Referans / hayalet iskelet</span><span><i style="background:var(--ok)"></i>Doğru</span>
@@ -518,7 +519,9 @@ td.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
     <div><b>“puanım kaç”</b> / <b>“özet”</b> — sonucu sesli okur</div><div><b>“sonraki hata”</b> / <b>“önceki hata”</b></div>
     <div><b>“oynat”</b> / <b>“duraklat”</b> / <b>“baştan”</b></div><div><b>“yavaşlat”</b> / <b>“hızlandır”</b> — oynatma ya da referans hızı</div>
     <div><b>“canlı”</b>, <b>“videolar”</b>, <b>“ilerleme”</b>, <b>“karşılaştır”</b> — sayfa değiştirir</div><div><b>“yardım”</b> — komutları sayar · <b>“sus”</b> — konuşmayı keser</div>
+    <div><b>“anlatımı aç”</b> / <b>“anlatımı kapat”</b> — videodaki sesli anlatım</div>
   </div>
+  <p>Karşılaştırma videosu oynarken asistan her hata anında düzeltmeyi (“Sağ dizini daha fazla bük”) ve tekrar numaralarını sesli söyler. Videonun altındaki “Sesli anlatım” düğmesiyle kapatılabilir.</p>
   <h3>İyi sonuç için</h3>
   <ul><li>Tüm vücut (baştan ayak bileğine) görünsün, ortam aydınlık olsun, kadrajda mümkünse tek kişi olsun.</li>
     <li>Referansla <b>aynı açıdan</b> çekim yap (önden ↔ önden, yandan ↔ yandan). Analiz 2 boyutludur; farklı açı puanı haksız yere düşürür.</li></ul>
@@ -529,7 +532,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const DEFAULTS = { mirrorV: 'auto', mirrorL: 'auto', speed: 1, voice: true, levelV: 'normal', levelL: 'normal',
   focusV: 'full', focusL: 'full', slow: 0.5, pause: true, record: false, source: 'camera:0', ref: null, user: null,
-  quality: 'fast', theme: 'dark', assistant: false };
+  quality: 'fast', theme: 'dark', assistant: false, narrate: true };
 const state = Object.assign({ videos: [], page: 'analyze', uploadTarget: null, uploading: false, job: null, report: null,
   liveTimer: null, lastAlert: 0, liveRunning: false, rate: 1, histFilter: 'all', histRef: null, history: [],
   lastSummary: null, cameras: null, angleJoint: null, pickRole: null }, DEFAULTS);
@@ -811,7 +814,7 @@ async function pollJob(id) {
 
 const deltaHTML = (d, unit = '') => d == null ? '' : `<span class="delta ${d > 0.5 ? 'up' : d < -0.5 ? 'down' : 'same'}">${d > 0.5 ? '▲ +' : d < -0.5 ? '▼ ' : '= '}${Math.round(d)}${unit}</span>`;
 function showReport(rep, scroll = true) {
-  state.report = rep; state.angleJoint = null; $('#results').classList.remove('hidden');
+  state.report = rep; state.angleJoint = null; NAR.ev = -1; NAR.rep = 0; NAR.last = 0; narrUI(); $('#results').classList.remove('hidden');
   const reps = rep.reps || [], prev = rep.previous;
   ringSVG($('#mainRing'), rep.overall_score);
   $('#verdict').textContent = rep.verdict; $('#verdict').style.color = scoreColor(rep.overall_score);
@@ -995,6 +998,28 @@ $('#nextErr').onclick = () => nextErr(1); $('#prevErr').onclick = () => nextErr(
 const stepFrame = d => { const v = $('#resVideo'); v.pause(); v.currentTime = Math.max(0, v.currentTime + d / ((state.report && state.report.fps) || 30)); };
 $('#stepBack').onclick = () => stepFrame(-1); $('#stepFwd').onclick = () => stepFrame(1);
 $('#resVideo').addEventListener('timeupdate', drawTimeline);
+/* ---- karşılaştırma videosu oynarken sesli anlatım: hata anında uyarıyı, tekrar başında tekrar numarasını söyler */
+const NAR = { ev: -1, rep: 0, last: 0 };
+function narrate() {
+  const v = $('#resVideo'), rep = state.report, t = v.currentTime;
+  if (!rep || !state.narrate || v.paused || v.seeking) { NAR.last = t; return; }
+  const evs = rep.events || [], reps = rep.reps || [];
+  if (t < NAR.last - 0.3 || t > NAR.last + 2.5) {            // video sarıldı: geçilmiş olanları işaretle
+    NAR.ev = -1; evs.forEach((e, k) => { if (evVideoT(e) < t - 0.6) NAR.ev = k; });
+    NAR.rep = 0; reps.forEach(r => { if (userToVideo(r.start) < t - 0.6) NAR.rep = r.index; });
+  }
+  NAR.last = t;
+  if (reps.length > 1) { const r = reps.find(r => r.index > NAR.rep && userToVideo(r.start) <= t);
+    if (r) { NAR.rep = r.index; say(`Tekrar ${r.index}.`, { interrupt: false }); } }
+  const k = evs.findIndex((e, i) => i > NAR.ev && evVideoT(e) - 0.25 <= t);
+  if (k >= 0) { NAR.ev = k; say(evs[k].message + '.', { interrupt: false }); }
+}
+function narrUI() { const b = $('#narrBtn'); b.textContent = (state.narrate ? '🔊' : '🔇') + ' Sesli anlatım: ' + (state.narrate ? 'açık' : 'kapalı'); b.setAttribute('aria-pressed', !!state.narrate); }
+function setNarrate(on) { state.narrate = !!on; saveSettings(); narrUI(); if (!on && 'speechSynthesis' in window) speechSynthesis.cancel(); }
+$('#narrBtn').onclick = () => setNarrate(!state.narrate);
+$('#resVideo').addEventListener('timeupdate', narrate);
+$('#resVideo').addEventListener('ended', () => { const r = state.report; if (state.narrate && r && r.overall_score != null)
+  say(`Karşılaştırma bitti. Genel puanın yüzde ${Math.round(r.overall_score)}. ${r.verdict}.`, { interrupt: false }); });
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(redrawCharts, 120); });
 $$('#subnav button').forEach(b => b.onclick = () => { $$('#subnav button').forEach(x => x.classList.remove('on')); b.classList.add('on');
   const el = document.getElementById(b.dataset.t); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 56, behavior: 'smooth' }); });
@@ -1109,6 +1134,7 @@ const trNorm = t => t.toLocaleLowerCase('tr-TR').replace(/[.,!?]/g, ' ').replace
 const kw = words => new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, 'u');
 const COMMANDS = [
   [kw('sus|sessiz|yeter'), () => { speechSynthesis.cancel(); return null; }],
+  [kw('anlatım[\\p{L}]*'), t => { const on = !/kapa|sus/.test(t); setNarrate(on); return on ? 'Sesli anlatım açık.' : null; }],
   [kw('yardım|komutlar|ne diyebilirim'), () => 'Şunları söyleyebilirsin: başlat, durdur, puanım kaç, sonraki hata, önceki hata, oynat, duraklat, baştan, yavaşlat, hızlandır, canlı, videolar, ilerleme, karşılaştır.'],
   [kw('sonraki'), () => { if (!hasVideo()) return 'Önce bir analiz yapmalısın.'; nextErr(1); return null; }],
   [kw('önceki'), () => { if (!hasVideo()) return 'Önce bir analiz yapmalısın.'; nextErr(-1); return null; }],
