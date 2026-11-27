@@ -12,7 +12,7 @@ if [ ! -d ".venv" ]; then
 fi
 # shellcheck disable=SC1091
 source .venv/bin/activate
-if ! python -c "import flask, ultralytics, cv2, imageio_ffmpeg, reportlab" >/dev/null 2>&1; then
+if ! python -c "import flask, ultralytics, cv2, imageio_ffmpeg" >/dev/null 2>&1; then
   echo "Gerekli paketler kuruluyor, ilk seferde birkaç dakika sürebilir..."
   python -m pip install --upgrade pip >/dev/null
   if [ "$(uname)" = "Linux" ]; then
@@ -20,5 +20,9 @@ if ! python -c "import flask, ultralytics, cv2, imageio_ffmpeg, reportlab" >/dev
     python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
   fi
   python -m pip install -r requirements.txt || { echo "Paket kurulumu başarısız."; read -r -p "Enter..."; exit 1; }
+fi
+if [ ! -f "moves/set-shot/reference.mp4" ]; then
+  echo "Örnek hareket videoları indiriliyor..."
+  python tools/fetch_moves.py
 fi
 python app.py

@@ -1,0 +1,354 @@
+// Step 3: results. An aligned side-by-side video (raw pixels) with every overlay drawn here
+// from the keypoints in the report: skeletons, joint status, angle arcs, corrections, ghost.
+import { t, tIn, fx, stack, LANGS, num, int, pct, joint, cue as cueText, errorText, i18n } from '../i18n.js';
+import { get, getConfig } from '../api.js';
+import { set, store } from '../store.js';
+import { go, toast } from '../main.js';
+import { earcon, say, stopSpeech } from '../audio.js';
+import { C, angleArc, angleOf, correction, frameClock, ghost, leanMark, pts, sizeCanvas, skeleton } from '../draw.js';
+import { Plot } from '../chart.js';
+import { verdictClass } from './moves.js';
+
+const swap = (id) => id.replace('left', '#').replace('right', 'left').replace('#', 'right');
+const ICON = {
+  play: '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M6 4l10 6-10 6z"/></svg>',
+  pause: '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/></svg>',
+  back: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5l-5 5 5 5"/></svg>',
+  fwd: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5l5 5-5 5"/></svg>',
+  prev: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4v12M15 5l-6 5 6 5"/></svg>',
+  eye: '<svg class="lead" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 10S4.5 4.5 10 4.5 18.5 10 18.5 10 15.5 15.5 10 15.5 1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/></svg>',
+  next: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 4v12M5 5l6 5-6 5"/></svg>',
+};
+
+export async function mount(root, [rid]) {
+  rid = rid || store.result;
+  const el = document.createElement('section');
+  el.className = 'view view-results';
+  root.appendChild(el);
+  if (!rid) { el.innerHTML = `<div class="empty" style="grid-column:1/-1">${t('results.empty')}</div>`; return {}; }
+  let R;
+  try { R = await get(`/api/results/${rid}`); } catch (e) { toast(errorText(e)); el.innerHTML = `<div class="empty" style="grid-column:1/-1">${errorText(e)}</div>`; return {}; }
+  set({ result: rid, move: R.move || store.move });
+  const cfg = await getConfig();
+  const feats = Object.fromEntries(cfg.features.map((f) => [f.id, f]));
+  const moves = await get('/api/moves').catch(() => []);
+  const move = moves.find((m) => m.id === R.move);
+  const fps = R.user.fps, N = R.user.frames;
+  const ov = R.overlay;
+  let raf = 0, cur = -1, guide = null, eventIdx = -1;
+
+  // ------------------------------------------------------------ layout
+  // you / reference values as coloured numbers: the colours carry the words
+  const pair = (u, r) => `<span class="pair"><b class="you">${int(u)}°</b><span class="vs">/</span><b class="ref">${int(r)}°</b></span>`;
+  function render() {
+    const s = R.scores;
+    const moveName = move ? (move.name[i18n.lang] || move.name.en) : '';
+    const att = move?.attempts.find((a) => (a.kind === 'upload' ? a.name : a.id.split('/').pop()) === R.user.path.split('/').pop());
+    const source = R.source === 'live' || !att ? t('results.source.' + (R.source || 'video')) : (att.label?.[i18n.lang] || att.label?.en || att.name);
+    const tolOk = R.tolerance.ok, tolZero = R.tolerance.zero;
+    const jrows = [...R.joints].sort((x, y) => y.mean_error - x.mean_error);
+    const meter = (key, v, txt) => `<div class="sub"><span class="k" title="${t(key)}">${t(key)}</span><b>${txt}</b><span class="meter"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></span></div>`;
+    const keep = vid;   // the video element survives a re-render (language switch): no reload, no flash
+    el.innerHTML = `
+      <section class="panel summary">
+        <div class="overall">
+          <div class="top"><div class="big">${num(s.overall, 1)}<small>/ 100</small></div><span class="badge ${verdictClass(s.verdict)}">${fx('verdict.short.' + s.verdict)}</span></div>
+          <div class="what" title="${moveName}, ${source}"><b>${moveName}</b><span>${source}</span></div>
+        </div>
+        <div class="subscores">
+          ${meter('results.pose', s.pose, num(s.pose, 1))}
+          ${meter('results.rom', s.rom, num(s.rom, 1))}
+          ${meter('results.timing', s.timing, num(s.timing, 1))}
+          ${meter('results.coverage', s.coverage, pct(s.coverage))}
+        </div>
+        <div class="acts">
+          <button class="btn" data-act="again">${fx('results.again')}</button>
+          <button class="btn primary" data-act="pipe">${fx('results.pipeline')}<kbd>4</kbd></button>
+        </div>
+      </section>
+      <div class="player">
+        <div class="stage-box"><div class="video stage" id="stage">
+          <video id="vid" muted playsinline preload="auto" src="/media/results/${R.video}"></video>
+          <canvas id="ov"></canvas>
+          <div class="divider"></div>
+          <span class="tag"><span class="swatch ref"></span>${t('legend.ref')}</span>
+          <span class="tag right"><span class="swatch you"></span>${t('legend.you')}</span>
+          <div class="callout" id="callout" hidden></div>
+        </div></div>
+        <!-- playback toolbar, right under the video it drives -->
+        <div class="panel transport" role="toolbar">
+          <button class="icon-btn play" data-act="play" title="${t('results.play')} (Space)">${ICON.play}</button>
+          <div class="bgroup">
+            <button class="icon-btn" data-act="back" title="${t('key.arrows')} (←)">${ICON.back}</button>
+            <button class="icon-btn" data-act="fwd" title="${t('key.arrows')} (→)">${ICON.fwd}</button>
+          </div>
+          <div class="bgroup">
+            <button class="icon-btn" data-act="prev" title="${t('results.prev')} (P)">${ICON.prev}</button>
+            <button class="icon-btn" data-act="next" title="${t('results.next')} (N)">${ICON.next}</button>
+          </div>
+          <div class="seg" id="speed" title="${t('results.speed')}">${[0.25, 0.5, 1].map((v) => `<button data-v="${v}">${num(v, v === 1 ? 0 : 2)}×</button>`).join('')}</div>
+          <span class="spacer"></span>
+          <div class="seg layers" role="group" aria-label="${t('results.layers')}" title="${t('results.layers')}">${ICON.eye}${['skeleton', 'angles', 'ghost'].map((l) => `<button data-layer="${l}" aria-pressed="${!!store.layers[l]}">${fx('layer.' + l)}</button>`).join('')}</div>
+        </div>
+      </div>
+      <aside class="result-side">
+        <section class="panel chart-panel">
+          <div class="panel-h"><h2>${t('results.timeline')}</h2>
+          <span class="legend tl-key"><span><i class="k-rep"></i>${t('results.key_rep')}</span><span><i class="k-ev"></i>${t('results.events')}</span>${(R.unreliable || []).length ? `<span title="${t('results.unreliable')}"><i class="k-unrel"></i>${t('results.key_unreliable')}</span>` : ''}</span>
+          <span class="readout" id="cap"></span></div>
+          <div class="chart-wrap"><canvas id="tl"></canvas><div class="tip" id="tip" hidden></div></div>
+        </section>
+        <section class="panel">
+          <div class="panel-h"><h2>${t('results.events')}</h2>
+            <button class="btn small" data-act="guide" ${R.events.length ? '' : 'disabled'}></button></div>
+          ${R.events.length ? `<ol class="events">${R.events.map((e, k) => `
+            <li data-k="${k}"><button title="${t('results.severity.' + e.severity)}">
+              <span class="mk ${e.severity}">${k + 1}</span>
+              <span class="msg">${cueText(e.id, e.dir)}</span>
+              <span class="t">${num(e.peak_i / fps, 1)} s</span>
+              <span class="vals">${joint(e.id)} ${pair(e.user, e.ref)}${e.also.length ? `<span class="also">+ ${e.also.map((x) => joint(x.id)).join(', ')}</span>` : ''}</span>
+            </button></li>`).join('')}</ol>` : `<p class="panel-body muted">${t('results.no_events')}</p>`}
+        </section>
+        <section class="panel">
+          <div class="panel-h"><h2>${t('results.joints')}</h2></div>
+          <ul class="jbars">
+            <li class="axis" aria-hidden="true"><span></span><span class="track"><span class="tick" style="left:0">0°</span><span class="tick tol" style="left:${(tolOk + 3) / tolZero * 100}%">±${int(tolOk + 3)}°</span><span class="tick" style="left:100%">${int(tolZero)}°</span></span><span></span></li>
+            ${jrows.map((j) => {
+              const cls = j.mean_error <= tolOk + 3 ? 'ok' : j.mean_error <= R.tolerance.warn ? 'warn' : 'bad';
+              return `<li><span>${joint(j.id)}</span>
+              <span class="track"><span class="fill ${cls}" style="width:${Math.min(100, j.mean_error / tolZero * 100)}%"></span><span class="tolm" style="left:${(tolOk + 3) / tolZero * 100}%"></span></span>
+              <span class="v">${num(j.mean_error, 0)}°</span></li>`;
+            }).join('')}</ul>
+        </section>
+      </aside>`;
+    if (keep) $('#vid').replaceWith(keep);
+    fit.disconnect(); fit.observe($('.stage-box'));
+    bind(!keep);
+  }
+  // the video column is exactly as wide as the 3:2 video at the height its row gets, so the video
+  // has no side gutters and the lists beside it get every remaining pixel
+  const fit = new ResizeObserver(([e]) => {
+    const w = Math.round(e.contentRect.height * 1.5);
+    if (w > 0) el.style.setProperty('--stage-w', `${w}px`);
+  });
+
+  const $ = (s) => el.querySelector(s);
+  let vid, clock;
+  function bind(first) {
+    if (first) {
+      vid = $('#vid');
+      clock = frameClock(vid, fps);
+      vid.playbackRate = speed;
+      vid.addEventListener('play', paintPlay); vid.addEventListener('pause', paintPlay);
+    }
+    el.querySelector('[data-act=play]').addEventListener('click', toggle);
+    el.querySelector('[data-act=back]').addEventListener('click', () => step(-1));
+    el.querySelector('[data-act=fwd]').addEventListener('click', () => step(1));
+    el.querySelector('[data-act=prev]').addEventListener('click', () => jumpEvent(-1));
+    el.querySelector('[data-act=next]').addEventListener('click', () => jumpEvent(1));
+    el.querySelector('[data-act=guide]').addEventListener('click', () => (guide ? stopGuide() : startGuide()));
+    el.querySelector('[data-act=pipe]').addEventListener('click', () => go('pipeline', rid, 1, Math.max(0, cur)));
+    el.querySelector('[data-act=again]').addEventListener('click', () => go('perform', R.move));
+    el.querySelectorAll('#speed button').forEach((b) => b.addEventListener('click', () => setSpeed(+b.dataset.v)));
+    el.querySelectorAll('[data-layer]').forEach((b) => b.addEventListener('click', () => {
+      const on = !store.layers[b.dataset.layer];
+      b.setAttribute('aria-pressed', String(on));
+      set({ layers: { ...store.layers, [b.dataset.layer]: on } });
+      cur = -1;
+    }));
+    el.querySelectorAll('.events li').forEach((li) => li.querySelector('button').addEventListener('click', () => { stopGuide(); showEvent(+li.dataset.k); }));
+    if (eventIdx >= 0) el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === eventIdx)));
+    paintGuide();
+    const tl = $('#tl');
+    tl.addEventListener('click', (e) => { stopGuide(); seekFrame(Math.round(tlPlot.inv(e.offsetX) * fps)); });
+    tl.addEventListener('mousemove', (e) => {
+      const i = Math.max(0, Math.min(N - 1, Math.round(tlPlot.inv(e.offsetX) * fps)));
+      const tip = $('#tip'); tip.hidden = false;
+      tip.style.left = `${e.offsetX}px`; tip.style.top = `${e.offsetY}px`;
+      const sc = R.frames.score[i];
+      tip.textContent = `${num(i / fps, 2)} s, ${sc == null ? '–' : num(sc, 1)}`;
+    });
+    tl.addEventListener('mouseleave', () => { $('#tip').hidden = true; });
+    paintSpeed(); paintPlay();
+  }
+
+  // ------------------------------------------------------------ transport
+  let speed = 0.5;
+  const frameOf = () => Math.max(0, Math.min(N - 1, clock()));
+  function seekFrame(i) { vid.pause(); vid.currentTime = (Math.max(0, Math.min(N - 1, i)) + 0.5) / fps; }
+  function step(d) { stopGuide(); seekFrame(frameOf() + d); }
+  function toggle() { stopGuide(); if (vid.paused) { if (vid.ended || frameOf() >= N - 1) vid.currentTime = 0; vid.play(); } else vid.pause(); }
+  function setSpeed(v) { speed = v; vid.playbackRate = v; paintSpeed(); }
+  function paintSpeed() { el.querySelectorAll('#speed button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.v === speed))); }
+  function paintPlay() { const b = el.querySelector('[data-act=play]'); if (b) b.innerHTML = vid.paused ? ICON.play : ICON.pause; }
+  function showEvent(k) {
+    const e = R.events[k];
+    if (!e) return;
+    eventIdx = k;
+    seekFrame(e.peak_i);
+    el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === k)));
+    el.querySelector(`.events li[data-k="${k}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  function jumpEvent(d) {
+    stopGuide();
+    if (!R.events.length) return;
+    const f = frameOf();
+    const k = d > 0 ? R.events.findIndex((e) => e.peak_i > f + 1) : R.events.map((e) => e.peak_i < f - 1).lastIndexOf(true);
+    showEvent(k >= 0 ? k : (d > 0 ? 0 : R.events.length - 1));
+  }
+
+  // Guided replay: approach each moment slowly, stop on it, say the correction.
+  async function startGuide() {
+    if (!R.events.length) return;
+    const token = (guide = { stop: false });
+    paintGuide();
+    await say('replay.start');
+    for (let k = 0; k < R.events.length && !token.stop; k++) {
+      const e = R.events[k];
+      eventIdx = k;
+      el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === k)));
+      vid.currentTime = Math.max(0, e.peak_i - Math.round(0.7 * fps)) / fps;
+      vid.playbackRate = 0.5;
+      await vid.play().catch(() => {});
+      await new Promise((r) => { const chk = () => (token.stop || frameOf() >= e.peak_i ? r() : requestAnimationFrame(chk)); chk(); });
+      vid.pause();
+      if (token.stop) break;
+      seekFrame(e.peak_i);
+      earcon.event(e.severity);
+      await say(`cue.${e.id}.${e.dir}`);
+      await new Promise((r) => setTimeout(r, store.sound === 'voice' ? 900 : 2200));
+    }
+    if (!token.stop) say('replay.end');
+    vid.playbackRate = speed;
+    if (guide === token) stopGuide(true);
+  }
+  function stopGuide(done = false) {
+    if (!guide) return;
+    guide.stop = true; guide = null;
+    if (!done) stopSpeech();
+    vid.playbackRate = speed;
+    paintGuide();
+  }
+  // both labels in both languages share one width: the button never resizes
+  function paintGuide() {
+    const b = el.querySelector('[data-act=guide]');
+    if (!b) return;
+    const keys = guide ? ['results.guided_stop', 'results.guided'] : ['results.guided', 'results.guided_stop'];
+    const all = [t(keys[0]), ...LANGS.flatMap((l) => keys.map((k) => tIn(l, k)))];
+    b.innerHTML = stack(all);
+    b.title = `${t(keys[0])} (G)`;
+  }
+
+  // ------------------------------------------------------------ drawing
+  const tlPlot = { inv: () => 0 };
+  // Similarity over time: repetitions as light bands, moments of difference as tinted spans
+  // numbered like the list, the playhead in the accent colour.
+  function drawTimeline(i) {
+    const p = new Plot($('#tl'), { theme: 'paper', pad: [14, 10, 22, 34] });
+    Object.assign(tlPlot, { inv: (x) => p.inv(x) });
+    // the axis covers what was judged (the repetitions, a little margin each side), not the idle
+    // lead-in and tail of the clip; the playhead pins to the edge while the video is outside it
+    const T = N / fps, pad = 0.25;
+    const [x0, x1] = R.reps.length
+      ? [Math.max(0, R.reps[0].start_i / fps - pad), Math.min(T, (R.reps.at(-1).end_i + 1) / fps + pad)]
+      : [0, T];
+    p.frame([x0, x1], [0, 100]);
+    R.reps.forEach((r) => p.band(r.start_i / fps, (r.end_i + 1) / fps, p.t.band));
+    (R.unreliable || []).forEach((u) => p.hatch(u.start_i / fps, (u.end_i + 1) / fps, 'rgba(27,31,36,.12)'));
+    R.events.forEach((e, k) => {
+      const bad = e.severity === 'bad';
+      p.band(e.start_i / fps, (e.end_i + 1) / fps, bad ? (k === eventIdx ? 'rgba(194,50,43,.26)' : 'rgba(194,50,43,.13)') : (k === eventIdx ? 'rgba(181,122,6,.28)' : 'rgba(181,122,6,.14)'));
+      p.text(String(k + 1), (e.start_i + e.end_i + 1) / 2 / fps, 100, { align: 'center', base: 'bottom', dy: -1, size: 10, weight: 650, color: bad ? p.t.bad : p.t.warn });
+    });
+    p.axes({ yticks: [0, 50, 100], xfmt: (v) => `${num(v, v % 1 ? 1 : 0)} s` });
+    p.line(R.frames.score.map((_, k) => k / fps), R.frames.score, { color: p.t.ink, width: 1.6 });
+    p.vline(Math.max(x0, Math.min(x1, i / fps)), '#1F5FBF', 2);
+  }
+
+  function drawOverlay(i) {
+    const canvas = $('#ov');
+    const { g, w, h, dpr } = sizeCanvas(canvas);
+    g.clearRect(0, 0, w, h);
+    if (!ov) return;
+    const [pw, ph] = ov.panel;
+    // the <video> is letterboxed inside the box (object-fit: contain); map onto the same rectangle
+    const k = Math.min(w / (2 * pw), h / ph), ox = (w - 2 * pw * k) / 2, oy = (h - ph * k) / 2;
+    const rp = pts(ov.ref[i]), up = pts(ov.user[i]);
+    const toL = (q) => q && q.map(([x, y, c]) => [ox + x * k, oy + y * k, c]);
+    const toR = (q) => q && q.map(([x, y, c]) => [ox + (pw + x) * k, oy + y * k, c]);
+    const L = toL(rp), Rr = toR(up);
+    const status = R.frames.status[i] || {};
+    const sc = dpr * Math.max(0.8, w / dpr / 1100);
+    const L2 = (q) => q; // ref panel points
+    if (store.layers.ghost && rp && up) {
+      const gp = ghost(rp, up, R.mirrored);
+      if (gp) skeleton(g, toR(gp), { color: C.ref, width: 5, alpha: 0.45, joints: false, scale: sc });
+    }
+    if (store.layers.skeleton) {
+      skeleton(g, L2(L), { color: C.ref, width: 3, scale: sc });
+      skeleton(g, Rr, { color: C.you, width: 3, scale: sc, status });
+    }
+    // the current moment of difference, if the playhead is inside one
+    const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i);
+    const off = Object.entries(status).filter(([, s]) => s !== 'o').map(([id]) => id);
+    if (store.layers.angles && up) {
+      const ids = new Set(ev ? [ev.id, ...ev.also.map((a) => a.id)] : off);
+      for (const id of ids) {
+        const f = feats[id];
+        if (!f) continue;
+        const refId = R.mirrored ? swap(id) : id;
+        const uVal = angleOf(Rr, f), rVal = L ? angleOf(L, feats[refId]) : null;
+        const col = status[id] === 'b' ? C.bad : status[id] === 'w' ? C.warn : C.ink;
+        if (uVal != null) arcFor(g, Rr, f, `${int(uVal)}°`, col, sc);
+        if (rVal != null) arcFor(g, L, feats[refId], `${int(rVal)}°`, C.ref, sc);
+      }
+    }
+    const co = $('#callout');
+    if (ev && up) {
+      const f = feats[ev.id];
+      if (i === ev.peak_i || vid.paused) correction(g, Rr, f, ev.ref, { scale: sc });
+      co.hidden = false;
+      co.className = `callout ${ev.severity}`;
+      co.innerHTML = `<span class="mk ${ev.severity}">${R.events.indexOf(ev) + 1}</span><span class="txt"><b>${cueText(ev.id, ev.dir)}</b>${pair(ev.user, ev.ref)}</span>`;
+    } else co.hidden = true;
+  }
+  function arcFor(g, P, f, text, color, sc) {
+    if (f.kind === 'lean') return leanMark(g, P, text, { color, scale: sc });
+    const [a, b, c] = f.points.map((ix) => P[ix]);
+    angleArc(g, a, b, c, text, { color, scale: sc });
+  }
+
+  function tick() {
+    raf = requestAnimationFrame(tick);
+    if (!vid || vid.readyState < 1) return;
+    const i = frameOf();
+    if (i === cur && vid.paused) return;
+    cur = i;
+    drawOverlay(i);
+    drawTimeline(i);
+    const sc = R.frames.score[i];
+    $('#cap').innerHTML = `<span>${num(i / fps, 2)} s</span><b>${R.frames.rep[i] && sc != null ? num(sc, 1) : '–'}</b>`;
+  }
+
+  render();
+  // open on the first moment of difference: the most informative still for an audience
+  vid.addEventListener('loadeddata', () => { if (R.events.length) showEvent(0); else seekFrame(0); }, { once: true });
+  window.addEventListener('resize', onResize);
+  function onResize() { cur = -1; }
+  raf = requestAnimationFrame(tick);
+  if (R.scores.verdict && R.scores.verdict !== 'none') setTimeout(() => say('score.' + Math.round(R.scores.overall)).then(() => say('verdict.' + R.scores.verdict, { interrupt: false })), 400);
+
+  return {
+    unmount() { cancelAnimationFrame(raf); fit.disconnect(); stopGuide(); vid?.pause(); window.removeEventListener('resize', onResize); },
+    onLang() { render(); cur = -1; },
+    onKey(e) {
+      const k = e.key;
+      if (k === ' ') { e.preventDefault(); toggle(); }
+      else if (k === 'ArrowLeft') { e.preventDefault(); step(e.shiftKey ? -10 : -1); }
+      else if (k === 'ArrowRight') { e.preventDefault(); step(e.shiftKey ? 10 : 1); }
+      else if (k.toLowerCase() === 'n') jumpEvent(1);
+      else if (k.toLowerCase() === 'p') jumpEvent(-1);
+      else if (k.toLowerCase() === 'g') (guide ? stopGuide() : startGuide());
+    },
+  };
+}

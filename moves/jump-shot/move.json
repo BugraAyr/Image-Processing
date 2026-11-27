@@ -1,0 +1,18 @@
+{
+  "order": 1,
+  "name": {"tr": "Sıçrayarak şut", "en": "Jump shot"},
+  "summary": {
+    "tr": "Dizler bükülür, sıçrarken kollar yukarı uzanır, top bileğin hareketiyle bırakılır. Topsuz da yapılabilir.",
+    "en": "Knees bend, the arms extend upwards during the jump and the ball leaves with a flick of the wrist. Works without a ball too."
+  },
+  "key_joints": ["right_elbow", "right_shoulder", "left_knee", "right_knee"],
+  "focus": "full",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {"file": "attempts/teammate-take.mp4",
+     "label": {"tr": "Takım arkadaşı, sahada", "en": "Teammate, on court"},
+     "note": {"tr": "Grubun çekimi (test.mp4), referanstan farklı açıdan", "en": "Group footage (test.mp4), filmed from a different angle than the reference"}}
+  ],
+  "credit": {"text": {"tr": "proje grubunun çekimi (orijinal.mp4)", "en": "recorded by the project group (orijinal.mp4)"}, "url": null, "license": null}
+}

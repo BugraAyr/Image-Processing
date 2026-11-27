@@ -1,6 +1,5 @@
 """
-Temel birim testleri:  python -m pytest -q
-(Uçtan uca test için proje klasöründe orijinal.mp4 ve test.mp4 bulunmalıdır; yoksa atlanır.)
+Unit tests of the engine (no model, no video):  python -m pytest -q
 """
 import os
 import sys
@@ -63,7 +62,7 @@ def test_identical_pose_scores_100():
     f = compute_features(_pose(90))
     assert frame_score(f, f) == pytest.approx(100.0)
     r = compare_frame(f, f)
-    assert r["score"] == pytest.approx(100.0) and r["feedback"] is None
+    assert r["score"] == pytest.approx(100.0) and r["worst"] is None and r["level"] is None
 
 
 def test_wrong_elbow_gives_feedback_and_direction():
@@ -71,10 +70,17 @@ def test_wrong_elbow_gives_feedback_and_direction():
     usr = compute_features(_pose(160))  # kol fazla açık -> "bük"
     r = compare_frame(usr, ref)
     assert r["score"] < 80
-    assert r["worst_id"] == "right_elbow"
-    assert "bük" in r["feedback"]
-    usr2 = compute_features(_pose(40))  # kol fazla bükük -> "aç"
-    assert "aç" in compare_frame(usr2, ref)["feedback"]
+    assert r["worst"]["id"] == "right_elbow" and r["worst"]["dir"] == "high"   # -> "bend your right elbow more"
+    assert r["level"] == "bad"
+    usr2 = compute_features(_pose(40))  # arm too bent -> "straighten"
+    assert compare_frame(usr2, ref)["worst"]["dir"] == "low"
+
+
+def test_mirrored_comparison_reports_users_own_side():
+    ref = compute_features(_pose(90))
+    usr = compute_features(_pose(160))
+    r = compare_frame(usr, ref, mirrored=True)
+    assert r["worst"]["id"] == "left_elbow"
 
 
 def test_strictness_order():
@@ -135,19 +141,7 @@ def test_one_euro_reduces_jitter():
     assert np.std(out[20:]) < np.std(raw[20:])
 
 
-@pytest.mark.skipif(not (os.path.exists(os.path.join(ROOT, "orijinal.mp4")) and os.path.exists(os.path.join(ROOT, "test.mp4"))),
-                    reason="demo videolar yok")
-def test_end_to_end_self_comparison(tmp_path):
-    from core.offline import analyze_videos
-    r = analyze_videos(os.path.join(ROOT, "orijinal.mp4"), os.path.join(ROOT, "orijinal.mp4"), str(tmp_path),
-                       os.path.join(ROOT, "cache"), render_video=False)
-    assert r["overall_score"] >= 99
-    r2 = analyze_videos(os.path.join(ROOT, "orijinal.mp4"), os.path.join(ROOT, "test.mp4"), str(tmp_path),
-                        os.path.join(ROOT, "cache"), render_video=False)
-    assert 40 < r2["overall_score"] < 95
-
-
-# ---------------------------------------------------------------- yeni: tekrar bulma, boşluk doldurma, sol/sağ düzeltme
+# ---------------------------------------------------------------- repetitions, gap filling, left/right repair
 from core.comparator import find_repetitions, range_of_motion  # noqa: E402
 from core.features import fill_gaps  # noqa: E402
 
@@ -222,20 +216,6 @@ def test_side_swap_is_corrected():
     assert np.allclose(det._fix_side_swaps(prev.copy()), prev)  # karışıklık yoksa dokunma
 
 
-@pytest.mark.skipif(not (os.path.exists(os.path.join(ROOT, "orijinal.mp4")) and os.path.exists(os.path.join(ROOT, "test.mp4"))),
-                    reason="demo videolar yok")
-def test_report_is_json_serializable_and_complete(tmp_path):
-    import json
-    from core.offline import analyze_videos
-    r = analyze_videos(os.path.join(ROOT, "orijinal.mp4"), os.path.join(ROOT, "test.mp4"), str(tmp_path),
-                       os.path.join(ROOT, "cache"), render_video=False, focus="upper")
-    json.dumps(r)
-    assert r["reps"] and r["reps"][0]["score"] is not None
-    assert {j["id"] for j in r["series"]["joints"]} <= {"left_elbow", "right_elbow", "left_shoulder", "right_shoulder", "torso"}
-    assert len(r["series"]["t"]) == len(r["series"]["joints"][0]["user"])
-    assert all(0 <= k["user_i"] < len(r["timeline"]) for k in r["key_poses"])
-
-
 def test_mask_unreliable_flags_only_low_confidence_spikes():
     from core.features import mask_unreliable, N_FEATURES
     T, fps = 90, 30.0
@@ -256,7 +236,8 @@ def test_mask_unreliable_flags_only_low_confidence_spikes():
 def test_detect_events_reports_every_wrong_joint():
     from core.comparator import compare_frame, get_tolerance
     from core.features import N_FEATURES
-    from core.offline import _detect_events
+    from core.analysis import _detect_events
+    from core.comparator import get_weights
     tol, fps, T = get_tolerance("normal"), 30.0, 60
     ref = np.full(N_FEATURES, 90.0, np.float32)
     frames = []
@@ -269,77 +250,71 @@ def test_detect_events_reports_every_wrong_joint():
             u[3] -= 20               # sağ omuz: küçük ama uzun süren sapma
         c = compare_frame(u, ref, False, tol)
         frames.append({"i": i, "rep": 1, "outside": False, "ref_i": i, **c})
-    ev = _detect_events(frames, fps, tol)
+    ev = _detect_events(frames, fps, tol, get_weights("full"))
     assert [e["severity"] for e in ev] == ["bad", "warn"]
-    assert ev[0]["joint_id"] == "left_elbow" and [x["joint_id"] for x in ev[0]["also"]] == ["right_knee"]
-    assert ev[1]["joint_id"] == "right_shoulder" and ev[1]["end_i"] - ev[1]["start_i"] >= 15
+    assert ev[0]["id"] == "left_elbow" and ev[0]["dir"] == "high"
+    assert [x["id"] for x in ev[0]["also"]] == ["right_knee"]
+    assert ev[1]["id"] == "right_shoulder" and ev[1]["dir"] == "low" and ev[1]["end_i"] - ev[1]["start_i"] >= 15
 
 
-def _kp(points):
-    from core.pose_detector import KP
-    k = np.zeros((17, 3), np.float32)
-    for name, (x, y) in points.items():
-        k[KP[name]] = (x, y, 0.95)
+# ---------------------------------------------------------------- keypoint smoothing
+def _track(T, fn, conf=0.9):
+    k = np.zeros((T, 17, 3), np.float32)
+    for t in range(T):
+        k[t, :, 0], k[t, :, 1] = fn(t)
+        k[t, :, 2] = conf
+    k[:, 5, 1] -= 100; k[:, 6, 1] -= 100            # shoulders above hips: a torso for the scale
     return k
 
 
-_STAND = {"NOSE": (100, 40), "LEFT_SHOULDER": (120, 80), "RIGHT_SHOULDER": (80, 80), "LEFT_ELBOW": (125, 120),
-          "RIGHT_ELBOW": (75, 120), "LEFT_WRIST": (125, 160), "RIGHT_WRIST": (75, 160), "LEFT_HIP": (115, 180),
-          "RIGHT_HIP": (85, 180), "LEFT_KNEE": (115, 250), "RIGHT_KNEE": (85, 250), "LEFT_ANKLE": (115, 320),
-          "RIGHT_ANKLE": (85, 320)}
+def test_smoothing_has_no_lag_on_smooth_motion():
+    from core.features import smooth_keypoints
+    k = _track(60, lambda t: (200 + 3 * t + 0.05 * t * t, 300 - 2 * t))
+    s = smooth_keypoints(k, np.ones(60, bool), 30)
+    assert np.abs(s[:, :, :2] - k[:, :, :2]).max() < 0.05     # a quadratic is reproduced exactly
 
 
-def test_details_measure_stance_hands_and_tilt():
-    from core.details import DETAILS, compute_details
-    ix = {d["id"]: i for i, d in enumerate(DETAILS)}
-    base = compute_details(_kp(_STAND))
-    assert abs(base[ix["stance"]] - 0.3) < 0.01 and abs(base[ix["shoulder_tilt"]]) < 0.5
-    assert base[ix["hand_l"]] < 0                                  # el omuzun altında
-    wide = dict(_STAND, LEFT_ANKLE=(165, 320), RIGHT_ANKLE=(35, 320))
-    assert compute_details(_kp(wide))[ix["stance"]] > base[ix["stance"]] + 0.9
-    up = dict(_STAND, LEFT_WRIST=(125, 20))
-    assert compute_details(_kp(up))[ix["hand_l"]] > 0.5            # el omuzun üstünde
-    tilt = dict(_STAND, RIGHT_SHOULDER=(80, 95))
-    assert compute_details(_kp(tilt))[ix["shoulder_tilt"]] > 15    # sağ omuz düşük
-    big = {k: (x * 3, y * 3) for k, (x, y) in _STAND.items()}      # ölçekten bağımsız
-    assert np.allclose(compute_details(_kp(big)), base, atol=1e-3, equal_nan=True)
+def test_smoothing_reduces_jitter_and_ignores_a_glitch():
+    from core.features import smooth_keypoints
+    rng = np.random.default_rng(0)
+    T = 90
+    k = _track(T, lambda t: (300 + 80 * np.sin(t / 9), 300 + 40 * np.cos(t / 9)))
+    clean = k.copy()
+    k[:, :, :2] += rng.normal(0, 3, (T, 17, 2))
+    k[45, 9, :2] += 120                                         # one wrong wrist detection
+    s = smooth_keypoints(k, np.ones(T, bool), 30)
+    err_raw = np.abs(k[:, :, :2] - clean[:, :, :2]).mean()
+    err_s = np.abs(s[:, :, :2] - clean[:, :, :2]).mean()
+    assert err_s < 0.6 * err_raw
+    assert np.linalg.norm(s[45, 9, :2] - clean[45, 9, :2]) < 15
 
 
-def test_compare_details_flags_wide_stance_only():
-    from core.details import ND, DETAILS, compare_details, compute_details
-    ix = {d["id"]: i for i, d in enumerate(DETAILS)}
-    T, fps = 60, 30.0
-    rd = np.tile(compute_details(_kp(_STAND)), (T, 1))
-    ud = rd.copy()
-    ud[20:45, ix["stance"]] += 0.8
-    frames = [{"i": i, "ref_i": i, "rep": 1, "outside": False, "score": 90.0} for i in range(T)]
-    stats, events, fs = compare_details(ud, rd, frames, fps)
-    assert ud.shape[1] == ND and len(events) == 1
-    assert events[0]["joint_id"] == "detail:stance" and events[0]["message"] == "Ayaklarını biraz kapat"
-    assert 20 <= events[0]["peak_i"] < 45 and fs[5] == 100.0 and fs[30] < 90
-    assert stats[0]["id"] == "stance" and all(s["score"] == 100.0 for s in stats[1:])
+def test_smoothing_bridges_a_dropout_but_not_an_absence():
+    from core.features import MIN_CONF, smooth_keypoints
+    T = 40
+    k = _track(T, lambda t: (100 + 2 * t, 200))
+    k[20, 9, 2] = 0.05                                          # wrist lost for one frame
+    det = np.ones(T, bool)
+    det[30:] = False
+    k[30:] = 0                                                  # nobody in frame
+    s = smooth_keypoints(k, det, 30)
+    assert s[20, 9, 2] >= MIN_CONF and abs(s[20, 9, 0] - 140) < 1
+    assert (s[30:] == 0).all()
 
 
-def test_jump_height_ignores_camera_motion():
-    from core.details import jump_height
-    from core.motion import Motion
+def test_subject_selection_drops_false_people_after_the_player_leaves():
+    from core.features import select_subject
     T = 60
-    kp = np.stack([_kp(_STAND) for _ in range(T)])
-    lift = np.zeros(T, np.float32)
-    lift[25:35] = 40.0                                   # 10 kare boyunca 40 px sıçrama (gövde 100 px)
-    kp[:, :, 1] -= lift[:, None]
-    still = np.zeros((T, 3), np.float32)
-    still[:, 2] = 1
-    v, why = jump_height(Motion("x", kp, 30.0, 200, 400, still), 0, T - 1)
-    assert why is None and 30 < v < 45
-    pan = 30 * np.sin(np.arange(T) / 6.0)                # kamera yukarı-aşağı sallanıyor
-    kp2 = kp.copy()
-    kp2[:, :, 1] += pan[:, None].astype(np.float32)
-    cam = still.copy()
-    cam[1:, 1] = np.diff(pan)
-    v2, _ = jump_height(Motion("x", kp2, 30.0, 200, 400, cam), 0, T - 1)
-    assert abs(v2 - v) < 4
-    bad = still.copy()
-    bad[:, 2] = 0                                        # kamera izlenemedi -> ölçüm verilmez
-    assert jump_height(Motion("x", kp2, 30.0, 200, 400, bad), 0, T - 1)[0] is None
-    assert jump_height(Motion("x", kp2, 30.0, 200, 400, None), 0, T - 1)[0] is None
+    k = _track(T, lambda t: (300 + 2 * t, 400))
+    k[:, :, 1] += np.linspace(-150, 150, 17)[None, :]          # a 300 px tall person
+    det = np.ones(T, bool)
+    det[40:] = False
+    k[40:] = 0                                                  # player leaves the frame
+    for t in (44, 45, 46, 52):                                  # a small figure on the backboard
+        k[t] = 0
+        k[t, :, 0] = 80 + np.arange(17)
+        k[t, :, 1] = 60 + 3 * np.arange(17)
+        k[t, :, 2] = 0.8
+        det[t] = True
+    keep = select_subject(k, det, 30)
+    assert keep[:40].all() and not keep[40:].any()

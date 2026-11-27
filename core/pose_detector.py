@@ -1,4 +1,5 @@
 import os
+import time
 
 import cv2
 import numpy as np
@@ -21,14 +22,16 @@ SKELETON_PAIRS = [
 ]
 
 
-MODEL_FILES = {"fast": "yolov8n-pose.pt", "accurate": "yolov8s-pose.pt"}
+# fast: live camera (speed first); accurate: recorded video, detected once and cached
+MODEL_FILES = {"fast": "yolov8n-pose.pt", "accurate": "yolov8m-pose.pt"}
+MODEL_NAMES = {"fast": "YOLOv8n-pose", "accurate": "YOLOv8m-pose"}
 _ARM_PAIRS = [(5, 6), (7, 8), (9, 10)]
 _LEG_PAIRS = [(11, 12), (13, 14), (15, 16)]
 
 
 def pick_device():
-    """NVIDIA ekran kartı varsa onu kullanır. (Apple MPS, poz modellerinde hatalı sonuç
-    verebildiği için bilinçli olarak kullanılmaz; Mac'te CPU ile çalışır.)"""
+    """CUDA GPU if available. Apple MPS is deliberately not used: it produced wrong keypoints
+    with the pose models in our tests, so Macs run on CPU."""
     try:
         import torch
         if torch.cuda.is_available():
@@ -40,29 +43,34 @@ def pick_device():
 
 class PoseDetector:
     """
-    YOLOv8-Pose tabanlı vücut duruşu tespiti.
+    YOLOv8-Pose person keypoint detection with three post-processing steps:
 
-    - Karede birden fazla kişi varsa en büyük / bir önceki karedeki kişiye en yakın olanı seçer
-      (arka plandaki seyirciler yerine hareketi yapan kişiyi takip etmek için).
-    - Yüksek çözünürlüklü videoda kişi küçükse, kişinin etrafı kırpılıp ikinci kez analiz edilir
-      (model görüntüyü 640 piksele küçülttüğü için ayrıntı kaybolur; ölçümde hata ~%40 azaldı).
-    - Model bazen bir-iki karede sol/sağ uzvu karıştırır; önceki kareyle tutarlılığa bakılıp düzeltilir.
+    1. Main-person selection: with several people in the frame, keep the largest / the one
+       closest to the previous frame's subject (ignores spectators in the background).
+    2. Crop refinement: in high-resolution video a small person loses detail when the image is
+       downscaled to the 640 px network input, so the region around the person is cropped and
+       inferred a second time (≈40% lower keypoint error in our measurements).
+    3. Left/right swap repair: the model occasionally swaps left and right limbs for a frame;
+       consistency with the previous frame is used to swap them back.
+
+    detect(frame, trace=True) additionally returns every intermediate result, which the
+    "How it works" view renders.
     """
 
-    def __init__(self, model_path=None, conf_threshold=0.35, device=None, quality="fast", refine=True):
+    def __init__(self, model_path=None, conf_threshold=0.35, device=None, quality="accurate", refine=True):
         self.quality = quality if quality in MODEL_FILES else "fast"
         model_path = model_path or MODEL_FILES[self.quality]
-        # Uygulama başka bir klasörden çalıştırılsa da proje içindeki model dosyası kullanılsın
+        # always use the model file inside the project, whatever the working directory
         if not os.path.isabs(model_path):
             cand = os.path.join(_PROJECT_DIR, model_path)
             if os.path.exists(cand) or not os.path.exists(model_path):
-                model_path = cand  # yoksa Ultralytics bu yola indirir
+                model_path = cand  # if missing, Ultralytics downloads it here
         try:
             self.model = YOLO(model_path)
         except Exception as e:
             if self.quality == "fast":
                 raise
-            print(f"[PoseDetector] '{os.path.basename(model_path)}' yüklenemedi ({e}); hızlı modele dönülüyor.")
+            print(f"[PoseDetector] could not load '{os.path.basename(model_path)}' ({e}); falling back to the fast model.")
             self.quality = "fast"
             self.model = YOLO(os.path.join(_PROJECT_DIR, MODEL_FILES["fast"]))
         self.conf_threshold = conf_threshold
@@ -78,7 +86,7 @@ class PoseDetector:
         self._prev_kpts = None
         self._prev_gap = 0
 
-    # ------------------------------------------------------------------ iç yardımcılar
+    # ------------------------------------------------------------------ internals
     def _infer(self, img):
         results = self.model(img, verbose=False, conf=0.25, device=self.device, imgsz=self.imgsz)
         if not results or results[0].keypoints is None or len(results[0].keypoints) == 0:
@@ -100,7 +108,7 @@ class PoseDetector:
         return np.array([vis[:, 0].min(), vis[:, 1].min(), vis[:, 0].max(), vis[:, 1].max()])
 
     def _fix_side_swaps(self, k):
-        """Kol ve bacak etiketleri önceki kareye göre aniden yer değiştirdiyse geri çevirir."""
+        """Swap arm/leg labels back if they flipped relative to the previous frame."""
         p = self._prev_kpts
         if p is None or self._prev_gap > 3:
             return k
@@ -123,16 +131,20 @@ class PoseDetector:
                 k[idx] = k[swp]
         return k
 
-    # ------------------------------------------------------------------ ana işlev
-    def detect(self, frame):
+    # ------------------------------------------------------------------ main entry point
+    def detect(self, frame, trace=False):
         """
-        Ana kişinin anahtar noktalarını döndürür.
-        Dönüş: (17, 3) numpy dizisi [x_px, y_px, conf] veya kişi yoksa None.
+        Keypoints of the main person: (17, 3) array [x_px, y_px, conf], or None.
+        With trace=True returns (kpts, info) where info holds all intermediate results.
         """
+        info = {"candidates": [], "chosen": None, "refine": None, "swap_fixed": False, "ms": {}} if trace else None
+        t0 = time.perf_counter()
         kpts_all, boxes = self._infer(frame)
+        if trace:
+            info["ms"]["first_pass"] = round((time.perf_counter() - t0) * 1000, 1)
         if kpts_all is None:
             self._prev_gap += 1
-            return None
+            return (None, info) if trace else None
         h, w = frame.shape[:2]
         best, best_score = None, -1e9
         for i, k in enumerate(kpts_all):
@@ -141,28 +153,39 @@ class PoseDetector:
                 continue
             x1, y1, x2, y2 = bx
             area = max(1.0, (x2 - x1) * (y2 - y1)) / (w * h)
-            score = area * 10 + float(k[:, 2].mean())
+            mean_conf = float(k[:, 2].mean())
+            score = area * 10 + mean_conf
+            dist = 0.0
             if self._prev_center is not None:
                 cx, cy = (x1 + x2) / 2 / w, (y1 + y2) / 2 / h
-                score -= np.hypot(cx - self._prev_center[0], cy - self._prev_center[1]) * 3
+                dist = float(np.hypot(cx - self._prev_center[0], cy - self._prev_center[1]))
+                score -= dist * 3
+            if trace:
+                info["candidates"].append({"box": [round(float(v), 1) for v in bx], "area": round(float(area), 4),
+                                           "mean_conf": round(mean_conf, 3), "dist": round(dist, 3),
+                                           "score": round(float(score), 3), "kpts": _r(k)})
             if score > best_score:
                 best, best_score = (k, (x1, y1, x2, y2)), score
+                if trace:
+                    info["chosen"] = len(info["candidates"]) - 1
         if best is None:
             self._prev_gap += 1
-            return None
+            return (None, info) if trace else None
         k, (x1, y1, x2, y2) = best
         self._prev_center = ((x1 + x2) / 2 / w, (y1 + y2) / 2 / h)
 
-        # ---- yüksek çözünürlükte küçük görünen kişi: kırpıp yeniden analiz et
+        # ---- small person in a high-resolution frame: crop around them and infer again
         if self.refine and max(h, w) > self.imgsz * 1.25:
             side = max(x2 - x1, y2 - y1) * 1.6
             if 32 < side < max(h, w) * 0.8:
                 cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
                 X1, Y1 = int(max(0, cx - side / 2)), int(max(0, cy - side / 2))
                 X2, Y2 = int(min(w, cx + side / 2)), int(min(h, cy + side / 2))
+                t1 = time.perf_counter()
                 k2_all, b2 = self._infer(frame[Y1:Y2, X1:X2])
+                accepted = False
                 if k2_all is not None:
-                    # kırpılmış görüntüde, ilk geçişteki kişiye en yakın olanı al
+                    # in the crop, take the person closest to the first-pass subject
                     j_best, d_best = None, 1e9
                     for j, kk in enumerate(k2_all):
                         bb = self._box(kk, b2, j)
@@ -176,36 +199,34 @@ class PoseDetector:
                         k = k2_all[j_best].copy()
                         k[:, 0] += X1
                         k[:, 1] += Y1
+                        accepted = True
+                if trace:
+                    info["ms"]["refine_pass"] = round((time.perf_counter() - t1) * 1000, 1)
+                    info["refine"] = {"crop": [X1, Y1, X2, Y2], "accepted": accepted}
 
-        k = self._fix_side_swaps(k.astype(np.float32))
-        self._prev_kpts = k
+        k = k.astype(np.float32)
+        fixed = self._fix_side_swaps(k)
+        if trace:
+            info["swap_fixed"] = fixed is not k
+            info["ms"]["total"] = round((time.perf_counter() - t0) * 1000, 1)
+        self._prev_kpts = fixed
         self._prev_gap = 0
-        return k
-
-    # --- Eski API ile uyumluluk (coach.py / evaluator.py) ---
-    def find_pose(self, frame):
-        h, w = frame.shape[:2]
-        kpts = self.detect(frame)
-        landmarks = {}
-        if kpts is not None:
-            for idx, name in enumerate(COCO_KEYPOINTS):
-                x, y, c = kpts[idx]
-                if c >= self.conf_threshold:
-                    landmarks[name] = (float(x / w), float(y / h), 0.0, float(c))
-        return landmarks, kpts
-
-    def draw_skeleton(self, frame, raw_keypoints):
-        if raw_keypoints is None:
-            return frame
-        for a, b in SKELETON_PAIRS:
-            x1, y1, c1 = raw_keypoints[a]
-            x2, y2, c2 = raw_keypoints[b]
-            if c1 >= self.conf_threshold and c2 >= self.conf_threshold:
-                cv2.line(frame, (int(x1), int(y1)), (int(x2), int(y2)), (240, 240, 240), 2, cv2.LINE_AA)
-        for x, y, c in raw_keypoints:
-            if c >= self.conf_threshold:
-                cv2.circle(frame, (int(x), int(y)), 4, (0, 255, 255), -1)
-        return frame
+        return (fixed, info) if trace else fixed
 
     def close(self):
         pass
+
+
+def _r(k):
+    return [[round(float(x), 1), round(float(y), 1), round(float(c), 3)] for x, y, c in k]
+
+
+def letterbox(img, size=640, color=(114, 114, 114)):
+    """The network input exactly as YOLO prepares it: scale the long side to `size`, pad the rest."""
+    h, w = img.shape[:2]
+    s = size / max(h, w)
+    nh, nw = int(round(h * s)), int(round(w * s))
+    out = np.full((size, size, 3), color, np.uint8)
+    top, left = (size - nh) // 2, (size - nw) // 2
+    out[top:top + nh, left:left + nw] = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    return out, {"scale": round(s, 4), "pad": [left, top], "resized": [nw, nh], "size": size}

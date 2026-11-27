@@ -1,0 +1,691 @@
+{
+ "engine": "voxcpm2",
+ "voice": "VoxCPM2, designed voice tr/3 (cb34cbb5d0)",
+ "clips": {
+  "count.1": {
+   "file": "count.1.mp3",
+   "text": "Bir",
+   "sig": "0da53f0ebc"
+  },
+  "count.2": {
+   "file": "count.2.mp3",
+   "text": "İki",
+   "sig": "cf8f2a1ac3"
+  },
+  "count.3": {
+   "file": "count.3.mp3",
+   "text": "Üç",
+   "sig": "a5e5faca6e"
+  },
+  "count.go": {
+   "file": "count.go.mp3",
+   "text": "Başla",
+   "sig": "52c5c0989d"
+  },
+  "cue.left_elbow.high": {
+   "file": "cue.left_elbow.high.mp3",
+   "text": "Sol dirseğini daha fazla bük",
+   "sig": "885a06e6bd"
+  },
+  "cue.left_elbow.low": {
+   "file": "cue.left_elbow.low.mp3",
+   "text": "Sol kolunu daha fazla uzat",
+   "sig": "a6214475e4"
+  },
+  "cue.left_hip.high": {
+   "file": "cue.left_hip.high.mp3",
+   "text": "Sol kalçandan daha fazla bükül",
+   "sig": "692267105e"
+  },
+  "cue.left_hip.low": {
+   "file": "cue.left_hip.low.mp3",
+   "text": "Sol kalçanı biraz aç",
+   "sig": "2a6401cf06"
+  },
+  "cue.left_knee.high": {
+   "file": "cue.left_knee.high.mp3",
+   "text": "Sol dizini daha fazla bük",
+   "sig": "1e7c60890f"
+  },
+  "cue.left_knee.low": {
+   "file": "cue.left_knee.low.mp3",
+   "text": "Sol dizini biraz düzleştir",
+   "sig": "04642f4784"
+  },
+  "cue.left_shoulder.high": {
+   "file": "cue.left_shoulder.high.mp3",
+   "text": "Sol kolunu biraz indir",
+   "sig": "7c11b4a441"
+  },
+  "cue.left_shoulder.low": {
+   "file": "cue.left_shoulder.low.mp3",
+   "text": "Sol kolunu daha yukarı kaldır",
+   "sig": "8a5c3602be"
+  },
+  "cue.right_elbow.high": {
+   "file": "cue.right_elbow.high.mp3",
+   "text": "Sağ dirseğini daha fazla bük",
+   "sig": "c603891342"
+  },
+  "cue.right_elbow.low": {
+   "file": "cue.right_elbow.low.mp3",
+   "text": "Sağ kolunu daha fazla uzat",
+   "sig": "b657adcb3d"
+  },
+  "cue.right_hip.high": {
+   "file": "cue.right_hip.high.mp3",
+   "text": "Sağ kalçandan daha fazla bükül",
+   "sig": "5847d52977"
+  },
+  "cue.right_hip.low": {
+   "file": "cue.right_hip.low.mp3",
+   "text": "Sağ kalçanı biraz aç",
+   "sig": "bc9177e263"
+  },
+  "cue.right_knee.high": {
+   "file": "cue.right_knee.high.mp3",
+   "text": "Sağ dizini daha fazla bük",
+   "sig": "f607e16873"
+  },
+  "cue.right_knee.low": {
+   "file": "cue.right_knee.low.mp3",
+   "text": "Sağ dizini biraz düzleştir",
+   "sig": "1aceda1b2c"
+  },
+  "cue.right_shoulder.high": {
+   "file": "cue.right_shoulder.high.mp3",
+   "text": "Sağ kolunu biraz indir",
+   "sig": "64c31c9f65"
+  },
+  "cue.right_shoulder.low": {
+   "file": "cue.right_shoulder.low.mp3",
+   "text": "Sağ kolunu daha yukarı kaldır",
+   "sig": "2bb4760c0e"
+  },
+  "cue.torso.high": {
+   "file": "cue.torso.high.mp3",
+   "text": "Gövdeni daha dik tut",
+   "sig": "3ec861d662"
+  },
+  "cue.torso.low": {
+   "file": "cue.torso.low.mp3",
+   "text": "Gövdeni biraz daha öne eğ",
+   "sig": "36feb4ed4a"
+  },
+  "hint.center": {
+   "file": "hint.center.mp3",
+   "text": "Kadrajın ortasına geç",
+   "sig": "bd81e9c748"
+  },
+  "hint.show_feet": {
+   "file": "hint.show_feet.mp3",
+   "text": "Biraz geri çekil, ayakların görünmüyor",
+   "sig": "1facf512ac"
+  },
+  "hint.show_head": {
+   "file": "hint.show_head.mp3",
+   "text": "Başın ve omuzların da görünsün",
+   "sig": "7659ecd2a6"
+  },
+  "hint.step_back": {
+   "file": "hint.step_back.mp3",
+   "text": "Biraz geri çekil, bacakların görünmüyor",
+   "sig": "53e0041397"
+  },
+  "hint.step_closer": {
+   "file": "hint.step_closer.mp3",
+   "text": "Kameraya biraz yaklaş",
+   "sig": "1c68872065"
+  },
+  "hint.step_in": {
+   "file": "hint.step_in.mp3",
+   "text": "Kameranın karşısına geç, tüm vücudun görünsün",
+   "sig": "0bba1b5f39"
+  },
+  "live.done": {
+   "file": "live.done.mp3",
+   "text": "Deneme bitti, analiz başlıyor",
+   "sig": "6e3b2ffbb5"
+  },
+  "live.ready": {
+   "file": "live.ready.mp3",
+   "text": "Hazır ol",
+   "sig": "8dc6cf1d13"
+  },
+  "replay.end": {
+   "file": "replay.end.mp3",
+   "text": "İnceleme bitti",
+   "sig": "1fb28e980a"
+  },
+  "replay.start": {
+   "file": "replay.start.mp3",
+   "text": "Fark anlarını sırayla inceleyelim",
+   "sig": "cf3c017bf1"
+  },
+  "score.0": {
+   "file": "score.0.mp3",
+   "text": "Skorun 0",
+   "sig": "53713db1c9"
+  },
+  "score.1": {
+   "file": "score.1.mp3",
+   "text": "Skorun 1",
+   "sig": "4505b70bfb"
+  },
+  "score.10": {
+   "file": "score.10.mp3",
+   "text": "Skorun 10",
+   "sig": "a200391c16"
+  },
+  "score.100": {
+   "file": "score.100.mp3",
+   "text": "Skorun 100",
+   "sig": "bb3c2d2c94"
+  },
+  "score.11": {
+   "file": "score.11.mp3",
+   "text": "Skorun 11",
+   "sig": "9ff5222d4f"
+  },
+  "score.12": {
+   "file": "score.12.mp3",
+   "text": "Skorun 12",
+   "sig": "b8b7b62df5"
+  },
+  "score.13": {
+   "file": "score.13.mp3",
+   "text": "Skorun 13",
+   "sig": "b7171fd217"
+  },
+  "score.14": {
+   "file": "score.14.mp3",
+   "text": "Skorun 14",
+   "sig": "fab25ca27e"
+  },
+  "score.15": {
+   "file": "score.15.mp3",
+   "text": "Skorun 15",
+   "sig": "d3a48c0be8"
+  },
+  "score.16": {
+   "file": "score.16.mp3",
+   "text": "Skorun 16",
+   "sig": "38583dca2d"
+  },
+  "score.17": {
+   "file": "score.17.mp3",
+   "text": "Skorun 17",
+   "sig": "d3f378da73"
+  },
+  "score.18": {
+   "file": "score.18.mp3",
+   "text": "Skorun 18",
+   "sig": "d6d3475098"
+  },
+  "score.19": {
+   "file": "score.19.mp3",
+   "text": "Skorun 19",
+   "sig": "2bcaf08f2b"
+  },
+  "score.2": {
+   "file": "score.2.mp3",
+   "text": "Skorun 2",
+   "sig": "a8ffbea74e"
+  },
+  "score.20": {
+   "file": "score.20.mp3",
+   "text": "Skorun 20",
+   "sig": "aa02439508"
+  },
+  "score.21": {
+   "file": "score.21.mp3",
+   "text": "Skorun 21",
+   "sig": "f52c9d6358"
+  },
+  "score.22": {
+   "file": "score.22.mp3",
+   "text": "Skorun 22",
+   "sig": "2b335553a9"
+  },
+  "score.23": {
+   "file": "score.23.mp3",
+   "text": "Skorun 23",
+   "sig": "03b850c9c5"
+  },
+  "score.24": {
+   "file": "score.24.mp3",
+   "text": "Skorun 24",
+   "sig": "e8ae71134e"
+  },
+  "score.25": {
+   "file": "score.25.mp3",
+   "text": "Skorun 25",
+   "sig": "29197c1732"
+  },
+  "score.26": {
+   "file": "score.26.mp3",
+   "text": "Skorun 26",
+   "sig": "187cdef8d1"
+  },
+  "score.27": {
+   "file": "score.27.mp3",
+   "text": "Skorun 27",
+   "sig": "799c05a19d"
+  },
+  "score.28": {
+   "file": "score.28.mp3",
+   "text": "Skorun 28",
+   "sig": "4f05ff7f5d"
+  },
+  "score.29": {
+   "file": "score.29.mp3",
+   "text": "Skorun 29",
+   "sig": "6f1e32ea09"
+  },
+  "score.3": {
+   "file": "score.3.mp3",
+   "text": "Skorun 3",
+   "sig": "9537f658e1"
+  },
+  "score.30": {
+   "file": "score.30.mp3",
+   "text": "Skorun 30",
+   "sig": "1afa7b1e02"
+  },
+  "score.31": {
+   "file": "score.31.mp3",
+   "text": "Skorun 31",
+   "sig": "8af887065b"
+  },
+  "score.32": {
+   "file": "score.32.mp3",
+   "text": "Skorun 32",
+   "sig": "b1c21f2e1c"
+  },
+  "score.33": {
+   "file": "score.33.mp3",
+   "text": "Skorun 33",
+   "sig": "238c269ba1"
+  },
+  "score.34": {
+   "file": "score.34.mp3",
+   "text": "Skorun 34",
+   "sig": "1d91c97981"
+  },
+  "score.35": {
+   "file": "score.35.mp3",
+   "text": "Skorun 35",
+   "sig": "abd4874c46"
+  },
+  "score.36": {
+   "file": "score.36.mp3",
+   "text": "Skorun 36",
+   "sig": "a3562bc54b"
+  },
+  "score.37": {
+   "file": "score.37.mp3",
+   "text": "Skorun 37",
+   "sig": "f6f784172f"
+  },
+  "score.38": {
+   "file": "score.38.mp3",
+   "text": "Skorun 38",
+   "sig": "c2aa9149a8"
+  },
+  "score.39": {
+   "file": "score.39.mp3",
+   "text": "Skorun 39",
+   "sig": "83ec4e6bea"
+  },
+  "score.4": {
+   "file": "score.4.mp3",
+   "text": "Skorun 4",
+   "sig": "d4cc04b1d9"
+  },
+  "score.40": {
+   "file": "score.40.mp3",
+   "text": "Skorun 40",
+   "sig": "da471c7bdb"
+  },
+  "score.41": {
+   "file": "score.41.mp3",
+   "text": "Skorun 41",
+   "sig": "9480379220"
+  },
+  "score.42": {
+   "file": "score.42.mp3",
+   "text": "Skorun 42",
+   "sig": "8a2f3ab158"
+  },
+  "score.43": {
+   "file": "score.43.mp3",
+   "text": "Skorun 43",
+   "sig": "9b0c544d0e"
+  },
+  "score.44": {
+   "file": "score.44.mp3",
+   "text": "Skorun 44",
+   "sig": "fde7bf07f4"
+  },
+  "score.45": {
+   "file": "score.45.mp3",
+   "text": "Skorun 45",
+   "sig": "45b598d1b1"
+  },
+  "score.46": {
+   "file": "score.46.mp3",
+   "text": "Skorun 46",
+   "sig": "747e12c9a7"
+  },
+  "score.47": {
+   "file": "score.47.mp3",
+   "text": "Skorun 47",
+   "sig": "700881c05f"
+  },
+  "score.48": {
+   "file": "score.48.mp3",
+   "text": "Skorun 48",
+   "sig": "6cf822c0c1"
+  },
+  "score.49": {
+   "file": "score.49.mp3",
+   "text": "Skorun 49",
+   "sig": "04e2c2052b"
+  },
+  "score.5": {
+   "file": "score.5.mp3",
+   "text": "Skorun 5",
+   "sig": "ba0a078978"
+  },
+  "score.50": {
+   "file": "score.50.mp3",
+   "text": "Skorun 50",
+   "sig": "2338dec1d5"
+  },
+  "score.51": {
+   "file": "score.51.mp3",
+   "text": "Skorun 51",
+   "sig": "2ef2f9b804"
+  },
+  "score.52": {
+   "file": "score.52.mp3",
+   "text": "Skorun 52",
+   "sig": "e22b673573"
+  },
+  "score.53": {
+   "file": "score.53.mp3",
+   "text": "Skorun 53",
+   "sig": "6e8880b75b"
+  },
+  "score.54": {
+   "file": "score.54.mp3",
+   "text": "Skorun 54",
+   "sig": "2c7c19cfe3"
+  },
+  "score.55": {
+   "file": "score.55.mp3",
+   "text": "Skorun 55",
+   "sig": "72e7223075"
+  },
+  "score.56": {
+   "file": "score.56.mp3",
+   "text": "Skorun 56",
+   "sig": "9c595718cf"
+  },
+  "score.57": {
+   "file": "score.57.mp3",
+   "text": "Skorun 57",
+   "sig": "b694be84b1"
+  },
+  "score.58": {
+   "file": "score.58.mp3",
+   "text": "Skorun 58",
+   "sig": "3ca3c6f254"
+  },
+  "score.59": {
+   "file": "score.59.mp3",
+   "text": "Skorun 59",
+   "sig": "cf40af8213"
+  },
+  "score.6": {
+   "file": "score.6.mp3",
+   "text": "Skorun 6",
+   "sig": "1a94ec7e08"
+  },
+  "score.60": {
+   "file": "score.60.mp3",
+   "text": "Skorun 60",
+   "sig": "7f99f9a83b"
+  },
+  "score.61": {
+   "file": "score.61.mp3",
+   "text": "Skorun 61",
+   "sig": "3db1d1a7e3"
+  },
+  "score.62": {
+   "file": "score.62.mp3",
+   "text": "Skorun 62",
+   "sig": "2fce161490"
+  },
+  "score.63": {
+   "file": "score.63.mp3",
+   "text": "Skorun 63",
+   "sig": "ade7af456f"
+  },
+  "score.64": {
+   "file": "score.64.mp3",
+   "text": "Skorun 64",
+   "sig": "594503827a"
+  },
+  "score.65": {
+   "file": "score.65.mp3",
+   "text": "Skorun 65",
+   "sig": "601137d430"
+  },
+  "score.66": {
+   "file": "score.66.mp3",
+   "text": "Skorun 66",
+   "sig": "91e9f17b3a"
+  },
+  "score.67": {
+   "file": "score.67.mp3",
+   "text": "Skorun 67",
+   "sig": "a7bd285c66"
+  },
+  "score.68": {
+   "file": "score.68.mp3",
+   "text": "Skorun 68",
+   "sig": "3033977001"
+  },
+  "score.69": {
+   "file": "score.69.mp3",
+   "text": "Skorun 69",
+   "sig": "3ccf74f1bd"
+  },
+  "score.7": {
+   "file": "score.7.mp3",
+   "text": "Skorun 7",
+   "sig": "680bcdf79c"
+  },
+  "score.70": {
+   "file": "score.70.mp3",
+   "text": "Skorun 70",
+   "sig": "b6d9fc1e4b"
+  },
+  "score.71": {
+   "file": "score.71.mp3",
+   "text": "Skorun 71",
+   "sig": "0215cb69f6"
+  },
+  "score.72": {
+   "file": "score.72.mp3",
+   "text": "Skorun 72",
+   "sig": "04b775be09"
+  },
+  "score.73": {
+   "file": "score.73.mp3",
+   "text": "Skorun 73",
+   "sig": "21947e6df3"
+  },
+  "score.74": {
+   "file": "score.74.mp3",
+   "text": "Skorun 74",
+   "sig": "75214a7ecf"
+  },
+  "score.75": {
+   "file": "score.75.mp3",
+   "text": "Skorun 75",
+   "sig": "03c97170aa"
+  },
+  "score.76": {
+   "file": "score.76.mp3",
+   "text": "Skorun 76",
+   "sig": "e72d8894ef"
+  },
+  "score.77": {
+   "file": "score.77.mp3",
+   "text": "Skorun 77",
+   "sig": "441ae21370"
+  },
+  "score.78": {
+   "file": "score.78.mp3",
+   "text": "Skorun 78",
+   "sig": "38b31cece2"
+  },
+  "score.79": {
+   "file": "score.79.mp3",
+   "text": "Skorun 79",
+   "sig": "6eb742c5a4"
+  },
+  "score.8": {
+   "file": "score.8.mp3",
+   "text": "Skorun 8",
+   "sig": "d5683c761d"
+  },
+  "score.80": {
+   "file": "score.80.mp3",
+   "text": "Skorun 80",
+   "sig": "7f17dc2745"
+  },
+  "score.81": {
+   "file": "score.81.mp3",
+   "text": "Skorun 81",
+   "sig": "d3f08930fc"
+  },
+  "score.82": {
+   "file": "score.82.mp3",
+   "text": "Skorun 82",
+   "sig": "59017f74ee"
+  },
+  "score.83": {
+   "file": "score.83.mp3",
+   "text": "Skorun 83",
+   "sig": "d722521dab"
+  },
+  "score.84": {
+   "file": "score.84.mp3",
+   "text": "Skorun 84",
+   "sig": "928629beb7"
+  },
+  "score.85": {
+   "file": "score.85.mp3",
+   "text": "Skorun 85",
+   "sig": "fbc33c4300"
+  },
+  "score.86": {
+   "file": "score.86.mp3",
+   "text": "Skorun 86",
+   "sig": "0eb6d76a6d"
+  },
+  "score.87": {
+   "file": "score.87.mp3",
+   "text": "Skorun 87",
+   "sig": "5bb5b5cf4d"
+  },
+  "score.88": {
+   "file": "score.88.mp3",
+   "text": "Skorun 88",
+   "sig": "dd5eb5af1f"
+  },
+  "score.89": {
+   "file": "score.89.mp3",
+   "text": "Skorun 89",
+   "sig": "d855272f51"
+  },
+  "score.9": {
+   "file": "score.9.mp3",
+   "text": "Skorun 9",
+   "sig": "ccec1240b5"
+  },
+  "score.90": {
+   "file": "score.90.mp3",
+   "text": "Skorun 90",
+   "sig": "c7bffec071"
+  },
+  "score.91": {
+   "file": "score.91.mp3",
+   "text": "Skorun 91",
+   "sig": "a94151d4fb"
+  },
+  "score.92": {
+   "file": "score.92.mp3",
+   "text": "Skorun 92",
+   "sig": "2f59f6a0e7"
+  },
+  "score.93": {
+   "file": "score.93.mp3",
+   "text": "Skorun 93",
+   "sig": "556f8c37df"
+  },
+  "score.94": {
+   "file": "score.94.mp3",
+   "text": "Skorun 94",
+   "sig": "451d1420cb"
+  },
+  "score.95": {
+   "file": "score.95.mp3",
+   "text": "Skorun 95",
+   "sig": "0b16cea474"
+  },
+  "score.96": {
+   "file": "score.96.mp3",
+   "text": "Skorun 96",
+   "sig": "e3bda24135"
+  },
+  "score.97": {
+   "file": "score.97.mp3",
+   "text": "Skorun 97",
+   "sig": "e525c4662b"
+  },
+  "score.98": {
+   "file": "score.98.mp3",
+   "text": "Skorun 98",
+   "sig": "de091d3f45"
+  },
+  "score.99": {
+   "file": "score.99.mp3",
+   "text": "Skorun 99",
+   "sig": "ba1b3a525a"
+  },
+  "verdict.excellent": {
+   "file": "verdict.excellent.mp3",
+   "text": "Mükemmel. Hareketi referansa çok yakın yaptın.",
+   "sig": "0a4bca38dc"
+  },
+  "verdict.fair": {
+   "file": "verdict.fair.mp3",
+   "text": "Geliştirilmeli. Bazı bölümlerde belirgin farklar var.",
+   "sig": "67feddeb03"
+  },
+  "verdict.good": {
+   "file": "verdict.good.mp3",
+   "text": "İyi. Hareket büyük ölçüde doğru, küçük farklar var.",
+   "sig": "4fd5bbdf7f"
+  },
+  "verdict.poor": {
+   "file": "verdict.poor.mp3",
+   "text": "Hareket referanstan önemli ölçüde farklı.",
+   "sig": "2098e12be3"
+  }
+ }
+}

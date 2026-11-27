@@ -9,7 +9,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-python -c "import flask, ultralytics, cv2, imageio_ffmpeg, reportlab" >nul 2>nul
+python -c "import flask, ultralytics, cv2, imageio_ffmpeg" >nul 2>nul
 if errorlevel 1 (
   echo Gerekli paketler kuruluyor, bu ilk seferde birkac dakika surebilir...
   python -m pip install -r requirements.txt
@@ -18,6 +18,10 @@ if errorlevel 1 (
     pause
     exit /b 1
   )
+)
+if not exist "moves\set-shot\reference.mp4" (
+  echo Ornek hareket videolari indiriliyor...
+  python tools\fetch_moves.py
 )
 python app.py
 pause

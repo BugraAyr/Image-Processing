@@ -1,16 +1,30 @@
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-.Python
-env/
+.venv/
 venv/
-*.pt
+env/
 .vscode/
 .idea/
 .pytest_cache/
+*.pt
+
+# generated at runtime
 cache/
 results/
+uploads/
+recordings/
 videos/
+
+# stock clips are downloaded by tools/fetch_moves.py (their license allows use, not redistribution)
+moves/.downloads/
+moves/**/*.mp4
+!moves/jump-shot/**/*.mp4
 Claude outputs/
-.venv/
+
+# voice studio work files (design takes)
+build/
+
+# macOS, and the voice studio hand-off archives (their content is unpacked into static/audio/)
+.DS_Store
+voice_job.zip
+voice_pack.zip

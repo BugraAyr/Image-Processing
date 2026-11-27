@@ -1,8 +1,9 @@
 """
-Referans hareket ile kullanıcı hareketini karşılaştıran motor.
+The engine that compares the user's movement with the reference movement.
 
-- compare_frame: tek bir kullanıcı pozunu tek bir referans pozuyla kıyaslar (eklem bazlı puan + uyarı)
-- dtw_align:     iki hareket dizisini zaman olarak hizalar (biri daha hızlı/yavaş yapsa bile)
+- compare_frame:    one user pose vs one reference pose (per-joint score + correction direction)
+- dtw_align:        aligns two movement sequences in time (even if one is faster or slower)
+- find_repetitions: subsequence DTW, finds every repetition of the reference in the user sequence
 """
 from collections import namedtuple
 
@@ -10,26 +11,25 @@ import numpy as np
 
 from core.features import FEATURES, FEATURE_WEIGHTS, N_FEATURES
 
-# Açı farkı eşikleri (derece)
-#   ok   : bu farka kadar "doğru" kabul edilir
-#   warn : bu farka kadar "küçük hata" (sarı), üzeri "hatalı" (kırmızı)
-#   zero : bu fark ve üzeri eklem puanı 0
+# Angle-difference thresholds (degrees)
+#   ok   : up to this difference the joint counts as correct
+#   warn : up to this difference it is a small deviation, above it an error
+#   zero : from this difference on the joint scores 0
 Tolerance = namedtuple("Tolerance", "ok warn zero")
-# AIFit (CVPR'21) yaklaşımındaki "strictness" parametresi gibi: seviye ve poz tahmin
-# doğruluğuna göre geri bildirimin ne kadar katı olacağı ayarlanabilir.
+# Like the "strictness" parameter of AIFit (CVPR'21): how strict the feedback is can be tuned to the
+# user's level and to the accuracy of pose estimation.
 TOLERANCES = {
-    "easy": Tolerance(18.0, 38.0, 65.0),    # Başlangıç
+    "easy": Tolerance(18.0, 38.0, 65.0),    # beginner
     "normal": Tolerance(12.0, 28.0, 50.0),  # Orta
-    "hard": Tolerance(8.0, 20.0, 38.0),     # İleri
+    "hard": Tolerance(8.0, 20.0, 38.0),     # advanced
 }
 DEFAULT_TOL = TOLERANCES["normal"]
-TOL_OK, TOL_WARN, ZERO_AT = DEFAULT_TOL  # geriye dönük uyumluluk
-MIN_COMMON = 3    # puan hesaplamak için ortak görünen en az eklem sayısı
+MIN_COMMON = 3    # minimum number of joints visible in both poses to compute a score
 
 STATUS_OK, STATUS_WARN, STATUS_BAD = "ok", "warn", "bad"
 
 
-# Odak bölgesi: yalnızca seçilen vücut bölgesi değerlendirilir (ör. basketbolda kol formu)
+# Focus region: only the chosen body region is judged (e.g. arm form in a basketball shot)
 FOCUS_GROUPS = {
     "full": None,
     "upper": {"left_elbow", "right_elbow", "left_shoulder", "right_shoulder", "torso"},
@@ -38,7 +38,7 @@ FOCUS_GROUPS = {
 
 
 def get_weights(focus="full"):
-    """Odak bölgesine göre özellik ağırlıkları (seçilmeyen eklemler 0)."""
+    """Feature weights for a focus region (joints outside it get 0)."""
     keep = FOCUS_GROUPS.get(focus or "full")
     if keep is None:
         return FEATURE_WEIGHTS.copy()
@@ -52,14 +52,14 @@ def get_tolerance(level):
 
 
 def joint_similarity(err, tol=DEFAULT_TOL):
-    """Mutlak açı farkını 0..1 benzerliğe çevirir."""
+    """Absolute angle difference -> similarity in 0..1 (piecewise linear tolerance curve)."""
     return np.clip(1.0 - (err - tol.ok) / (tol.zero - tol.ok), 0.0, 1.0)
 
 
 def combine(sims, weights):
     """
-    Eklem benzerliklerini tek skora çevirir. Ağırlıklı RMS ceza kullanılır:
-    tek bir eklemdeki büyük hata, birçok küçük hatadan daha fazla puan düşürür.
+    Joint similarities -> one score with a weighted RMS penalty:
+    one large error in a single joint costs more than several small ones.
     """
     sims, weights = np.asarray(sims, np.float32), np.asarray(weights, np.float32)
     pen = 1.0 - sims
@@ -79,7 +79,7 @@ def _min_common(weights):
 
 
 def frame_score(user_feat, ref_feat, tol=DEFAULT_TOL, weights=None):
-    """Hızlı skaler skor (0..100) veya ortak eklem yoksa NaN."""
+    """Fast scalar score (0..100), NaN if too few common joints."""
     w = FEATURE_WEIGHTS if weights is None else weights
     m = ~np.isnan(user_feat) & ~np.isnan(ref_feat) & (w > 0)
     if m.sum() < max(1, _min_common(w)):
@@ -95,24 +95,24 @@ def _swap_side(fid):
     return fid.replace("left", "#").replace("right", "left").replace("#", "right")
 
 
-# ayna modunda: karşılaştırılan özellik i, kullanıcının kendi vücudunda PARTNER[i] eklemidir
+# mirrored mode: compared feature i is joint PARTNER[i] on the user's own body
 MIRROR_PARTNER = [_ID_INDEX.get(_swap_side(f["id"]), i) for i, f in enumerate(FEATURES)]
 
 
 def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL, weights=None):
     """
-    mirrored=True ise kullanıcı referansın ayna görüntüsünü yapıyordur; çıktıdaki eklem
-    isimleri ve uyarılar kullanıcının KENDİ sol/sağ tarafına göre verilir.
-    Dönüş: dict
-        score: 0..100 (veya None)
-        joints: [{id,label,user,ref,diff,status,message}]
-        feedback: en önemli düzeltme cümlesi (veya None)
-        worst_id: en hatalı özelliğin id'si
+    Compares one user pose with one reference pose, joint by joint.
+    mirrored=True: the user mirrors the reference, so joint ids are reported for the user's OWN
+    left/right side.
+    Returns dict:
+        score:  0..100 or None (too few common joints)
+        joints: [{id, user, ref, diff, status}]       diff = user - ref (degrees)
+        worst:  {id, dir, user, ref, err} | None       dir: "low" (user < ref) or "high"
+        level:  None | "warn" | "bad"
     """
     wv = FEATURE_WEIGHTS if weights is None else weights
-    joints = []
+    joints, sims, ws = [], [], []
     worst, worst_val = None, 0.0
-    sims, ws = [], []
     for i in range(N_FEATURES):
         f = FEATURES[MIRROR_PARTNER[i]] if mirrored else FEATURES[i]
         u, r = user_feat[i], ref_feat[i]
@@ -121,41 +121,23 @@ def compare_frame(user_feat, ref_feat, mirrored=False, tol=DEFAULT_TOL, weights=
         diff = float(u - r)
         err = abs(diff)
         st = status_of(err, tol)
-        msg = None
-        if st != STATUS_OK:
-            msg = f["low"] if diff < 0 else f["high"]
-            weighted = err * float(wv[i])
-            if weighted > worst_val:
-                worst_val, worst = weighted, (f, msg, err, float(u), float(r))
+        if st != STATUS_OK and err * float(wv[i]) > worst_val:
+            worst_val = err * float(wv[i])
+            worst = {"id": f["id"], "dir": "low" if diff < 0 else "high",
+                     "user": round(float(u), 1), "ref": round(float(r), 1), "err": round(err, 1)}
         sims.append(float(joint_similarity(err, tol)))
         ws.append(float(wv[i]))
-        joints.append({
-            "id": f["id"], "label": f["label"],
-            "user": round(float(u), 1), "ref": round(float(r), 1),
-            "diff": round(diff, 1), "status": st, "message": msg,
-        })
+        joints.append({"id": f["id"], "user": round(float(u), 1), "ref": round(float(r), 1),
+                       "diff": round(diff, 1), "status": st})
 
     if len(joints) < max(1, _min_common(wv)):
-        return {"score": None, "joints": joints, "feedback": None, "worst_id": None, "level": None,
-                "worst": None}
-
-    score = combine(sims, ws)
-    feedback, worst_id, worst_info = None, None, None
-    if worst is not None:
-        f, msg, err, uu, rr = worst
-        feedback = f"{msg} (~{int(round(err))}°)"
-        worst_id = f["id"]
-        worst_info = {"id": f["id"], "label": f["label"], "message": msg,
-                      "user": round(uu, 1), "ref": round(rr, 1), "err": round(err, 1)}
-    level = None
-    if worst is not None:
-        level = "bad" if worst[2] > tol.warn else "warn"
-    return {"score": round(score, 1), "joints": joints, "feedback": feedback, "worst_id": worst_id,
-            "level": level, "worst": worst_info}
+        return {"score": None, "joints": joints, "worst": None, "level": None}
+    level = None if worst is None else ("bad" if worst["err"] > tol.warn else "warn")
+    return {"score": round(combine(sims, ws), 1), "joints": joints, "worst": worst, "level": level}
 
 
 def _cost_matrix(U, R, missing_cost=55.0, weights=None):
-    """U: (n,F), R: (m,F) -> (n,m) ortalama ağırlıklı açı farkı."""
+    """U: (n,F), R: (m,F) -> (n,m) mean weighted angle difference (the DTW cost matrix)."""
     Uv, Rv = ~np.isnan(U), ~np.isnan(R)
     U0, R0 = np.nan_to_num(U), np.nan_to_num(R)
     w = FEATURE_WEIGHTS if weights is None else weights
@@ -172,19 +154,19 @@ def _cost_matrix(U, R, missing_cost=55.0, weights=None):
     cost = np.where(den >= need, num / np.maximum(den, 1e-6), missing_cost).astype(np.float32)
     u_empty = Uv.sum(1) == 0
     r_empty = Rv.sum(1) == 0
-    cost[np.ix_(u_empty, r_empty)] = 0.0  # ikisinde de kişi yok -> eşleşebilir
+    cost[np.ix_(u_empty, r_empty)] = 0.0  # nobody in either frame -> free to match
     return cost
 
 
-MAX_DTW_CELLS = 2_000_000  # bundan büyük dizilerde (uzun videolar) seyreltilmiş DTW kullanılır
+MAX_DTW_CELLS = 2_000_000  # above this (long videos) DTW runs on a subsampled grid
 
 
 def dtw_align(U, R, band_ratio=0.6, weights=None):
     """
-    Dinamik Zaman Bükmesi (DTW) ile iki hareket dizisini hizalar.
-    Uzun videolarda bellek/süre sınırını aşmamak için diziler seyreltilip hizalanır,
-    sonra yol tam çözünürlüğe genişletilir.
-    Dönüş: path [(u_idx, r_idx), ...], toplam ortalama maliyet
+    Aligns two movement sequences with Dynamic Time Warping (Sakoe-Chiba band).
+    Long videos are aligned on a subsampled grid to bound memory and time, then the path is
+    expanded back to full resolution.
+    Returns: path [(u_idx, r_idx), ...], mean cost along the path
     """
     n, m = len(U), len(R)
     if n == 0 or m == 0:
@@ -197,12 +179,12 @@ def dtw_align(U, R, band_ratio=0.6, weights=None):
 
 
 def _expand_path(sub_path, s, n, m):
-    """Seyreltilmiş yolu tam kare çözünürlüğüne genişletir (doğrusal ara değer)."""
+    """Expands a subsampled path to full frame resolution (linear interpolation)."""
     su = np.array([p[0] for p in sub_path], dtype=np.float64) * s
     sr = np.array([p[1] for p in sub_path], dtype=np.float64) * s
-    # her kullanıcı karesi için referans karesi
+    # reference frame for every user frame
     ui = np.arange(n)
-    # aynı u değerine birden çok r eşleşebilir: monoton artan bir eşleme için ortalamasını al
+    # several r can match one u: average them for a monotonic mapping
     uniq_u, idx = np.unique(su, return_index=True)
     r_at = np.array([sr[su == u].mean() for u in uniq_u])
     r_full = np.interp(ui, uniq_u, r_at)
@@ -258,7 +240,7 @@ def _dtw_core(U, R, band_ratio, weights):
 
 
 def user_to_ref_map(path, n_user):
-    """Her kullanıcı karesi için eşleşen referans karesi (medyan)."""
+    """The matched reference frame for every user frame (median)."""
     buckets = [[] for _ in range(n_user)]
     for u, r in path:
         buckets[u].append(r)
@@ -273,10 +255,10 @@ def user_to_ref_map(path, n_user):
 
 def timing_analysis(path, n_user, ref_fps, user_fps, phase_edges):
     """
-    Zamanlama (senkron) analizi. Literatürde (ör. SyncUp, POSTECH dans değerlendirmesi)
-    poz doğruluğu ile zamanlama ayrı değerlendirilir. Her faz için kullanıcının o fazı
-    referansa göre ne kadar sürede yaptığı DTW yolundan çıkarılır.
-    Dönüş: (zamanlama_skoru 0..100, faz listesi [{ref_sec, user_sec, ratio, score}])
+    Timing analysis. As in the literature (e.g. SyncUp), pose accuracy and timing are judged
+    separately: for every phase, how long the user took relative to the reference is read off the
+    DTW path.
+    Returns: (timing score 0..100, [{ref_sec, user_sec, ratio, score}] per phase)
     """
     path = np.asarray(path)
     out = []
@@ -298,14 +280,14 @@ def timing_analysis(path, n_user, ref_fps, user_fps, phase_edges):
 
 # ====================================================================== alt-dizi hizalama / tekrarlar
 MAX_SUBSEQ_CELLS = 700_000
-MIN_REP_ROM = 0.3  # bir bölümün "tekrar" sayılması için referanstaki hareket genliğinin en az bu kadarı olmalı
+MIN_REP_ROM = 0.3  # a segment only counts as a repetition if it covers at least this much of the reference's range of motion
 
 
 def range_of_motion(Useg, R, weights=None):
     """
-    Hareket genliği oranı (0..1): referansta belirgin değişen her açının (5–95. yüzdelik aralığı)
-    ne kadarı kullanıcıda da var? Sabit duran kullanıcıda 0'a yaklaşır.
-    Referansta belirgin hareket yoksa (statik poz) 1 döner.
+    Range-of-motion ratio (0..1): how much of each clearly moving reference angle's range
+    (5th–95th percentile) the user also covers. Tends to 0 for a user who stands still;
+    1 if the reference itself is a static pose.
     """
     import warnings
     w = FEATURE_WEIGHTS if weights is None else weights
@@ -324,18 +306,17 @@ def range_of_motion(Useg, R, weights=None):
 
 def find_repetitions(U, R, weights=None, fps_ratio=1.0, step_pen=1.0, max_reps=20, min_len_ratio=0.35):
     """
-    Referans hareketi (R) kullanıcı dizisi (U) içinde arar (alt-dizi DTW).
+    Searches the reference movement (R) inside the user sequence (U): subsequence DTW.
 
-    Klasik DTW iki videonun baştan sona aynı hareket olduğunu varsayar. Gerçek kullanımda ise
-    kullanıcı videosunda hareketten önce/sonra bekleme olur ya da hareket birkaç kez tekrarlanır.
-    Burada referansın tamamı, kullanıcı videosunun HERHANGİ bir bölümüyle eşleşebilir. Maliyeti düşük,
-    yeterince hareket içeren ve birbiriyle çakışmayan eşleşmeler ayrı birer "tekrar" olarak döner.
-    Her tekrarın sınırları, referansın ilk/son pozuna benzeyen komşu karelerle (bekleme) genişletilir
-    ve bölüm içinde klasik DTW ile kesin hizalama yapılır.
+    Classic DTW assumes both videos contain exactly the same movement from start to end. In practice
+    the user idles before/after or repeats the movement. Here the whole reference may match ANY
+    segment of the user sequence; cheap, non-overlapping matches with enough motion are returned as
+    separate repetitions. Each repetition is widened over neighbouring frames that resemble the
+    reference's first/last pose (waiting), then aligned precisely with classic DTW.
 
-    fps_ratio = kullanıcı_fps / referans_fps
-    Dönüş: [{"path": [(u, r), ...], "cost", "start", "end", "rom"}, ...] (zamana göre sıralı);
-           uygun bölüm bulunamazsa boş liste.
+    fps_ratio = user_fps / reference_fps
+    Returns: [{"path": [(u, r), ...], "cost", "start", "end", "rom"}, ...] sorted by time;
+             an empty list if nothing matches.
     """
     n, m = len(U), len(R)
     if n == 0 or m == 0:
@@ -357,14 +338,14 @@ def find_repetitions(U, R, weights=None, fps_ratio=1.0, step_pen=1.0, max_reps=2
 
 
 def _subseq_core(U, R, weights, fps_ratio, step_pen, max_reps, min_len_ratio):
-    """Dönüş: [(u_başlangıç, u_bitiş, maliyet)] zamana göre sıralı."""
+    """Returns [(u_start, u_end, cost)] sorted by time."""
     n, m = len(U), len(R)
-    C = _cost_matrix(U, R, weights=weights).T.astype(np.float64)  # (m, n): satır = referans karesi
-    # Asimetrik adım düzeni: her referans karesi tam bir kez eşleşir (maliyet m'ye bölünerek adil
-    # karşılaştırılır). Kullanıcı kare ilerleyişi: 0 (kullanıcı daha hızlı), 1, 2 veya 3 (3 kata kadar yavaş).
+    C = _cost_matrix(U, R, weights=weights).T.astype(np.float64)  # (m, n): row = reference frame
+    # Asymmetric step pattern: every reference frame is matched exactly once (cost divided by m keeps
+    # end points comparable). User frame advance per step: 0 (user faster), 1, 2 or 3 (up to 3× slower).
     pen_v, pen_s = float(step_pen) * 2.0, float(step_pen) * 0.5
     acc = np.empty((m, n), dtype=np.float64)
-    acc[0] = C[0]  # başlangıç serbest: hareket videonun herhangi bir anında başlayabilir
+    acc[0] = C[0]  # free start: the movement may begin at any frame
     for j in range(1, m):
         prev = acc[j - 1]
         best = prev + pen_v
@@ -400,16 +381,16 @@ def _subseq_core(U, R, weights, fps_ratio, step_pen, max_reps, min_len_ratio):
         if taken[i_end]:
             continue
         if (i_end > 0 and end_cost[i_end - 1] < c) or (i_end < n - 1 and end_cost[i_end + 1] < c):
-            continue  # yalnızca yerel minimumlar tekrar sonu olabilir
+            continue  # only local minima can end a repetition
         u0, u1 = backtrack_start(int(i_end)), int(i_end)
         if u1 - u0 + 1 < min_len or taken[u0:u1 + 1].mean() > 0.15:
             continue
         if range_of_motion(U[u0:u1 + 1], R, weights) < MIN_REP_ROM:
-            continue  # hareketsiz bölüm (bekleme) tekrar sayılmaz
+            continue  # a motionless segment (waiting) is not a repetition
         if limit is None:
             limit = min(45.0, max(c * 1.6, c + 6.0))
-        # sınırları genişlet: referansın ilk / son pozunda bekleyen komşu kareler tekrara dahildir
-        # (en fazla, tekrar referansla aynı süreye ulaşana kadar)
+        # widen the bounds: neighbouring frames held in the reference's first/last pose belong to the
+        # repetition (at most until it is as long as the reference)
         thr = max(12.0, c * 1.3)
         budget = max(0, target - (u1 - u0 + 1))
         while budget > 0 and u0 > 0 and not taken[u0 - 1] and C[0, u0 - 1] <= thr:

@@ -1,0 +1,691 @@
+{
+ "engine": "voxcpm2",
+ "voice": "VoxCPM2, designed voice en/3 (06b21e5332)",
+ "clips": {
+  "count.1": {
+   "file": "count.1.mp3",
+   "text": "One",
+   "sig": "c95723dd66"
+  },
+  "count.2": {
+   "file": "count.2.mp3",
+   "text": "Two",
+   "sig": "0924d23a19"
+  },
+  "count.3": {
+   "file": "count.3.mp3",
+   "text": "Three",
+   "sig": "93d6d07510"
+  },
+  "count.go": {
+   "file": "count.go.mp3",
+   "text": "Go",
+   "sig": "da764589f5"
+  },
+  "cue.left_elbow.high": {
+   "file": "cue.left_elbow.high.mp3",
+   "text": "Bend your left elbow more",
+   "sig": "559fdb61a5"
+  },
+  "cue.left_elbow.low": {
+   "file": "cue.left_elbow.low.mp3",
+   "text": "Straighten your left arm more",
+   "sig": "3e3f0e83a8"
+  },
+  "cue.left_hip.high": {
+   "file": "cue.left_hip.high.mp3",
+   "text": "Bend more at your left hip",
+   "sig": "56851c67e1"
+  },
+  "cue.left_hip.low": {
+   "file": "cue.left_hip.low.mp3",
+   "text": "Open your left hip a little",
+   "sig": "bb7f4a1883"
+  },
+  "cue.left_knee.high": {
+   "file": "cue.left_knee.high.mp3",
+   "text": "Bend your left knee more",
+   "sig": "cc8c277075"
+  },
+  "cue.left_knee.low": {
+   "file": "cue.left_knee.low.mp3",
+   "text": "Straighten your left knee a little",
+   "sig": "d8f83d38eb"
+  },
+  "cue.left_shoulder.high": {
+   "file": "cue.left_shoulder.high.mp3",
+   "text": "Lower your left arm a little",
+   "sig": "96023960ad"
+  },
+  "cue.left_shoulder.low": {
+   "file": "cue.left_shoulder.low.mp3",
+   "text": "Raise your left arm higher",
+   "sig": "8a70a46ea9"
+  },
+  "cue.right_elbow.high": {
+   "file": "cue.right_elbow.high.mp3",
+   "text": "Bend your right elbow more",
+   "sig": "9840a6cdc9"
+  },
+  "cue.right_elbow.low": {
+   "file": "cue.right_elbow.low.mp3",
+   "text": "Straighten your right arm more",
+   "sig": "de01ad25cf"
+  },
+  "cue.right_hip.high": {
+   "file": "cue.right_hip.high.mp3",
+   "text": "Bend more at your right hip",
+   "sig": "27db1de1e5"
+  },
+  "cue.right_hip.low": {
+   "file": "cue.right_hip.low.mp3",
+   "text": "Open your right hip a little",
+   "sig": "9dd0c82674"
+  },
+  "cue.right_knee.high": {
+   "file": "cue.right_knee.high.mp3",
+   "text": "Bend your right knee more",
+   "sig": "f47c8d52e5"
+  },
+  "cue.right_knee.low": {
+   "file": "cue.right_knee.low.mp3",
+   "text": "Straighten your right knee a little",
+   "sig": "0136c1c6d3"
+  },
+  "cue.right_shoulder.high": {
+   "file": "cue.right_shoulder.high.mp3",
+   "text": "Lower your right arm a little",
+   "sig": "1439d491fe"
+  },
+  "cue.right_shoulder.low": {
+   "file": "cue.right_shoulder.low.mp3",
+   "text": "Raise your right arm higher",
+   "sig": "bd793a7fd2"
+  },
+  "cue.torso.high": {
+   "file": "cue.torso.high.mp3",
+   "text": "Keep your torso more upright",
+   "sig": "0a5b0925bb"
+  },
+  "cue.torso.low": {
+   "file": "cue.torso.low.mp3",
+   "text": "Lean your torso forward a little more",
+   "sig": "51c5464266"
+  },
+  "hint.center": {
+   "file": "hint.center.mp3",
+   "text": "Move to the centre of the frame",
+   "sig": "18acd54ca2"
+  },
+  "hint.show_feet": {
+   "file": "hint.show_feet.mp3",
+   "text": "Step back a little, your feet are not visible",
+   "sig": "171202fec1"
+  },
+  "hint.show_head": {
+   "file": "hint.show_head.mp3",
+   "text": "Make sure your head and shoulders are visible",
+   "sig": "cb967b6ce4"
+  },
+  "hint.step_back": {
+   "file": "hint.step_back.mp3",
+   "text": "Step back a little, your legs are not visible",
+   "sig": "14b1c56503"
+  },
+  "hint.step_closer": {
+   "file": "hint.step_closer.mp3",
+   "text": "Move a little closer to the camera",
+   "sig": "354fbae772"
+  },
+  "hint.step_in": {
+   "file": "hint.step_in.mp3",
+   "text": "Step in front of the camera so your whole body is visible",
+   "sig": "83de613b5e"
+  },
+  "live.done": {
+   "file": "live.done.mp3",
+   "text": "Attempt finished, starting the analysis",
+   "sig": "722602aa3e"
+  },
+  "live.ready": {
+   "file": "live.ready.mp3",
+   "text": "Get ready",
+   "sig": "35dc2d6e02"
+  },
+  "replay.end": {
+   "file": "replay.end.mp3",
+   "text": "That's all of them",
+   "sig": "9c6e4836b3"
+  },
+  "replay.start": {
+   "file": "replay.start.mp3",
+   "text": "Let's go through the moments of difference",
+   "sig": "c51f2556c8"
+  },
+  "score.0": {
+   "file": "score.0.mp3",
+   "text": "Your score is 0",
+   "sig": "e0fe5a9d6a"
+  },
+  "score.1": {
+   "file": "score.1.mp3",
+   "text": "Your score is 1",
+   "sig": "bd387fabe2"
+  },
+  "score.10": {
+   "file": "score.10.mp3",
+   "text": "Your score is 10",
+   "sig": "730c126d82"
+  },
+  "score.100": {
+   "file": "score.100.mp3",
+   "text": "Your score is 100",
+   "sig": "22c647351f"
+  },
+  "score.11": {
+   "file": "score.11.mp3",
+   "text": "Your score is 11",
+   "sig": "c89ab9eb40"
+  },
+  "score.12": {
+   "file": "score.12.mp3",
+   "text": "Your score is 12",
+   "sig": "fdefdc078e"
+  },
+  "score.13": {
+   "file": "score.13.mp3",
+   "text": "Your score is 13",
+   "sig": "b7542fa303"
+  },
+  "score.14": {
+   "file": "score.14.mp3",
+   "text": "Your score is 14",
+   "sig": "42cf937267"
+  },
+  "score.15": {
+   "file": "score.15.mp3",
+   "text": "Your score is 15",
+   "sig": "beae1aecf8"
+  },
+  "score.16": {
+   "file": "score.16.mp3",
+   "text": "Your score is 16",
+   "sig": "35ce85af86"
+  },
+  "score.17": {
+   "file": "score.17.mp3",
+   "text": "Your score is 17",
+   "sig": "4cd5e69fad"
+  },
+  "score.18": {
+   "file": "score.18.mp3",
+   "text": "Your score is 18",
+   "sig": "d627eb6d2b"
+  },
+  "score.19": {
+   "file": "score.19.mp3",
+   "text": "Your score is 19",
+   "sig": "81d61c68ed"
+  },
+  "score.2": {
+   "file": "score.2.mp3",
+   "text": "Your score is 2",
+   "sig": "720b6dbd37"
+  },
+  "score.20": {
+   "file": "score.20.mp3",
+   "text": "Your score is 20",
+   "sig": "6edff78b12"
+  },
+  "score.21": {
+   "file": "score.21.mp3",
+   "text": "Your score is 21",
+   "sig": "6eb29759b1"
+  },
+  "score.22": {
+   "file": "score.22.mp3",
+   "text": "Your score is 22",
+   "sig": "af61739fd0"
+  },
+  "score.23": {
+   "file": "score.23.mp3",
+   "text": "Your score is 23",
+   "sig": "2d1f994e25"
+  },
+  "score.24": {
+   "file": "score.24.mp3",
+   "text": "Your score is 24",
+   "sig": "1037e1fc60"
+  },
+  "score.25": {
+   "file": "score.25.mp3",
+   "text": "Your score is 25",
+   "sig": "34dcd3b96a"
+  },
+  "score.26": {
+   "file": "score.26.mp3",
+   "text": "Your score is 26",
+   "sig": "15391bcfe5"
+  },
+  "score.27": {
+   "file": "score.27.mp3",
+   "text": "Your score is 27",
+   "sig": "109947f104"
+  },
+  "score.28": {
+   "file": "score.28.mp3",
+   "text": "Your score is 28",
+   "sig": "94ccb4c51f"
+  },
+  "score.29": {
+   "file": "score.29.mp3",
+   "text": "Your score is 29",
+   "sig": "b241202ef8"
+  },
+  "score.3": {
+   "file": "score.3.mp3",
+   "text": "Your score is 3",
+   "sig": "bfedbad01e"
+  },
+  "score.30": {
+   "file": "score.30.mp3",
+   "text": "Your score is 30",
+   "sig": "f58df8c9b9"
+  },
+  "score.31": {
+   "file": "score.31.mp3",
+   "text": "Your score is 31",
+   "sig": "3b9c0ba7db"
+  },
+  "score.32": {
+   "file": "score.32.mp3",
+   "text": "Your score is 32",
+   "sig": "7d1100b5b0"
+  },
+  "score.33": {
+   "file": "score.33.mp3",
+   "text": "Your score is 33",
+   "sig": "97076fe680"
+  },
+  "score.34": {
+   "file": "score.34.mp3",
+   "text": "Your score is 34",
+   "sig": "9b15d9f5b1"
+  },
+  "score.35": {
+   "file": "score.35.mp3",
+   "text": "Your score is 35",
+   "sig": "63d53fab40"
+  },
+  "score.36": {
+   "file": "score.36.mp3",
+   "text": "Your score is 36",
+   "sig": "ead19f337c"
+  },
+  "score.37": {
+   "file": "score.37.mp3",
+   "text": "Your score is 37",
+   "sig": "4430a2e52a"
+  },
+  "score.38": {
+   "file": "score.38.mp3",
+   "text": "Your score is 38",
+   "sig": "9dc12e2364"
+  },
+  "score.39": {
+   "file": "score.39.mp3",
+   "text": "Your score is 39",
+   "sig": "cb3e375bda"
+  },
+  "score.4": {
+   "file": "score.4.mp3",
+   "text": "Your score is 4",
+   "sig": "5bfc929c6d"
+  },
+  "score.40": {
+   "file": "score.40.mp3",
+   "text": "Your score is 40",
+   "sig": "a98fa127d3"
+  },
+  "score.41": {
+   "file": "score.41.mp3",
+   "text": "Your score is 41",
+   "sig": "a37d2c339d"
+  },
+  "score.42": {
+   "file": "score.42.mp3",
+   "text": "Your score is 42",
+   "sig": "6c5333a337"
+  },
+  "score.43": {
+   "file": "score.43.mp3",
+   "text": "Your score is 43",
+   "sig": "b1de2b1a67"
+  },
+  "score.44": {
+   "file": "score.44.mp3",
+   "text": "Your score is 44",
+   "sig": "a9b143138a"
+  },
+  "score.45": {
+   "file": "score.45.mp3",
+   "text": "Your score is 45",
+   "sig": "aa24ce6637"
+  },
+  "score.46": {
+   "file": "score.46.mp3",
+   "text": "Your score is 46",
+   "sig": "9038972379"
+  },
+  "score.47": {
+   "file": "score.47.mp3",
+   "text": "Your score is 47",
+   "sig": "8018031239"
+  },
+  "score.48": {
+   "file": "score.48.mp3",
+   "text": "Your score is 48",
+   "sig": "59725dcc84"
+  },
+  "score.49": {
+   "file": "score.49.mp3",
+   "text": "Your score is 49",
+   "sig": "810808c013"
+  },
+  "score.5": {
+   "file": "score.5.mp3",
+   "text": "Your score is 5",
+   "sig": "a4a53e6579"
+  },
+  "score.50": {
+   "file": "score.50.mp3",
+   "text": "Your score is 50",
+   "sig": "78a2f75520"
+  },
+  "score.51": {
+   "file": "score.51.mp3",
+   "text": "Your score is 51",
+   "sig": "59e4a1d77e"
+  },
+  "score.52": {
+   "file": "score.52.mp3",
+   "text": "Your score is 52",
+   "sig": "718a733b9b"
+  },
+  "score.53": {
+   "file": "score.53.mp3",
+   "text": "Your score is 53",
+   "sig": "c59c098343"
+  },
+  "score.54": {
+   "file": "score.54.mp3",
+   "text": "Your score is 54",
+   "sig": "718cae5dbe"
+  },
+  "score.55": {
+   "file": "score.55.mp3",
+   "text": "Your score is 55",
+   "sig": "e4800f43ae"
+  },
+  "score.56": {
+   "file": "score.56.mp3",
+   "text": "Your score is 56",
+   "sig": "6182131004"
+  },
+  "score.57": {
+   "file": "score.57.mp3",
+   "text": "Your score is 57",
+   "sig": "a739c6b38b"
+  },
+  "score.58": {
+   "file": "score.58.mp3",
+   "text": "Your score is 58",
+   "sig": "0be273c654"
+  },
+  "score.59": {
+   "file": "score.59.mp3",
+   "text": "Your score is 59",
+   "sig": "34138a4ba3"
+  },
+  "score.6": {
+   "file": "score.6.mp3",
+   "text": "Your score is 6",
+   "sig": "c0224f7889"
+  },
+  "score.60": {
+   "file": "score.60.mp3",
+   "text": "Your score is 60",
+   "sig": "067f5fac21"
+  },
+  "score.61": {
+   "file": "score.61.mp3",
+   "text": "Your score is 61",
+   "sig": "91aaa431ed"
+  },
+  "score.62": {
+   "file": "score.62.mp3",
+   "text": "Your score is 62",
+   "sig": "68e04fb6cf"
+  },
+  "score.63": {
+   "file": "score.63.mp3",
+   "text": "Your score is 63",
+   "sig": "9d57ff80cd"
+  },
+  "score.64": {
+   "file": "score.64.mp3",
+   "text": "Your score is 64",
+   "sig": "3a6a70dad5"
+  },
+  "score.65": {
+   "file": "score.65.mp3",
+   "text": "Your score is 65",
+   "sig": "1217056dbe"
+  },
+  "score.66": {
+   "file": "score.66.mp3",
+   "text": "Your score is 66",
+   "sig": "0e503ea009"
+  },
+  "score.67": {
+   "file": "score.67.mp3",
+   "text": "Your score is 67",
+   "sig": "a82ddd09ab"
+  },
+  "score.68": {
+   "file": "score.68.mp3",
+   "text": "Your score is 68",
+   "sig": "8e17a4a3ae"
+  },
+  "score.69": {
+   "file": "score.69.mp3",
+   "text": "Your score is 69",
+   "sig": "f38001b8c0"
+  },
+  "score.7": {
+   "file": "score.7.mp3",
+   "text": "Your score is 7",
+   "sig": "8e5aac5113"
+  },
+  "score.70": {
+   "file": "score.70.mp3",
+   "text": "Your score is 70",
+   "sig": "be8496f165"
+  },
+  "score.71": {
+   "file": "score.71.mp3",
+   "text": "Your score is 71",
+   "sig": "4e2c1ad879"
+  },
+  "score.72": {
+   "file": "score.72.mp3",
+   "text": "Your score is 72",
+   "sig": "e1e724fdf9"
+  },
+  "score.73": {
+   "file": "score.73.mp3",
+   "text": "Your score is 73",
+   "sig": "228bd9e418"
+  },
+  "score.74": {
+   "file": "score.74.mp3",
+   "text": "Your score is 74",
+   "sig": "d974ae124a"
+  },
+  "score.75": {
+   "file": "score.75.mp3",
+   "text": "Your score is 75",
+   "sig": "994f9cdcbb"
+  },
+  "score.76": {
+   "file": "score.76.mp3",
+   "text": "Your score is 76",
+   "sig": "306b3c616c"
+  },
+  "score.77": {
+   "file": "score.77.mp3",
+   "text": "Your score is 77",
+   "sig": "fe31f66ee4"
+  },
+  "score.78": {
+   "file": "score.78.mp3",
+   "text": "Your score is 78",
+   "sig": "39247c094b"
+  },
+  "score.79": {
+   "file": "score.79.mp3",
+   "text": "Your score is 79",
+   "sig": "c7f304f3ae"
+  },
+  "score.8": {
+   "file": "score.8.mp3",
+   "text": "Your score is 8",
+   "sig": "d2eaa236fd"
+  },
+  "score.80": {
+   "file": "score.80.mp3",
+   "text": "Your score is 80",
+   "sig": "500d520f8c"
+  },
+  "score.81": {
+   "file": "score.81.mp3",
+   "text": "Your score is 81",
+   "sig": "8f3480f66e"
+  },
+  "score.82": {
+   "file": "score.82.mp3",
+   "text": "Your score is 82",
+   "sig": "0312f8fd82"
+  },
+  "score.83": {
+   "file": "score.83.mp3",
+   "text": "Your score is 83",
+   "sig": "91e1c98753"
+  },
+  "score.84": {
+   "file": "score.84.mp3",
+   "text": "Your score is 84",
+   "sig": "ffe8d20b07"
+  },
+  "score.85": {
+   "file": "score.85.mp3",
+   "text": "Your score is 85",
+   "sig": "c4c02e58b6"
+  },
+  "score.86": {
+   "file": "score.86.mp3",
+   "text": "Your score is 86",
+   "sig": "d2519799ad"
+  },
+  "score.87": {
+   "file": "score.87.mp3",
+   "text": "Your score is 87",
+   "sig": "ebd01c621a"
+  },
+  "score.88": {
+   "file": "score.88.mp3",
+   "text": "Your score is 88",
+   "sig": "230bc709b7"
+  },
+  "score.89": {
+   "file": "score.89.mp3",
+   "text": "Your score is 89",
+   "sig": "273383fc98"
+  },
+  "score.9": {
+   "file": "score.9.mp3",
+   "text": "Your score is 9",
+   "sig": "f0c6426146"
+  },
+  "score.90": {
+   "file": "score.90.mp3",
+   "text": "Your score is 90",
+   "sig": "33e8b1a886"
+  },
+  "score.91": {
+   "file": "score.91.mp3",
+   "text": "Your score is 91",
+   "sig": "b5caf22ba3"
+  },
+  "score.92": {
+   "file": "score.92.mp3",
+   "text": "Your score is 92",
+   "sig": "bcda80f8d5"
+  },
+  "score.93": {
+   "file": "score.93.mp3",
+   "text": "Your score is 93",
+   "sig": "fa87cb3abb"
+  },
+  "score.94": {
+   "file": "score.94.mp3",
+   "text": "Your score is 94",
+   "sig": "02e40d82fa"
+  },
+  "score.95": {
+   "file": "score.95.mp3",
+   "text": "Your score is 95",
+   "sig": "d27bc912b4"
+  },
+  "score.96": {
+   "file": "score.96.mp3",
+   "text": "Your score is 96",
+   "sig": "29252f4367"
+  },
+  "score.97": {
+   "file": "score.97.mp3",
+   "text": "Your score is 97",
+   "sig": "5d91474ef3"
+  },
+  "score.98": {
+   "file": "score.98.mp3",
+   "text": "Your score is 98",
+   "sig": "f85bc93ef7"
+  },
+  "score.99": {
+   "file": "score.99.mp3",
+   "text": "Your score is 99",
+   "sig": "a488f3a5a6"
+  },
+  "verdict.excellent": {
+   "file": "verdict.excellent.mp3",
+   "text": "Excellent. Your movement is very close to the reference.",
+   "sig": "30354db213"
+  },
+  "verdict.fair": {
+   "file": "verdict.fair.mp3",
+   "text": "Needs work. Some parts differ noticeably.",
+   "sig": "d055d2e23d"
+  },
+  "verdict.good": {
+   "file": "verdict.good.mp3",
+   "text": "Good. The movement is largely correct, with small differences.",
+   "sig": "5a6b707eff"
+  },
+  "verdict.poor": {
+   "file": "verdict.poor.mp3",
+   "text": "The movement differs substantially from the reference.",
+   "sig": "47e8e34bb9"
+  }
+ }
+}

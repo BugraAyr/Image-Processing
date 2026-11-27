@@ -1,0 +1,426 @@
+// Step 4: how it works. Eight stages of the image-processing chain, each shown on a real frame of
+// the current analysis. Stages 1–5 re-run detection on that frame now (server /inspect);
+// stages 6–8 visualize the stored signals, the DTW cost matrix and the scoring.
+import { t, tIn, fx, num, int, joint, errorText, LANGS } from '../i18n.js';
+import { get, getConfig } from '../api.js';
+import { store, set } from '../store.js';
+import { go, toast } from '../main.js';
+import { C, FONT, PAIRS, angleArc, fit, leanMark, seen, sizeCanvas, skeleton, label } from '../draw.js';
+import { Plot, legend } from '../chart.js';
+
+const STAGES = 8;
+
+export async function mount(root, [rid, stageArg, frameArg]) {
+  rid = rid || store.result;
+  const el = document.createElement('section');
+  el.className = 'view view-pipeline';
+  root.appendChild(el);
+  if (!rid) { el.innerHTML = `<div class="empty" style="grid-column:1/-1">${t('results.empty')}</div>`; return {}; }
+  let R;
+  try { R = await get(`/api/results/${rid}`); } catch (e) { toast(errorText(e)); return {}; }
+  set({ result: rid });
+  const cfg = await getConfig();
+  const feats = Object.fromEntries(cfg.features.map((f) => [f.id, f]));
+  const fps = R.user.fps, N = R.user.frames;
+  const worst = R.events.length ? [...R.events].sort((a, b) => b.err - a.err)[0].peak_i : R.reps[0]?.start_i ?? 0;
+  let stage = Math.min(STAGES, Math.max(1, +stageArg || 1));
+  let fi = Number.isFinite(+frameArg) && frameArg !== undefined ? Math.max(0, Math.min(N - 1, +frameArg)) : worst;
+  let who = 'user', selJoint = R.events[0]?.id || R.joints[0]?.id || 'right_knee';
+  const cache = new Map(), imgs = new Map();
+  let insp = null, loadingFor = null, raf = 0;
+
+  el.innerHTML = `
+    <nav class="panel steps-nav" id="nav"></nav>
+    <figure class="figure" style="margin:0">
+      <div class="canvas-wrap" id="figWrap"><canvas class="fig" id="fig"></canvas><div class="loading" id="loading" hidden></div></div>
+    </figure>
+    <aside class="panel notes"><div class="panel-body" id="notes"></div></aside>
+    <div class="panel frame-bar">
+      <span class="lbl" id="flabel"></span>
+      <div class="seg who" id="who"><button data-v="user"></button><button data-v="reference"></button></div>
+      <div class="scrub"><canvas id="scrub"></canvas></div>
+      <div class="grp">
+        <button class="icon-btn" data-d="-1" title="←">‹</button>
+        <button class="icon-btn" data-d="1" title="→">›</button>
+        <button class="btn" id="worstBtn"></button>
+      </div>
+    </div>`;
+  const $ = (s) => el.querySelector(s);
+
+  const frameIdx = () => (who === 'user' ? fi : R.frames.ref_i[fi]);
+  const srcFps = () => (who === 'user' ? fps : R.reference.fps);
+  const srcSize = () => (who === 'user' ? R.user.size : R.reference.size);
+
+  function image(kind, i) {
+    const key = `${kind}/${who}/${i}`;
+    if (!imgs.has(key)) {
+      const im = new Image();
+      im.src = `/api/results/${rid}/${kind}/${who}/${i}.jpg`;
+      im.onload = () => paintFigure();
+      imgs.set(key, im);
+    }
+    const im = imgs.get(key);
+    return im.complete && im.naturalWidth ? im : null;
+  }
+  async function inspect() {
+    const key = `${who}/${frameIdx()}`;
+    if (cache.has(key)) { insp = cache.get(key); return; }
+    insp = null;
+    loadingFor = key;
+    $('#loading').hidden = false; $('#loading').textContent = t('pipe.loading');
+    try {
+      const r = await get(`/api/results/${rid}/inspect/${who}/${frameIdx()}`);
+      cache.set(key, r);
+      if (loadingFor === key) insp = r;
+    } catch (e) { toast(errorText(e)); }
+    if (loadingFor === key) $('#loading').hidden = true;
+    paintAll();
+  }
+
+  function setFrame(i) {
+    fi = Math.max(0, Math.min(N - 1, i));
+    history.replaceState(null, '', `#/pipeline/${rid}/${stage}/${fi}`);
+    inspect();
+    paintAll();
+  }
+  function setStage(s) {
+    stage = s;
+    history.replaceState(null, '', `#/pipeline/${rid}/${stage}/${fi}`);
+    paintAll();
+  }
+
+  // ------------------------------------------------------------ chrome
+  // The chain reads left to right across the top: what happens to one image, to the signal over time,
+  // then the comparison. Group labels sit over their stages; the line fills up to the current stage.
+  const GROUPS = [['image', [1, 2, 3, 4]], ['signal', [5, 6]], ['compare', [7, 8]]];
+  function paintChrome() {
+    $('#nav').setAttribute('aria-label', t('pipe.title'));
+    el.querySelectorAll('#who button').forEach((b) => {
+      b.innerHTML = `<span class="swatch ${b.dataset.v === 'user' ? 'you' : 'ref'}"></span>${fx('pipe.who.' + b.dataset.v)}`;
+      b.setAttribute('aria-pressed', String(b.dataset.v === who));
+    });
+    $('#nav').innerHTML = `<ol class="stepper">${GROUPS.map(([g, ids]) => `<li class="grp-h" aria-hidden="true" style="grid-column:${ids[0]} / span ${ids.length}">${fx('pipe.group.' + g)}</li>`).join('')}${GROUPS.flatMap(([, ids]) => ids).map((k) => `
+      <li class="st ${k < stage ? 'done' : ''} ${k === 8 ? 'end' : ''}" style="grid-column:${k}"><button data-s="${k}" ${stage === k ? 'aria-current="step"' : ''}><span class="n">${k}</span><span class="nm">${t('pipe.s' + k)}</span></button></li>`).join('')}${
+      // an invisible row holding every language's label in bold: columns keep one width in all languages,
+      // the visible label sits flush with its line
+      [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `<li class="sizer" aria-hidden="true" style="grid-column:${k}"><span class="n">${k}</span><span class="nm">${LANGS.map((l) => `<span>${tIn(l, 'pipe.s' + k)}</span>`).join('')}</span></li>`).join('')}</ol>`;
+    el.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => setStage(+b.dataset.s)));
+    $('#flabel').textContent = `${t('pipe.frame')} ${int(frameIdx())}, ${num(frameIdx() / srcFps(), 2)} s`;
+    $('#worstBtn').innerHTML = fx('pipe.worst');
+  }
+
+  const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+
+  function paintNotes() {
+    const n = $('#notes');
+    const [w, h] = srcSize();
+    const tr = insp?.trace;
+    const desc = {
+      1: t('pipe.d1', { w, h }), 2: t('pipe.d2', { size: 640 }), 3: t('pipe.d3'), 4: t('pipe.d4', { thr: num(0.35, 2) }),
+      5: t('pipe.d5'), 6: t('pipe.d6'), 7: t('pipe.d7'), 8: t('pipe.d8'),
+    }[stage];
+    let body = '';
+    if (stage === 1) {
+      body = kv([[t('pipe.k.resolution'), `${w} × ${h}`], [t('pipe.k.frame'), `${int(frameIdx())} / ${int(who === 'user' ? N : R.reference.frames)}`],
+        [t('pipe.k.time'), `${num(frameIdx() / srcFps(), 3)} s`], [t('pipe.k.fps'), num(srcFps(), 2)],
+        [t('pipe.k.source'), (who === 'user' ? R.user.path : R.reference.path).split('/').pop()]]);
+    } else if (stage === 2 && insp) {
+      const lb = insp.letterbox;
+      body = kv([[t('pipe.k.input'), `${lb.size} × ${lb.size}`], [t('pipe.k.scale'), num(lb.scale, 4)],
+        [t('pipe.k.pad'), `${lb.pad[0]} px, ${lb.pad[1]} px`], [t('pipe.k.tensor'), '1 × 3 × 640 × 640'],
+        [t('pipe.k.model'), cfg.model], [t('pipe.k.model_live'), cfg.model_live], [t('pipe.k.device'), cfg.device],
+        [t('pipe.k.first_pass'), tr ? `${num(tr.ms.first_pass, 1)} ms` : '–']]) + `<p class="note">${t('pipe.measured')}</p>`;
+    } else if (stage === 3 && insp) {
+      body = `<div class="math">s = 10 · area + conf̄ − 3 · d</div>` + (tr?.candidates?.length ? `
+        <table class="data"><thead><tr><th>#</th><th class="n">${t('pipe.col.area')}</th><th class="n">${t('pipe.col.conf')}</th><th class="n">${t('pipe.col.dist')}</th><th class="n">${t('pipe.col.score')}</th></tr></thead>
+        <tbody>${tr.candidates.map((c, k) => `<tr${k === tr.chosen ? ' class="sel"' : ''}><td>${k + 1}${k === tr.chosen ? ` (${t('pipe.chosen')})` : ''}</td>
+          <td class="n">${num(c.area, 3)}</td><td class="n">${num(c.mean_conf, 2)}</td><td class="n">${num(c.dist, 3)}</td><td class="n">${num(c.score, 3)}</td></tr>`).join('')}</tbody></table>` : `<p class="note">${t('pipe.no_person')}</p>`)
+        + kv([[t('pipe.k.candidates'), tr?.candidates?.length ?? 0], [t('pipe.k.first_pass'), tr ? `${num(tr.ms.first_pass, 1)} ms` : '–']]);
+    } else if (stage === 4 && insp) {
+      const vis = insp.kpts ? insp.kpts.filter((p) => p[2] >= insp.min_conf).length : 0;
+      const ref = tr?.refine;
+      body = kv([[t('pipe.k.threshold'), num(insp.min_conf, 2)], [t('pipe.k.visible'), `${vis} / 17`],
+        [t('pipe.k.refine'), ref ? (ref.accepted ? t('pipe.applied') : t('pipe.rejected')) : t('pipe.not_needed')],
+        ref && [t('pipe.k.refine_pass'), `${num(tr.ms.refine_pass, 1)} ms`],
+        [t('pipe.k.swap'), tr?.swap_fixed ? t('pipe.applied') : t('pipe.not_needed')], [t('pipe.k.total'), tr ? `${num(tr.ms.total, 1)} ms` : '–']]);
+    } else if (stage === 5 && insp) {
+      body = `<div class="math">θ = arccos( BA · BC / |BA| |BC| )</div>
+        <table class="data"><thead><tr><th>${t('pipe.k.joint')}</th><th class="n">θ</th></tr></thead>
+        <tbody>${insp.features.map((f) => `<tr><td>${joint(f.id)}</td><td class="n">${f.value == null ? '–' : num(f.value, 1) + '°'}</td></tr>`).join('')}</tbody></table>`;
+    } else if (stage === 6) {
+      const s = R.series.find((x) => x.id === selJoint);
+      const masked = (R.unreliable || []).filter((u) => u.joints.includes(selJoint)).reduce((a, u) => a + u.end_i - u.start_i + 1, 0);
+      body = `<div><h3 style="margin-bottom:.4rem">${t('pipe.k.selected')}</h3><div class="joint-pick">${R.series.map((x) => `<button data-j="${x.id}" aria-pressed="${x.id === selJoint}">${joint(x.id)}</button>`).join('')}</div></div>`
+        + kv([[t('pipe.raw'), s?.user_raw[fi] == null ? '–' : `${num(s.user_raw[fi], 1)}°`], [t('pipe.clean'), s?.user[fi] == null ? '–' : `${num(s.user[fi], 1)}°`],
+          [t('legend.ref'), s?.ref[fi] == null ? '–' : `${num(s.ref[fi], 1)}°`], [t('pipe.k.masked'), int(masked)], [t('pipe.k.window'), `±${num(0.1, 1)} s`]]);
+    } else if (stage === 7) {
+      const d = R.dtw;
+      body = `<div class="math">D(i, j) = c(i, j) + min{ D(i−1, j−1), D(i−1, j), D(i, j−1) }</div>`
+        + kv([[t('pipe.k.matrix'), `${int(d.rows)} × ${int(d.cols)}`], [t('pipe.k.reps'), R.reps.length],
+          ...R.reps.map((r) => [`${t('pipe.k.dtw_cost')}, ${t('results.rep', { n: r.index })}`, `${num(r.dtw_cost, 1)}°`]),
+          [t('pipe.k.matched'), `${int(fi)} → ${int(R.frames.ref_i[fi])}`]]);
+    } else if (stage === 8) {
+      const sc = scoreRows();
+      body = `<div class="math">s<sub>j</sub> = clip( 1 − (|Δ<sub>j</sub>| − ${R.tolerance.ok}) / (${R.tolerance.zero} − ${R.tolerance.ok}), 0, 1 )<br>
+        S = 100 · ( 1 − √( Σ w<sub>j</sub>(1 − s<sub>j</sub>)² / Σ w<sub>j</sub> ) )</div>
+        <table class="data"><thead><tr><th>${t('pipe.k.joint')}</th><th class="n you">${t('pipe.col.user')}</th><th class="n ref">${t('pipe.col.ref')}</th><th class="n">${t('pipe.col.delta')}</th><th class="n">s</th><th class="n">w</th></tr></thead>
+        <tbody>${sc.rows.map((r) => `<tr><td>${joint(r.id)}</td><td class="n you">${num(r.u, 0)}°</td><td class="n ref">${num(r.r, 0)}°</td><td class="n">${num(r.d, 1)}</td><td class="n">${num(r.s, 2)}</td><td class="n">${num(r.w, 1)}</td></tr>`).join('')}</tbody></table>`
+        + kv([[t('pipe.k.frame_score'), sc.score == null ? '–' : num(sc.score, 1)], [t('pipe.k.overall'), num(R.scores.overall, 1)]]);
+    }
+    n.innerHTML = `<h2>${stage}. ${t('pipe.s' + stage)}</h2><p>${desc}</p>${body}`;
+    n.querySelectorAll('[data-j]').forEach((b) => b.addEventListener('click', () => { selJoint = b.dataset.j; paintAll(); }));
+  }
+
+  function scoreRows() {
+    const tol = R.tolerance, rows = [];
+    for (const s of R.series) {
+      const u = s.user[fi], r = s.ref[fi];
+      if (u == null || r == null) continue;
+      const d = Math.abs(u - r);
+      rows.push({ id: s.id, u, r, d, s: Math.max(0, Math.min(1, 1 - (d - tol.ok) / (tol.zero - tol.ok))), w: R.weights[s.id] ?? 1 });
+    }
+    const W = rows.reduce((a, x) => a + x.w, 0);
+    const score = rows.length >= 3 ? 100 * (1 - Math.sqrt(rows.reduce((a, x) => a + x.w * (1 - x.s) ** 2, 0) / W)) : null;
+    return { rows, score };
+  }
+
+  // ------------------------------------------------------------ figures
+  function paintFigure() {
+    const canvas = $('#fig');
+    const light = stage >= 6;
+    $('#figWrap').className = `canvas-wrap ${light ? 'light' : 'dark'}`;
+    const { g, w, h, dpr } = sizeCanvas(canvas);
+    g.fillStyle = light ? '#FFFFFF' : C.plate; g.fillRect(0, 0, w, h);
+    const i = frameIdx();
+    const [sw, sh] = srcSize();
+    const pad = 24 * dpr;
+    // stages 4–5 zoom onto the subject (a small person in a wide shot is otherwise unreadable)
+    const subject = (extra) => {
+      if (!insp?.kpts) return null;
+      const v = insp.kpts.filter((q) => q[2] > 0.2);
+      if (v.length < 4) return null;
+      let x0 = Math.min(...v.map((q) => q[0])), x1 = Math.max(...v.map((q) => q[0]));
+      let y0 = Math.min(...v.map((q) => q[1])), y1 = Math.max(...v.map((q) => q[1]));
+      if (extra) { x0 = Math.min(x0, extra[0]); y0 = Math.min(y0, extra[1]); x1 = Math.max(x1, extra[2]); y1 = Math.max(y1, extra[3]); }
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      let rw = (x1 - x0) * 1.5 + 40, rh = (y1 - y0) * 1.3 + 40;
+      const aspect = (w - 2 * pad) / (h - 2 * pad);
+      if (rw / rh < aspect) rw = rh * aspect; else rh = rw / aspect;
+      rw = Math.min(rw, sw); rh = Math.min(rh, sh);
+      return [Math.max(0, Math.min(sw - rw, cx - rw / 2)), Math.max(0, Math.min(sh - rh, cy - rh / 2)), rw, rh];
+    };
+    const photo = (dim = 1, region = null) => {
+      const im = image('frame', i);
+      const [rx, ry, rw, rh] = region || [0, 0, sw, sh];
+      const f = fit(g, im, rx, ry, rw, rh, pad, pad, w - 2 * pad, h - 2 * pad);
+      if (dim < 1) { g.fillStyle = `rgba(16,20,23,${1 - dim})`; g.fillRect(f.x, f.y, f.w, f.h); }
+      return f;
+    };
+    const P = (f, p) => [...f.map(p[0], p[1]), p[2]];
+    if (stage === 1) {
+      const f = photo();
+      dimension(g, f, `${sw} px`, `${sh} px`, dpr);
+    } else if (stage === 2) {
+      const im = image('input', i);
+      const f = fit(g, im, 0, 0, 640, 640, pad, pad, w - 2 * pad, h - 2 * pad);
+      if (insp) {
+        const lb = insp.letterbox;
+        g.save(); g.setLineDash([6 * dpr, 4 * dpr]); g.strokeStyle = C.ink; g.lineWidth = 1.5 * dpr;
+        const [x0, y0] = f.map(lb.pad[0], lb.pad[1]), [x1, y1] = f.map(lb.pad[0] + lb.resized[0], lb.pad[1] + lb.resized[1]);
+        g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.restore();
+        dimension(g, f, '640 px', '640 px', dpr);
+        label(g, `${lb.resized[0]} × ${lb.resized[1]}`, (x0 + x1) / 2, y1 - 14 * dpr, { scale: dpr });
+      }
+    } else if (stage === 3) {
+      const f = photo(0.85);
+      (insp?.trace?.candidates || []).forEach((c, k) => {
+        const chosen = k === insp.trace.chosen;
+        const [x0, y0] = f.map(c.box[0], c.box[1]), [x1, y1] = f.map(c.box[2], c.box[3]);
+        g.save(); g.lineWidth = (chosen ? 3 : 1.5) * dpr; g.strokeStyle = chosen ? C.you : C.ink2;
+        if (!chosen) g.setLineDash([5 * dpr, 4 * dpr]);
+        g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.restore();
+        label(g, `#${k + 1}  conf ${num(c.mean_conf, 2)}  s ${num(c.score, 2)}`, x0, y0 - 12 * dpr, { scale: dpr, align: 'left', color: chosen ? C.you : C.ink });
+      });
+      if (insp && !insp.trace?.candidates?.length) label(g, t('pipe.no_person'), w / 2, h / 2, { scale: dpr, size: 15 });
+    } else if (stage === 4) {
+      const ref = insp?.trace?.refine;
+      const f = photo(0.45, subject(ref?.crop));
+      if (ref) {
+        const [x0, y0] = f.map(ref.crop[0], ref.crop[1]), [x1, y1] = f.map(ref.crop[2], ref.crop[3]);
+        g.save(); g.setLineDash([8 * dpr, 5 * dpr]); g.strokeStyle = ref.accepted ? C.ok : C.ink2; g.lineWidth = 1.5 * dpr;
+        g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.restore();
+        label(g, t('pipe.k.refine'), x0, y0 - 12 * dpr, { scale: dpr, align: 'left', color: ref.accepted ? C.ok : C.ink2 });
+      }
+      if (insp?.kpts) {
+        const q = insp.kpts.map((p) => P(f, p));
+        g.save(); g.strokeStyle = 'rgba(236,241,239,.55)'; g.lineWidth = 1.5 * dpr;
+        PAIRS.forEach(([a, b]) => { g.beginPath(); g.moveTo(q[a][0], q[a][1]); g.lineTo(q[b][0], q[b][1]); g.stroke(); });
+        q.forEach(([x, y, c], k) => {
+          const r = (3 + 9 * c) * dpr;
+          g.beginPath(); g.arc(x, y, r, 0, 7);
+          if (c >= insp.min_conf) { g.fillStyle = C.you; g.fill(); g.strokeStyle = C.halo; g.lineWidth = 1.5 * dpr; g.stroke(); }
+          else { g.strokeStyle = C.you; g.lineWidth = 2 * dpr; g.stroke(); }
+          g.font = `600 ${10 * dpr}px ${FONT}`; g.fillStyle = C.ink; g.textAlign = 'left'; g.textBaseline = 'middle';
+          g.fillText(String(k), x + r + 3 * dpr, y);
+        });
+        g.restore();
+      }
+    } else if (stage === 5) {
+      const f = photo(0.4, subject());
+      if (insp?.kpts) {
+        const q = insp.kpts.map((p) => P(f, p));
+        skeleton(g, q, { color: who === 'user' ? C.you : C.ref, width: 2.5, scale: dpr });
+        insp.features.forEach((ft) => {
+          if (ft.value == null) return;
+          if (ft.kind === 'lean') leanMark(g, q, `${num(ft.value, 0)}°`, { scale: dpr });
+          else { const [a, b, c] = ft.points.map((ix) => q[ix]); angleArc(g, a, b, c, `${num(ft.value, 0)}°`, { scale: dpr }); }
+        });
+      }
+    } else if (stage === 6) {
+      signalFigure(canvas);
+    } else if (stage === 7) {
+      dtwFigure(g, w, h, dpr);
+    } else if (stage === 8) {
+      similarityFigure(canvas);
+    }
+  }
+
+  function dimension(g, f, wl, hl, dpr) {
+    g.save(); g.strokeStyle = 'rgba(236,241,239,.6)'; g.lineWidth = dpr;
+    const y = f.y + f.h + 12 * dpr, x = f.x - 12 * dpr;
+    g.beginPath(); g.moveTo(f.x, y); g.lineTo(f.x + f.w, y); g.moveTo(f.x, y - 4 * dpr); g.lineTo(f.x, y + 4 * dpr); g.moveTo(f.x + f.w, y - 4 * dpr); g.lineTo(f.x + f.w, y + 4 * dpr);
+    g.moveTo(x, f.y); g.lineTo(x, f.y + f.h); g.moveTo(x - 4 * dpr, f.y); g.lineTo(x + 4 * dpr, f.y); g.moveTo(x - 4 * dpr, f.y + f.h); g.lineTo(x + 4 * dpr, f.y + f.h);
+    g.stroke(); g.restore();
+    label(g, wl, f.x + f.w / 2, y, { scale: dpr, size: 11 });
+    g.save(); g.translate(x, f.y + f.h / 2); g.rotate(-Math.PI / 2); label(g, hl, 0, 0, { scale: dpr, size: 11 }); g.restore();
+  }
+
+  function signalFigure(canvas) {
+    const s = R.series.find((x) => x.id === selJoint);
+    const p = new Plot(canvas, { theme: 'paper', pad: [34, 22, 34, 52] });
+    const xs = s.user.map((_, k) => k / fps);
+    const vals = [...s.user, ...s.user_raw, ...s.ref].filter((v) => v != null);
+    const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = Math.min(185, Math.ceil((Math.max(...vals) + 10) / 10) * 10);
+    p.frame([0, N / fps], [lo, hi]);
+    R.reps.forEach((r) => p.band(r.start_i / fps, (r.end_i + 1) / fps, p.t.band));
+    (R.unreliable || []).filter((u) => u.joints.includes(selJoint)).forEach((u) => p.hatch(u.start_i / fps, (u.end_i + 1) / fps, 'rgba(194,50,43,.35)'));
+    p.axes({ xfmt: (v) => `${num(v, v % 1 ? 1 : 0)}`, yfmt: (v) => `${v}°`, xlabel: t('pipe.axis.time'), ylabel: `${joint(selJoint)}, ${t('pipe.axis.angle')}` });
+    p.dots(xs, s.user_raw, { color: p.t.you, r: 1.7, alpha: 0.55 });
+    p.line(xs, s.ref, { color: p.t.ref, width: 2, dash: [6, 4] });
+    p.line(xs, s.user, { color: p.t.you, width: 2.2 });
+    p.vline(fi / fps, p.t.ink, 1.2, [3, 3]);
+    legend(p, [{ label: t('pipe.raw'), color: p.t.you, dash: [1, 4] }, { label: t('pipe.clean'), color: p.t.you }, { label: t('legend.ref'), color: p.t.ref, dash: [6, 4] }]);
+  }
+
+  function dtwFigure(g, w, h, dpr) {
+    const d = R.dtw;
+    const pad = { l: 64 * dpr, r: 24 * dpr, t: 30 * dpr, b: 48 * dpr };
+    const cell = Math.min((w - pad.l - pad.r) / d.cols, (h - pad.t - pad.b) / d.rows);
+    const W = cell * d.cols, H = cell * d.rows, x0 = pad.l + (w - pad.l - pad.r - W) / 2, y0 = pad.t;
+    const off = document.createElement('canvas'); off.width = d.cols; off.height = d.rows;
+    const og = off.getContext('2d'), img = og.createImageData(d.cols, d.rows);
+    // sequential, one hue: near-white (low cost) -> dark blue (high cost)
+    const lo = [246, 248, 251], hiC = [24, 52, 98];
+    d.cells.forEach((v, k) => {
+      const a = Math.pow(v / 255, 0.8);
+      img.data.set([lo[0] + (hiC[0] - lo[0]) * a, lo[1] + (hiC[1] - lo[1]) * a, lo[2] + (hiC[2] - lo[2]) * a, 255], k * 4);
+    });
+    og.putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(off, x0, y0, W, H);
+    g.imageSmoothingEnabled = true;
+    const X = (r) => x0 + ((r - d.ref_start) / d.ref_step + 0.5) * cell;
+    const Y = (u) => y0 + ((u - d.user_start) / d.user_step + 0.5) * cell;
+    g.save(); g.beginPath(); g.rect(x0, y0, W, H); g.clip();
+    d.paths.forEach((path, k) => {
+      g.strokeStyle = '#FFFFFF'; g.lineWidth = 5 * dpr; g.beginPath();
+      path.forEach(([u, r], m) => (m ? g.lineTo(X(r), Y(u)) : g.moveTo(X(r), Y(u)))); g.stroke();
+      g.strokeStyle = C.you; g.lineWidth = 2.5 * dpr; g.beginPath();
+      path.forEach(([u, r], m) => (m ? g.lineTo(X(r), Y(u)) : g.moveTo(X(r), Y(u)))); g.stroke();
+      const [u0, r0] = path[0];
+      label(g, t('results.rep', { n: k + 1 }), X(r0) + 16 * dpr, Y(u0) + 12 * dpr, { scale: dpr, color: '#FFFFFF', bg: 'rgba(217,102,26,.92)' });
+    });
+    const cy = Y(fi), cx = X(R.frames.ref_i[fi]);
+    g.strokeStyle = 'rgba(27,31,36,.55)'; g.lineWidth = dpr; g.setLineDash([3 * dpr, 3 * dpr]);
+    g.beginPath(); g.moveTo(x0, cy); g.lineTo(x0 + W, cy); g.moveTo(cx, y0); g.lineTo(cx, y0 + H); g.stroke(); g.setLineDash([]);
+    g.restore();
+    g.strokeStyle = '#C9CED4'; g.strokeRect(x0, y0, W, H);
+    g.font = `500 ${11 * dpr}px ${FONT}`; g.fillStyle = '#5D6570';
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText(`${t('pipe.axis.ref')} (${int(d.ref_start)}–${int(d.ref_start + d.cols * d.ref_step)})`, x0 + W / 2, y0 + H + 10 * dpr);
+    g.save(); g.translate(x0 - 14 * dpr, y0 + H / 2); g.rotate(-Math.PI / 2); g.textBaseline = 'bottom';
+    g.fillText(`${t('pipe.axis.user')} (${int(d.user_start)}–${int(d.user_start + d.rows * d.user_step)})`, 0, 0); g.restore();
+    // colour key
+    const kx = x0 + W - 160 * dpr, ky = y0 + H + 30 * dpr;
+    const grad = g.createLinearGradient(kx, 0, kx + 100 * dpr, 0); grad.addColorStop(0, 'rgb(246,248,251)'); grad.addColorStop(1, 'rgb(24,52,98)');
+    g.fillStyle = grad; g.fillRect(kx, ky, 100 * dpr, 8 * dpr); g.strokeStyle = '#C9CED4'; g.strokeRect(kx, ky, 100 * dpr, 8 * dpr);
+    g.fillStyle = '#5D6570'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText('0°', kx - 6 * dpr, ky + 4 * dpr);
+    g.textAlign = 'left'; g.fillText(`≥${d.max_cost}°`, kx + 106 * dpr, ky + 4 * dpr);
+  }
+
+  function similarityFigure(canvas) {
+    const tol = R.tolerance;
+    const p = new Plot(canvas, { theme: 'paper', pad: [34, 30, 40, 52] });
+    const xmax = tol.zero + 15;
+    p.frame([0, xmax], [0, 1.05]);
+    p.band(0, tol.ok + 3, 'rgba(30,127,70,.08)');
+    p.band(tol.warn, xmax, 'rgba(194,50,43,.06)');
+    p.axes({ yticks: [0, 0.5, 1], yfmt: (v) => num(v, 1), xfmt: (v) => `${v}°`, xlabel: t('pipe.axis.delta'), ylabel: t('pipe.axis.sim') });
+    p.line([0, tol.ok, tol.zero, xmax], [1, 1, 0, 0], { color: p.t.ink, width: 2 });
+    [[tol.ok, `${tol.ok}°`], [tol.warn, `${tol.warn}°`], [tol.zero, `${tol.zero}°`]].forEach(([x, s]) => { p.vline(x, 'rgba(27,31,36,.25)', 1, [2, 3]); p.text(s, x, 1.05, { align: 'center', base: 'bottom', dy: -4, size: 10 }); });
+    const all = scoreRows().rows.sort((a, b) => a.d - b.d);
+    const inside = all.filter((r) => r.s >= 1);
+    inside.forEach((r) => p.dots([r.d], [1], { color: p.t.ok, r: 5 }));
+    if (inside.length) p.text(t('pipe.inside', { n: inside.length, ok: tol.ok }), 0, 1, { dx: 6, dy: 22, size: 11.5, weight: 600, color: p.t.ok });
+    const rows = all.filter((r) => r.s < 1);
+    let lastX = -1e9, stack = 0;
+    rows.forEach((r) => {
+      const x = Math.min(r.d, xmax), col = r.d > tol.warn ? p.t.bad : r.d > tol.ok + 3 ? p.t.warn : p.t.ok;
+      p.dots([x], [r.s], { color: col, r: 5 });
+      const px = p.x(x);
+      stack = px - lastX < 70 * p.dpr ? stack + 1 : 0; lastX = px;
+      // near the right edge or the floor the name goes up and to the left, clear of the axis label
+      const edge = x > xmax * 0.8;
+      p.text(joint(r.id), x, r.s, { dx: edge ? -8 : 8, dy: (r.s < 0.1 ? -24 : -10) - stack * 13, size: 10.5, weight: 560, color: p.t.ink, align: edge ? 'right' : 'left' });
+    });
+  }
+
+  function paintScrub() {
+    const p = new Plot($('#scrub'), { theme: 'paper', pad: [4, 4, 4, 4] });
+    p.frame([0, N - 1], [0, 100]);
+    R.reps.forEach((r) => p.band(r.start_i, r.end_i, p.t.band));
+    p.line(R.frames.score.map((_, k) => k), R.frames.score, { color: p.t.ink, width: 1.2 });
+    R.events.forEach((e) => p.vline(e.peak_i, e.severity === 'bad' ? p.t.bad : p.t.warn, 1, [2, 2]));
+    p.vline(fi, '#1F5FBF', 2.5);
+    paintScrub.inv = (x) => Math.round(p.inv(x));
+  }
+
+  function paintAll() { paintChrome(); paintNotes(); paintFigure(); paintScrub(); }
+
+  // ------------------------------------------------------------ events
+  const scrub = $('#scrub');
+  let dragging = false;
+  scrub.addEventListener('pointerdown', (e) => { dragging = true; scrub.setPointerCapture(e.pointerId); fi = paintScrub.inv(e.offsetX); paintAll(); });
+  scrub.addEventListener('pointermove', (e) => { if (dragging) { fi = Math.max(0, Math.min(N - 1, paintScrub.inv(e.offsetX))); paintAll(); } });
+  scrub.addEventListener('pointerup', () => { dragging = false; setFrame(fi); });
+  el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => setFrame(fi + +b.dataset.d)));
+  $('#worstBtn').addEventListener('click', () => setFrame(worst));
+  el.querySelectorAll('#who button').forEach((b) => b.addEventListener('click', () => { who = b.dataset.v; inspect(); paintAll(); }));
+  const onResize = () => paintAll();
+  window.addEventListener('resize', onResize);
+
+  paintAll();
+  inspect();
+
+  return {
+    unmount() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); },
+    onLang() { paintAll(); },
+    onKey(e) {
+      if (e.key === 'ArrowRight') { e.preventDefault(); setFrame(fi + (e.shiftKey ? 10 : 1)); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); setFrame(fi - (e.shiftKey ? 10 : 1)); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); setStage(Math.min(STAGES, stage + 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setStage(Math.max(1, stage - 1)); }
+      else if (e.key === 'Escape') go('results', rid);
+    },
+  };
+}
