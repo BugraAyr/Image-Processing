@@ -631,3 +631,67 @@ def test_evaluation_invariance_and_ablations():
     assert noisy["jitter_reduction_pct"] > 30.0
     assert linear_align(10, 5)[0] == (0, 0) and linear_align(10, 5)[-1] == (9, 4)
     assert mean_angle_jitter(m.features) >= 0.0
+
+
+def test_biomechanics_and_viewpoint_detector():
+    from core.biomechanics import compare_biomechanics, shooting_metrics, viewpoint_check
+    from core.motion import Motion
+
+    # Build a synthetic jump shot: knees bend via ankle shift, wrists rise, hips lift by 60px
+    frames = []
+    for t in range(30):
+        k = _pose(160.0 if t > 18 else 95.0)
+        # bend knees in first half by pulling ankles back horizontally relative to knees
+        bend = np.sin(np.pi * min(t, 14) / 14.0)
+        k[15, 0] -= 90.0 * bend
+        k[16, 0] -= 90.0 * bend
+        # lift body in second half (jump)
+        lift = 60.0 * np.sin(np.pi * max(0, t - 12) / 17.0)
+        k[:, 1] -= lift
+        # raise right wrist high above shoulder at peak (t=20)
+        if 15 <= t <= 25:
+            k[10, 1] = k[6, 1] - 90.0
+        frames.append(k)
+    ref = Motion("ref.mp4", np.stack(frames), 30.0, 640, 480)
+    m = shooting_metrics(ref)
+    assert m["knee_load_deg"] is not None and m["knee_load_deg"] < 135.0
+    assert m["release_height_ratio"] is not None and m["release_height_ratio"] > 0.5
+    assert m["jump_lift_ratio"] is not None and m["jump_lift_ratio"] > 0.3
+
+    # Same motion compared to itself -> all metrics "ok" and no viewpoint mismatch
+    cmp = compare_biomechanics(ref, ref)
+    assert len(cmp) == 4 and all(r["status"] == "ok" for r in cmp)
+    assert viewpoint_check(ref, ref)["mismatch"] is False
+
+    # Back-facing version (swap left/right shoulder x): triggers facing_opposite
+    back_frames = [f.copy() for f in frames]
+    for f in back_frames:
+        f[5, 0], f[6, 0] = f[6, 0], f[5, 0]
+    back = Motion("back.mp4", np.stack(back_frames), 30.0, 640, 480)
+    vp = viewpoint_check(ref, back)
+    assert vp["mismatch"] is True and vp["reason"] == "facing_opposite"
+
+
+def test_api_custom_reference_upload(tmp_path, monkeypatch):
+    import io
+    import app as web
+    from core.moves import MoveLibrary
+
+    lib = MoveLibrary(str(tmp_path / "moves"), str(tmp_path / "cache"))
+    monkeypatch.setattr(web, "MOVES", str(tmp_path / "moves"))
+    monkeypatch.setattr(web, "library", lib)
+    monkeypatch.setattr(web, "_get_analysis_detector", lambda: None)
+
+    c = web.app.test_client()
+    r = c.post("/api/moves/custom", data={"name": "My Free Throw", "file": (io.BytesIO(b"fake-mp4"), "ft.mp4")},
+               content_type="multipart/form-data")
+    assert r.status_code == 201
+    body = r.get_json()
+    assert body["id"].startswith("custom-")
+    assert body["custom"] is True
+    assert body["name"]["en"] == "My Free Throw"
+    assert body["id"] in lib.ids()
+
+    bad = c.post("/api/moves/custom", data={"file": (io.BytesIO(b"nope"), "notes.txt")},
+                 content_type="multipart/form-data")
+    assert bad.status_code == 400

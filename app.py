@@ -162,6 +162,44 @@ def api_move_motion(mid):
     return jsonify(library.motion_payload(mid))
 
 
+@app.route("/api/moves/custom", methods=["POST"])
+def api_custom_move():
+    f = request.files.get("file")
+    if not f or not f.filename.lower().endswith(VIDEO_EXT):
+        raise UserError("bad_video")
+    ext = os.path.splitext(f.filename)[1].lower()
+    raw_name = (request.form.get("name") or os.path.splitext(f.filename)[0]).strip()[:48] or "Custom reference"
+    slug = re.sub(r"[^\w\-]+", "-", raw_name.lower()).strip("-")[:24] or "move"
+    mid = f"custom-{time.strftime('%Y%m%d-%H%M%S')}-{slug}"
+    mdir = os.path.join(MOVES, mid)
+    os.makedirs(mdir, exist_ok=True)
+    ref_file = f"reference{ext}"
+    f.save(os.path.join(mdir, ref_file))
+    manifest = {
+        "order": 50,
+        "custom": True,
+        "name": {"tr": raw_name, "en": raw_name},
+        "summary": {"tr": "Kullanıcı tarafından yüklenen özel referans video.", "en": "Custom reference video uploaded by the user."},
+        "key_joints": ["right_elbow", "right_shoulder", "left_knee", "right_knee"],
+        "focus": "full",
+        "mirror": "auto",
+        "reference": ref_file,
+        "attempts": [],
+    }
+    with open(os.path.join(mdir, "move.json"), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, ensure_ascii=False, indent=2)
+
+    def _warm_custom():
+        try:
+            with analysis_slot:
+                library.motion(mid, _get_analysis_detector())
+        except Exception as e:  # pragma: no cover
+            print(f"[moves] custom {mid}: {e}")
+
+    threading.Thread(target=_warm_custom, daemon=True).start()
+    return jsonify(library.summary(mid, UPLOADS)), 201
+
+
 @app.route("/api/moves/<mid>/upload", methods=["POST"])
 def api_upload(mid):
     _move(mid)

@@ -25,6 +25,7 @@ import warnings
 import numpy as np
 
 from core.aligned import render_aligned
+from core.biomechanics import compare_biomechanics, viewpoint_check
 from core.comparator import (MIRROR_PARTNER, compare_frame, dtw_align, find_repetitions, frame_score,
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
                              user_to_ref_map, _cost_matrix)
@@ -441,6 +442,11 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     rdir = os.path.join(out_dir, rid)
     os.makedirs(rdir, exist_ok=True)
 
+    best_r = max(valid, key=lambda r: r["score"]) if valid else (rep_rows[0] if rep_rows else None)
+    user_seg = (best_r["start_i"], best_r["end_i"]) if best_r else (ua, ub)
+    biomechanics = compare_biomechanics(ref, user, ref_seg=(a, b), user_seg=user_seg, mirrored=mirrored)
+    viewpoint = viewpoint_check(ref, user, ref_seg=(a, b), user_seg=user_seg)
+
     report = {
         "id": rid, "created": time.time(), "move": move_id, "source": source,
         "reference": {"path": project_path(ref_path), "fps": ref.fps, "frames": len(ref),
@@ -457,6 +463,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
                    "coverage": round(100 * len(scored) / max(1, int((rep_of > 0).sum())), 1),
                    "best_rep": max(valid, key=lambda r: r["score"])["index"] if valid else None},
         "tempo": {"ref_sec": round(ref_dur, 2), "user_sec": round(user_dur, 2), "ratio": round(user_dur / ref_dur, 2)},
+        "biomechanics": biomechanics, "viewpoint": viewpoint,
         "reps": rep_rows, "phases": phases, "joints": joints, "events": events,
         "frames": {"score": [f["score"] for f in frames], "ref_i": [f["ref_i"] for f in frames],
                    "rep": [f["rep"] for f in frames], "level": [f["level"] for f in frames],

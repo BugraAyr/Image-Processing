@@ -46,7 +46,7 @@ export async function mount(root, [mid], signal) {
       motion = mo;
       motionFor = id;
       video?.pause();
-      video = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: `/media/moves/${id}/reference.mp4` });
+      video = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: `/media/moves/${id}/${encodeURIComponent(m.reference || 'reference.mp4')}` });
       clock = frameClock(video, motion.fps);
       video.play().catch(() => {});
       render();
@@ -83,10 +83,12 @@ export async function mount(root, [mid], signal) {
     const off = m.ready ? '' : 'disabled';
     el.innerHTML = `
       <nav class="panel move-nav" aria-label="${t('moves.title')}">
-        <div class="panel-h"><h2>${t('moves.title')}</h2></div>
+        <div class="panel-h"><h2>${t('moves.title')}</h2>
+          <label class="btn small up" title="${t('moves.add_ref_hint')}">${ICON.plus}<span id="newRefState">${fx('moves.add_ref')}</span><input type="file" accept="video/*" id="newRefInput"></label>
+        </div>
         <ul>${moves.map((x) => `
           <li><button data-id="${x.id}" aria-pressed="${x.id === m.id}">
-            <span class="th">${x.ready ? `<video muted playsinline preload="metadata" src="/media/moves/${x.id}/reference.mp4#t=1"></video>` : ''}</span>
+            <span class="th">${x.ready ? `<video muted playsinline preload="metadata" src="/media/moves/${x.id}/${encodeURIComponent(x.reference || 'reference.mp4')}#t=1"></video>` : ''}</span>
             <span class="tx"><span class="nm">${esc(local(x.name))}</span>
               <span class="mt">${x.ready ? `${num(x.duration, 1)} s, ${t(x.attempts.length === 1 ? 'moves.n_attempts_one' : 'moves.n_attempts', { n: x.attempts.length })}` : status(x)}</span></span>
           </button></li>`).join('')}
@@ -150,6 +152,21 @@ export async function mount(root, [mid], signal) {
     });
     el.querySelectorAll('[data-result]').forEach((b) => b.addEventListener('click', () => { set({ result: b.dataset.result }); go('results', b.dataset.result); }));
     el.querySelector('#upInput')?.addEventListener('change', (e) => doUpload(m.id, e.target.files[0]));
+    el.querySelector('#newRefInput')?.addEventListener('change', (e) => doAddRef(e.target.files[0]));
+  }
+
+  async function doAddRef(file) {
+    if (!file) return;
+    const st = el.querySelector('#newRefState');
+    try {
+      const created = await upload('/api/moves/custom', file, (p) => { if (st) st.textContent = `${Math.round(p * 100)} %`; });
+      if (stale()) return;
+      moves = await get('/api/moves');
+      if (stale()) return;
+      await select(created.id);
+      clearTimeout(readyTimer);
+      readyTimer = setTimeout(refreshReady, 1200);
+    } catch (e) { toast(errorText(e)); render(); }
   }
 
   async function doUpload(id, file) {

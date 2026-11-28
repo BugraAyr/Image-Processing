@@ -1,0 +1,177 @@
+"""
+Basketball shooting biomechanics & 2D camera-viewpoint diagnostics.
+
+All spatial distances are normalized by the performer's median torso length
+(mid-shoulder to mid-hip) so every metric is invariant to camera distance and
+player height.
+"""
+import warnings
+
+import numpy as np
+
+from core.features import FEATURE_INDEX, MIN_CONF
+from core.pose_detector import KP
+
+_LS, _RS = KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"]
+_LW, _RW = KP["LEFT_WRIST"], KP["RIGHT_WRIST"]
+_LH, _RH = KP["LEFT_HIP"], KP["RIGHT_HIP"]
+
+
+def _torso_length(kpts, min_conf=MIN_CONF):
+    """Median torso length (px) over frames where both shoulders & hips are visible."""
+    ok = (kpts[:, _LS, 2] >= min_conf) & (kpts[:, _RS, 2] >= min_conf) & \
+         (kpts[:, _LH, 2] >= min_conf) & (kpts[:, _RH, 2] >= min_conf)
+    if not ok.any():
+        return None
+    sh = (kpts[ok, _LS, :2] + kpts[ok, _RS, :2]) / 2.0
+    hp = (kpts[ok, _LH, :2] + kpts[ok, _RH, :2]) / 2.0
+    lens = np.linalg.norm(sh - hp, axis=1)
+    lens = lens[lens > 5.0]
+    return float(np.median(lens)) if len(lens) else None
+
+
+def shooting_metrics(motion, seg=None, mirrored=False):
+    """
+    Extract 4 scale-invariant basketball shooting biomechanics over `seg = (start, end)`.
+    Returns dict with keys: knee_load_deg, release_elbow_deg, release_height_ratio, jump_lift_ratio.
+    """
+    a, b = motion.active_range() if seg is None else seg
+    a = max(0, int(a))
+    b = min(len(motion) - 1, int(b))
+    if b < a:
+        return {"knee_load_deg": None, "release_elbow_deg": None,
+                "release_height_ratio": None, "jump_lift_ratio": None}
+
+    kpts = motion.kpts[a:b + 1]
+    feats = (motion.mirrored_features()[0] if mirrored else motion.features)[a:b + 1]
+    torso = _torso_length(kpts)
+
+    # 1. Knee-load depth: minimum mean knee angle (lower = deeper crouch)
+    lk, rk = feats[:, FEATURE_INDEX["left_knee"]], feats[:, FEATURE_INDEX["right_knee"]]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        knee_mean = np.nanmean(np.stack([lk, rk], axis=1), axis=1)
+    valid_k = knee_mean[~np.isnan(knee_mean)]
+    knee_load = round(float(np.percentile(valid_k, 5)), 1) if len(valid_k) else None
+
+    # 2 & 3. Release height & release elbow extension (using whichever wrist reaches highest)
+    release_height = None
+    release_elbow = None
+    if torso is not None:
+        sh_ok = (kpts[:, _LS, 2] >= MIN_CONF) & (kpts[:, _RS, 2] >= MIN_CONF)
+        sh_y = np.where(sh_ok, (kpts[:, _LS, 1] + kpts[:, _RS, 1]) / 2.0, np.nan)
+
+        lw_ok = (kpts[:, _LW, 2] >= MIN_CONF) & sh_ok
+        rw_ok = (kpts[:, _RW, 2] >= MIN_CONF) & sh_ok
+        # image y grows downwards, so higher wrist = larger (sh_y - wrist_y)
+        lw_h = np.where(lw_ok, (sh_y - kpts[:, _LW, 1]) / torso, np.nan)
+        rw_h = np.where(rw_ok, (sh_y - kpts[:, _RW, 1]) / torso, np.nan)
+
+        best_h = np.fmax(lw_h, rw_h)
+        if np.isfinite(best_h).any():
+            peak_t = int(np.nanargmax(best_h))
+            release_height = round(float(best_h[peak_t]), 2)
+            # pick shooting-arm elbow around peak release (±3 frames)
+            use_right = (np.isfinite(rw_h[peak_t]) and
+                         (not np.isfinite(lw_h[peak_t]) or rw_h[peak_t] >= lw_h[peak_t]))
+            el_key = "right_elbow" if use_right else "left_elbow"
+            lo, hi = max(0, peak_t - 3), min(len(feats), peak_t + 4)
+            el_win = feats[lo:hi, FEATURE_INDEX[el_key]]
+            el_win = el_win[~np.isnan(el_win)]
+            if len(el_win):
+                release_elbow = round(float(np.max(el_win)), 1)
+
+    # 4. Vertical jump lift: hip elevation relative to ground baseline (85th pct y - 5th pct y) / torso
+    jump_lift = None
+    if torso is not None:
+        hp_ok = (kpts[:, _LH, 2] >= MIN_CONF) & (kpts[:, _RH, 2] >= MIN_CONF)
+        if hp_ok.sum() >= 5:
+            hip_y = (kpts[hp_ok, _LH, 1] + kpts[hp_ok, _RH, 1]) / 2.0
+            lift = (float(np.percentile(hip_y, 85)) - float(np.percentile(hip_y, 5))) / torso
+            jump_lift = round(max(0.0, lift), 2)
+
+    return {
+        "knee_load_deg": knee_load,
+        "release_elbow_deg": release_elbow,
+        "release_height_ratio": release_height,
+        "jump_lift_ratio": jump_lift,
+    }
+
+
+def compare_biomechanics(ref_motion, user_motion, ref_seg=None, user_seg=None, mirrored=False):
+    """Compare user vs. reference basketball shooting biomechanics."""
+    rm = shooting_metrics(ref_motion, seg=ref_seg, mirrored=False)
+    um = shooting_metrics(user_motion, seg=user_seg, mirrored=mirrored)
+
+    specs = [
+        ("knee_load", "knee_load_deg", "°", 12.0, 24.0),
+        ("release_elbow", "release_elbow_deg", "°", 12.0, 24.0),
+        ("release_height", "release_height_ratio", "×", 0.22, 0.45),
+        ("jump_lift", "jump_lift_ratio", "×", 0.20, 0.40),
+    ]
+    rows = []
+    for key, field, unit, ok_tol, warn_tol in specs:
+        u, r = um[field], rm[field]
+        if u is None and r is None:
+            continue
+        diff = round(u - r, 2) if (u is not None and r is not None) else None
+        if diff is None:
+            status = "na"
+        elif abs(diff) <= ok_tol:
+            status = "ok"
+        elif abs(diff) <= warn_tol:
+            status = "warn"
+        else:
+            status = "bad"
+        rows.append({"key": key, "user": u, "ref": r, "unit": unit, "diff": diff, "status": status})
+    return rows
+
+
+def _viewpoint_profile(motion, seg=None):
+    """
+    Estimate camera viewpoint from shoulder-width / torso-length ratio and
+    signed shoulder x-order (front vs. back facing).
+    """
+    a, b = motion.active_range() if seg is None else seg
+    a, b = max(0, int(a)), min(len(motion) - 1, int(b))
+    kpts = motion.kpts[a:b + 1]
+    ok = (kpts[:, _LS, 2] >= MIN_CONF) & (kpts[:, _RS, 2] >= MIN_CONF) & \
+         (kpts[:, _LH, 2] >= MIN_CONF) & (kpts[:, _RH, 2] >= MIN_CONF)
+    if ok.sum() < 4:
+        return None
+    ls, rs = kpts[ok, _LS, :2], kpts[ok, _RS, :2]
+    sh = (ls + rs) / 2.0
+    hp = (kpts[ok, _LH, :2] + kpts[ok, _RH, :2]) / 2.0
+    torso = np.linalg.norm(sh - hp, axis=1)
+    good = torso > 5.0
+    if good.sum() < 4:
+        return None
+    dx = (ls[good, 0] - rs[good, 0]) / torso[good]
+    aspect = float(np.median(np.abs(dx)))
+    signed = float(np.median(dx))
+    # Front-facing in image coords: person's left shoulder is to the right of right shoulder (dx > 0)
+    if aspect < 0.30:
+        facing = "side"
+    else:
+        facing = "front" if signed > 0 else "back"
+    return {"aspect": round(aspect, 2), "facing": facing}
+
+
+def viewpoint_check(ref_motion, user_motion, ref_seg=None, user_seg=None):
+    """
+    Detect 2D camera viewpoint mismatch between reference and user videos.
+    Flags:
+      - 'facing_opposite': one is filmed from front and the other from behind
+      - 'angle_diff': substantial frontal-vs-profile aspect difference (|Δaspect| >= 0.28)
+    """
+    rp = _viewpoint_profile(ref_motion, ref_seg)
+    up = _viewpoint_profile(user_motion, user_seg)
+    if rp is None or up is None:
+        return {"mismatch": False, "reason": None, "ref": rp, "user": up, "aspect_diff": None}
+
+    aspect_diff = round(abs(rp["aspect"] - up["aspect"]), 2)
+    if {rp["facing"], up["facing"]} == {"front", "back"}:
+        return {"mismatch": True, "reason": "facing_opposite", "ref": rp, "user": up, "aspect_diff": aspect_diff}
+    if aspect_diff >= 0.28:
+        return {"mismatch": True, "reason": "angle_diff", "ref": rp, "user": up, "aspect_diff": aspect_diff}
+    return {"mismatch": False, "reason": None, "ref": rp, "user": up, "aspect_diff": aspect_diff}

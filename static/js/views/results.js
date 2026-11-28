@@ -42,7 +42,7 @@ export async function mount(root, [rid], signal) {
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
   let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details';
-  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1;
+  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0;
 
   const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
   const tempoMeta = (ratio) => {
@@ -107,6 +107,11 @@ export async function mount(root, [rid], signal) {
         </div>
       </div>
       <aside class="result-side">
+        ${R.viewpoint?.mismatch ? `
+        <div class="vp-warn" role="status">
+          <strong>${t('results.vp_title')}</strong>
+          <span>${t('results.vp_' + R.viewpoint.reason)}</span>
+        </div>` : ''}
         <section class="panel chart-panel">
           <div class="panel-h"><h2>${t('results.timeline')}</h2>
           <span class="legend tl-key"><span><i class="k-rep"></i>${t('results.key_rep')}</span><span><i class="k-ev"></i>${t('results.events')}</span>${(R.unreliable || []).length ? `<span title="${t('results.unreliable')}"><i class="k-unrel"></i>${t('results.key_unreliable')}</span>` : ''}</span>
@@ -154,6 +159,18 @@ export async function mount(root, [rid], signal) {
               <span class="v">${p.score == null ? '–' : num(p.score, 0)}</span>
               <span class="tempo ${tm ? tm.cls : ''}" title="${tm ? tm.label : ''}">${p.tempo_ratio == null ? '–' : `${num(p.tempo_ratio, 2)}×`}</span>
             </button></li>`;
+          }).join('')}</ul>
+        </section>` : ''}
+        ${(R.biomechanics || []).length ? `
+        <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
+          <div class="panel-h"><h2>${t('results.biomechanics')}</h2><span class="muted">${t('legend.you')} / ${t('legend.ref')}</span></div>
+          <ul class="bio-list">${R.biomechanics.map((b) => {
+            const fmt = (v) => (v == null ? '–' : b.unit === '°' ? `${int(v)}°` : `${num(v, 2)}${b.unit}`);
+            return `<li>
+              <span class="bio-nm">${t('bio.' + b.key)}</span>
+              <span class="pair"><b class="you">${fmt(b.user)}</b><span class="vs">/</span><b class="ref">${fmt(b.ref)}</b></span>
+              <span class="bio-dot ${b.status}" title="${b.status}"></span>
+            </li>`;
           }).join('')}</ul>
         </section>` : ''}
         ${(R.reps || []).length > 1 ? `

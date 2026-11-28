@@ -18,6 +18,7 @@ eval_report/
 
 # stock clips are downloaded by tools/fetch_moves.py (their license allows use, not redistribution)
 moves/.downloads/
+moves/custom-*/
 moves/**/*.mp4
 !moves/jump-shot/**/*.mp4
 Claude outputs/

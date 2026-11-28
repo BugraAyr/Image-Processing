@@ -100,7 +100,8 @@ class MoveLibrary:
         m = self.get(mid)
         have_ref = os.path.exists(self.reference_path(mid, move=m))
         out = {"id": mid, "name": m.get("name"), "summary": m.get("summary"), "key_joints": m.get("key_joints", []),
-               "credit": m.get("credit"), "focus": m.get("focus", "full"), "available": have_ref,
+               "credit": m.get("credit"), "focus": m.get("focus", "full"), "custom": bool(m.get("custom")),
+               "reference": m.get("reference", "reference.mp4"), "available": have_ref,
                "ready": have_ref and self.ready(mid),
                "attempts": [{k: v for k, v in a.items() if k != "path"} for a in self.attempts(mid, uploads_dir, move=m)]}
         if out["ready"]:
