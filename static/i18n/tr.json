@@ -105,6 +105,7 @@
     "moves.preparing": "Referans hazırlanıyor",
     "moves.missing": "Video dosyası yok. Terminalde python tools/fetch_moves.py komutunu çalıştırın.",
     "moves.history": "Son sonuçlar",
+    "moves.delete_result": "Sonucu sil",
     "moves.analyze": "Analiz et",
     "perform.ref": "Referans",
     "perform.you": "Sen",

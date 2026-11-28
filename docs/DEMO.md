@@ -5,26 +5,27 @@ resolution and the room's lighting if possible.
 
 ## Before the slot
 
-1. Start the app (`baslat.bat` / `baslat.command`) **10 minutes early**, and once at home on the presentation laptop with internet so the pose models download and the references are analysed and cached. The references are
-   analysed in the background at start; the move list shows their frame counts when ready.
-2. Open Settings: choose the camera, **2 repetitions**, speed **1×**, strictness **Normal**.
-3. Do one live attempt yourself. This grants camera permission and warms up the model, and the
-   result appears under "Recent analyses" as a backup.
-4. Press `F` for full screen. Put the laptop so the camera sees a person **2.5–3 m** away, full body,
+1. Run `.venv/bin/python scripts/preflight.py` (optionally `--camera`) to confirm models are downloaded, reference caches are warm, and voice clips are present.
+2. Start the app (`baslat.bat` / `baslat.command`) **10 minutes early**, and once at home on the presentation laptop with internet so the pose models download and the references are analysed and cached.
+3. Open Settings: choose the camera, **2 repetitions**, speed **1×**, strictness **Normal**.
+4. Do one live attempt yourself. This grants camera permission and warms up the model, and the
+   result appears under "Recent analyses" as a backup (use `×` on any row to clean up test runs).
+5. Press `F` for full screen. Put the laptop so the camera sees a person **2.5–3 m** away, full body,
    with the light in front of them (not a window behind).
-5. Sound: connect to the room speakers; `M` cycles voice + tones → tones only → off.
+6. Sound: connect to the room speakers; `M` cycles voice + tones → tones only → off.
 
-## The run (about 6 minutes)
+## The run (about 8–10 minutes)
 
 | Time | Screen | Say / do |
 |---|---|---|
-| 0:00 | **1 Movement** | "We compare a movement with a reference using only a camera." Choose **Set shot** (front view, best for the laptop camera). The skeleton on the reference clip is what the model detects in every frame. |
+| 0:00 | **1 Movement** | "We compare a basketball movement with a reference using only a camera." Choose **Set shot** (front view, best for the laptop camera). Point out **+ New ref** in the sidebar to show any custom basketball clip can be dropped in as a reference. |
 | 0:45 | `Space` → **2 Perform** | A volunteer (or you) stands in frame. The cue line coaches the framing ("step back, feet not visible"). Toggle **Reference ghost** on the camera plate to show the aligned reference skeleton overlaid directly on you. |
-| 1:15 | `Space` | 3-2-1 countdown. Point out the live similarity, the four deciding joints (dot inside the green band = within tolerance) and that corrections are panned left/right in the speakers. |
-| 2:00 | (automatic) | After 2 repetitions the analysis runs; the five stages show frame counts and ms per frame. |
-| 2:30 | **3 Results** | Score and the formula behind it. Press `G` for the guided replay: it stops at every moment of difference and says the correction; the blue dashed limb shows where the limb should be. Flip the right sidebar to **Phases & reps** to show per-phase tempo ratios (Start / Prep / Main / Finish) and individual repetition scores (click a rep or phase to jump there). |
-| 3:30 | `4` **How it works** | Walk stages 1→8 with `↓`: network input, candidate boxes and selection score, keypoint confidences (including first- vs. second-pass crop refinement confidence), angle arcs, raw vs. cleaned signal (with frame-to-frame jitter reduction %), the DTW cost matrix with the warping path, and the tolerance curve. Every number is recomputed on this frame live, and any figure can be exported with **Save PNG**. |
-| 5:30 | `L` | Switch to English and back to show the bilingual interface (optional). |
+| 1:15 | `Space` | 3-2-1 countdown. Point out the live similarity, the four deciding joints (dot inside the green band = within tolerance) and stereo-panned audio corrections. |
+| 2:15 | (automatic) | After 2 repetitions the analysis runs; the five stages show frame counts and ms per frame. |
+| 2:45 | **3 Results** | Score and the formula behind it. Press `G` for the guided replay: it stops at every moment of difference, says the correction, and draws the blue dashed target limb. Flip the right sidebar to **Form, phases & reps** to show: (1) **Shooting form** biomechanics (knee load, release elbow, release height, vertical lift), (2) per-phase tempo ratios, and (3) **Compare with previous** (if a volunteer does a 2nd attempt after coaching, show the exact score delta & biggest joint improvement!). Optionally click **Export report** for a printable summary. |
+| 4:30 | `4` **How it works** | Walk stages 1→8 with `↓`: network input, candidate boxes and selection score, keypoint confidences (including 1st- vs. 2nd-pass crop refinement confidence), angle arcs, raw vs. cleaned signal (with jitter reduction %), Stage 7 **DTW cost matrix + Linear diagonal toggle** (showing exact DTW error reduction %), and Stage 8 tolerance curve. Any figure exports with **Save PNG**. |
+| 7:00 | **Slides / Ablations** | Show the reproducible benchmark plots from `scripts/evaluate.py` (`eval_report/`): distance invariance (`wide-camera` ≈ 99), speed-warp + idle-padding ablation (Subsequence DTW vs. Linear), smoothing jitter reduction (-31% to -49%), and 2-pass crop refinement. |
+| 8:30 | `L` / Q&A | Switch to English and back to show bilingual UI if helpful, then take questions. |
 
 ## If something goes wrong
 

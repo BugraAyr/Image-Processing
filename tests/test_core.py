@@ -695,3 +695,18 @@ def test_api_custom_reference_upload(tmp_path, monkeypatch):
     bad = c.post("/api/moves/custom", data={"file": (io.BytesIO(b"nope"), "notes.txt")},
                  content_type="multipart/form-data")
     assert bad.status_code == 400
+
+
+def test_api_delete_result(tmp_path, monkeypatch):
+    import json
+    import app as web
+    monkeypatch.setattr(web, "RESULTS", str(tmp_path))
+    rid = "20261128-123456-abcd"
+    d = tmp_path / rid
+    d.mkdir()
+    (d / "report.json").write_text(json.dumps({"id": rid}), encoding="utf-8")
+    c = web.app.test_client()
+    r = c.delete(f"/api/results/{rid}")
+    assert r.status_code == 200 and r.get_json()["ok"] is True
+    assert not d.exists()
+    assert c.delete(f"/api/results/{rid}").status_code == 404

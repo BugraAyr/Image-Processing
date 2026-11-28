@@ -1,7 +1,7 @@
 // Step 1: choose a movement. The reference clip loops with its detected skeleton drawn on top;
 // from here the movement is tried live or a recorded attempt is analyzed.
 import { t, fx, num, int, joint, errorText, i18n } from '../i18n.js';
-import { get, post, upload } from '../api.js';
+import { get, post, del, upload } from '../api.js';
 import { set, store } from '../store.js';
 import { go, toast } from '../main.js';
 import { runJob } from './analyzing.js';
@@ -131,12 +131,12 @@ export async function mount(root, [mid], signal) {
           <section class="hist">
             <h2 class="sec-h">${t('moves.history')}</h2>
             <ul class="history">${history.slice(0, 30).map((h) => `
-              <li><button data-result="${h.id}">
+              <li><button class="hist-open" data-result="${h.id}">
                 <span class="score">${num(h.scores.overall, 0)}</span>
                 <span class="badge ${verdictClass(h.scores.verdict)}">${fx('verdict.short.' + h.scores.verdict)}</span>
                 <span class="nm">${resultName(m, h)}</span>
                 <span class="when">${time(h.created)}</span>
-              </button></li>`).join('')}
+              </button><button class="hist-del" data-del-result="${h.id}" title="${t('moves.delete_result')}" aria-label="${t('moves.delete_result')}">×</button></li>`).join('')}
             </ul>
           </section>` : ''}
         </div>
@@ -151,6 +151,16 @@ export async function mount(root, [mid], signal) {
       b.addEventListener('pointerleave', () => { v.pause(); v.currentTime = 1.2; });
     });
     el.querySelectorAll('[data-result]').forEach((b) => b.addEventListener('click', () => { set({ result: b.dataset.result }); go('results', b.dataset.result); }));
+    el.querySelectorAll('[data-del-result]').forEach((b) => b.addEventListener('click', async () => {
+      const id = b.dataset.delResult;
+      try {
+        await del(`/api/results/${id}`);
+        if (stale()) return;
+        history = history.filter((x) => x.id !== id);
+        if (store.result === id) set({ result: null });
+        render();
+      } catch (e) { toast(errorText(e)); }
+    }));
     el.querySelector('#upInput')?.addEventListener('change', (e) => doUpload(m.id, e.target.files[0]));
     el.querySelector('#newRefInput')?.addEventListener('change', (e) => doAddRef(e.target.files[0]));
   }

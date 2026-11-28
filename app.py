@@ -11,6 +11,7 @@ Environment variables
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -331,6 +332,13 @@ def api_results():
 @app.route("/api/results/<rid>")
 def api_result(rid):
     return jsonify(_report(rid))
+
+
+@app.route("/api/results/<rid>", methods=["DELETE"])
+def api_result_delete(rid):
+    d = _result_dir(rid)
+    shutil.rmtree(d)
+    return jsonify({"ok": True, "id": rid})
 
 
 @app.route("/api/results/<rid>/frame/<who>/<int:i>.jpg")

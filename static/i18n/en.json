@@ -105,6 +105,7 @@
     "moves.preparing": "Preparing the reference",
     "moves.missing": "Video file missing. Run python tools/fetch_moves.py in a terminal.",
     "moves.history": "Recent results",
+    "moves.delete_result": "Delete result",
     "moves.analyze": "Analyze",
     "perform.ref": "Reference",
     "perform.you": "You",

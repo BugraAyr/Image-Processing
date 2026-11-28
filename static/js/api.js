@@ -12,6 +12,7 @@ async function handle(res) {
 function net(e) { if (!e.key) e.key = 'network'; throw e; }
 
 export const get = (url) => fetch(url).then(handle, net);
+export const del = (url) => fetch(url, { method: 'DELETE' }).then(handle, net);
 export const post = (url, data) => fetch(url, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data ?? {}),
 }).then(handle, net);
