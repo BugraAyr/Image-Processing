@@ -291,6 +291,8 @@ export async function mount(root, [rid], signal) {
         </section>` : ''}
       </aside>`;
     if (keep) $('#vid').replaceWith(keep);
+    cur = -1;
+    tlCache.key = '';
     fit.disconnect(); fit.observe($('.stage-box'));
     bind(!keep);
   }

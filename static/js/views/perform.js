@@ -92,7 +92,7 @@ export async function mount(root, [mid], signal) {
   const moveInfo = (await get('/api/moves')).find((m) => m.id === mid);
   if (stale()) return {};
 
-  refVideo = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: `/media/moves/${mid}/reference.mp4` });
+  refVideo = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: `/media/moves/${mid}/${encodeURIComponent(moveInfo?.reference || 'reference.mp4')}` });
   const refClock = frameClock(refVideo, motion.fps);
   const cam = Object.assign(document.createElement('video'), { muted: true, playsInline: true, autoplay: true });
   const grab = document.createElement('canvas');

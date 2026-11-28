@@ -662,6 +662,8 @@ def test_biomechanics_and_viewpoint_detector():
     cmp = compare_biomechanics(ref, ref)
     assert len(cmp) == 4 and all(r["status"] == "ok" for r in cmp)
     assert viewpoint_check(ref, ref)["mismatch"] is False
+    # Mirrored flag must not swap which arm's elbow is reported at release
+    assert shooting_metrics(ref, mirrored=True) == shooting_metrics(ref, mirrored=False)
 
     # Back-facing version (swap left/right shoulder x): triggers facing_opposite
     back_frames = [f.copy() for f in frames]
@@ -710,3 +712,54 @@ def test_api_delete_result(tmp_path, monkeypatch):
     assert r.status_code == 200 and r.get_json()["ok"] is True
     assert not d.exists()
     assert c.delete(f"/api/results/{rid}").status_code == 404
+
+
+def test_custom_upload_unique_ids_and_error_surface(tmp_path, monkeypatch):
+    import io
+    import app as web
+    from core.moves import MoveLibrary
+
+    lib = MoveLibrary(str(tmp_path / "moves"), str(tmp_path / "cache"))
+    monkeypatch.setattr(web, "MOVES", str(tmp_path / "moves"))
+    monkeypatch.setattr(web, "library", lib)
+    monkeypatch.setattr(web, "_get_analysis_detector", lambda: None)
+    monkeypatch.setattr(web.time, "strftime", lambda fmt: "20261128-210000")
+
+    c = web.app.test_client()
+    r1 = c.post("/api/moves/custom", data={"name": "Shot", "file": (io.BytesIO(b"a"), "shot.mov")},
+                content_type="multipart/form-data")
+    r2 = c.post("/api/moves/custom", data={"name": "Shot", "file": (io.BytesIO(b"b"), "shot.mov")},
+                content_type="multipart/form-data")
+    assert r1.status_code == 201 and r2.status_code == 201
+    b1, b2 = r1.get_json(), r2.get_json()
+    assert b1["id"] != b2["id"]
+    assert b1["reference"] == "reference.mov"
+
+    lib.set_error(b1["id"], "cannot_open_video")
+    assert lib.summary(b1["id"])["error"] == "cannot_open_video"
+
+
+def test_preflight_rejects_zero_byte_models_corrupt_cache_and_missing_moves(tmp_path):
+    import json
+    from core.motion import cache_path
+    from scripts.preflight import run_preflight
+
+    # Zero-byte models + only jump-shot (missing set-shot) + corrupt cache
+    (tmp_path / "yolov8n-pose.pt").write_bytes(b"")
+    (tmp_path / "yolov8m-pose.pt").write_bytes(b"")
+    js = tmp_path / "moves" / "jump-shot"
+    js.mkdir(parents=True)
+    (js / "move.json").write_text(json.dumps({"name": {"en": "Jump shot"}, "reference": "reference.mp4"}), encoding="utf-8")
+    ref = js / "reference.mp4"
+    ref.write_bytes(b"fake-video-bytes")
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    cp = cache_path(str(ref), str(cache_dir), "accurate")
+    open(cp, "wb").write(b"not-a-valid-npz")
+
+    ok, lines = run_preflight(str(tmp_path))
+    assert ok is False
+    out = "\n".join(lines)
+    assert "invalid (0 B)" in out
+    assert "set-shot (required by DEMO.md)" in out
+    assert "corrupt cache" in out

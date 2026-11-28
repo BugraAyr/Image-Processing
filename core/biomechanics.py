@@ -43,7 +43,8 @@ def shooting_metrics(motion, seg=None, mirrored=False):
                 "release_height_ratio": None, "jump_lift_ratio": None}
 
     kpts = motion.kpts[a:b + 1]
-    feats = (motion.mirrored_features()[0] if mirrored else motion.features)[a:b + 1]
+    # Use unmirrored features so wrist selection (from kpts) and elbow lookup share the exact same physical arm.
+    feats = motion.features[a:b + 1]
     torso = _torso_length(kpts)
 
     # 1. Knee-load depth: minimum mean knee angle (lower = deeper crouch)

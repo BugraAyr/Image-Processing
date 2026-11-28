@@ -24,7 +24,7 @@ VIDEO_EXT = (".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv")
 class MoveLibrary:
     def __init__(self, root, cache_dir):
         self.root, self.cache_dir = root, cache_dir
-        self._motion, self._lock = {}, threading.Lock()
+        self._motion, self._error, self._lock = {}, {}, threading.Lock()
 
     # ------------------------------------------------------------------ manifests
     def _load(self, mid):
@@ -76,7 +76,16 @@ class MoveLibrary:
         m = extract_motion(path, detector, self.cache_dir)
         with self._lock:
             self._motion[mid] = m
+            self._error.pop(mid, None)
         return m
+
+    def set_error(self, mid, msg):
+        with self._lock:
+            self._error[mid] = str(msg)
+
+    def error(self, mid):
+        with self._lock:
+            return self._error.get(mid)
 
     def ready(self, mid):
         with self._lock:
@@ -93,6 +102,7 @@ class MoveLibrary:
                     det = det or detector_factory()
                     self.motion(mid, det)
                 except Exception as e:  # pragma: no cover
+                    self.set_error(mid, e)
                     print(f"[moves] {mid}: {e}")
         threading.Thread(target=run, daemon=True).start()
 
@@ -102,7 +112,7 @@ class MoveLibrary:
         out = {"id": mid, "name": m.get("name"), "summary": m.get("summary"), "key_joints": m.get("key_joints", []),
                "credit": m.get("credit"), "focus": m.get("focus", "full"), "custom": bool(m.get("custom")),
                "reference": m.get("reference", "reference.mp4"), "available": have_ref,
-               "ready": have_ref and self.ready(mid),
+               "ready": have_ref and self.ready(mid), "error": self.error(mid),
                "attempts": [{k: v for k, v in a.items() if k != "path"} for a in self.attempts(mid, uploads_dir, move=m)]}
         if out["ready"]:
             mo = self.motion(mid)

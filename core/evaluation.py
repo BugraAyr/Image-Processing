@@ -271,22 +271,30 @@ def eval_library_clips(moves_dir, cache_dir, detector=None):
                 mirrored = bool(rep.get("mirrored"))
                 uf = user_m.mirrored_features()[0] if mirrored else user_m.features
                 U_act = uf[ua:ub + 1]
-                lin_res = score_alignment(U_act, R, linear_align(len(U_act), len(R)), tol=tol, weights=w)
 
-                # DTW mean angle error from per-joint mean_error in report
-                dtw_errs = [j["mean_error"] for j in rep.get("joints", []) if j.get("mean_error") is not None]
+                # Apples-to-apples alignment comparison: score BOTH DTW and linear paths
+                # with the exact same `score_alignment` scorer and joint weights.
+                reps_eval = find_repetitions(uf, R, weights=w, fps_ratio=user_m.fps / ref_m.fps)
+                if not reps_eval:
+                    p_fb, _ = dtw_align(U_act, R, weights=w)
+                    dtw_path = [(u + ua, r) for u, r in p_fb]
+                else:
+                    dtw_path = [pair for rp in reps_eval for pair in rp["path"]]
+                dtw_res = score_alignment(uf, R, dtw_path, tol=tol, weights=w)
+                lin_res = score_alignment(U_act, R, linear_align(len(U_act), len(R)), tol=tol, weights=w)
 
                 rows.append({
                     "move_id": mid,
                     "attempt_file": att["file"],
                     "label": att["label"].get("en") or att["file"],
                     "overall": rep["scores"]["overall"],
-                    "pose": rep["scores"]["pose"],
+                    "pose_prod": rep["scores"]["pose"],
+                    "pose": dtw_res["pose_score"],
                     "rom": rep["scores"]["rom"],
                     "timing": rep["scores"]["timing"],
                     "reps": len(rep["reps"]),
                     "mirrored": mirrored,
-                    "dtw_err_deg": round(float(np.mean(dtw_errs)), 2) if dtw_errs else None,
+                    "dtw_err_deg": dtw_res["mean_err_deg"],
                     "linear_pose": lin_res["pose_score"],
                     "linear_err_deg": lin_res["mean_err_deg"],
                     "jitter_raw": mean_angle_jitter(user_m.features_raw[ua:ub + 1], weights=w),

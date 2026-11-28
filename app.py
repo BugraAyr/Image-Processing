@@ -24,6 +24,7 @@ from werkzeug.exceptions import HTTPException
 from core.analysis import _json_safe, analyze
 from core.comparator import TOLERANCES
 from core.features import feature_meta
+from core.io_utils import atomic_write_text
 from core.live import LiveSession
 from core.motion import Cancelled
 from core.moves import VIDEO_EXT, MoveLibrary
@@ -171,7 +172,7 @@ def api_custom_move():
     ext = os.path.splitext(f.filename)[1].lower()
     raw_name = (request.form.get("name") or os.path.splitext(f.filename)[0]).strip()[:48] or "Custom reference"
     slug = re.sub(r"[^\w\-]+", "-", raw_name.lower()).strip("-")[:24] or "move"
-    mid = f"custom-{time.strftime('%Y%m%d-%H%M%S')}-{slug}"
+    mid = f"custom-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}-{slug}"
     mdir = os.path.join(MOVES, mid)
     os.makedirs(mdir, exist_ok=True)
     ref_file = f"reference{ext}"
@@ -187,14 +188,14 @@ def api_custom_move():
         "reference": ref_file,
         "attempts": [],
     }
-    with open(os.path.join(mdir, "move.json"), "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, ensure_ascii=False, indent=2)
+    atomic_write_text(os.path.join(mdir, "move.json"), json.dumps(manifest, ensure_ascii=False, indent=2))
 
     def _warm_custom():
         try:
             with analysis_slot:
                 library.motion(mid, _get_analysis_detector())
         except Exception as e:  # pragma: no cover
+            library.set_error(mid, e)
             print(f"[moves] custom {mid}: {e}")
 
     threading.Thread(target=_warm_custom, daemon=True).start()

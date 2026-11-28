@@ -19,19 +19,23 @@ export async function mount(root, [mid], signal) {
   const cleanup = () => { clearTimeout(readyTimer); cancelAnimationFrame(raf); video?.pause(); video = null; };
   signal?.addEventListener('abort', cleanup, { once: true });
 
+  const isPending = (m) => m.available && !m.ready && !m.error;
   async function load() {
     moves = await get('/api/moves');
     if (stale()) return;
     if (!moves.length) { el.innerHTML = `<div class="empty">${t('moves.missing')}</div>`; return; }
     const pick = moves.find((m) => m.id === (mid || store.move)) || moves[0];
     await select(pick.id);
-    if (!stale() && moves.some((m) => m.available && !m.ready)) readyTimer = setTimeout(refreshReady, 1500);
+    if (!stale() && moves.some(isPending)) readyTimer = setTimeout(refreshReady, 1500);
   }
   async function refreshReady() {
     if (stale()) return;
     moves = await get('/api/moves');
     if (stale()) return;
-    if (moves.some((m) => m.available && !m.ready)) { render(); readyTimer = setTimeout(refreshReady, 1500); } else select(store.move);
+    const curM = current();
+    if (curM?.ready && motionFor !== curM.id) await select(curM.id);
+    else render();
+    if (!stale() && moves.some(isPending)) readyTimer = setTimeout(refreshReady, 1500);
   }
 
   async function select(id) {
@@ -78,7 +82,7 @@ export async function mount(root, [mid], signal) {
   function render() {
     const m = current();
     if (!m) return;
-    const status = (x) => (x.available ? t('moves.preparing') : t('moves.missing_short'));
+    const status = (x) => (x.error ? t('moves.failed') : x.available ? t('moves.preparing') : t('moves.missing_short'));
     const time = (s) => new Date(s * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     const off = m.ready ? '' : 'disabled';
     el.innerHTML = `

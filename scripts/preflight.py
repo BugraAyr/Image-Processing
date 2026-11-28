@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Pre-presentation health check for HareketKoçu.
-Verifies models, reference videos, warm caches, audio assets, and disk hygiene.
+Verifies models, required demo reference videos, readable caches, audio assets, and disk hygiene.
 
 Usage:
     .venv/bin/python scripts/preflight.py [--camera]
@@ -10,6 +10,8 @@ import argparse
 import os
 import sys
 
+import numpy as np
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
@@ -17,6 +19,9 @@ if ROOT not in sys.path:
 from core.motion import cache_path
 from core.moves import MoveLibrary
 from core.pose_detector import MODEL_FILES
+
+REQUIRED_MOVES = ("jump-shot", "set-shot")
+MIN_MODEL_BYTES = 1_000_000  # reject 0-byte or truncated stubs
 
 
 def _dir_size_mb(path):
@@ -30,50 +35,69 @@ def _dir_size_mb(path):
     return total / (1024 * 1024)
 
 
-def main():
-    ap = argparse.ArgumentParser(description="HareketKoçu pre-presentation preflight check.")
-    ap.add_argument("--camera", action="store_true", help="Also verify the default webcam opens with OpenCV.")
-    args = ap.parse_args()
+def _check_npz(path):
+    """Verify a cached motion .npz can be loaded and contains non-empty keypoints."""
+    try:
+        with np.load(path) as d:
+            kpts = d["kpts"]
+            _ = float(d["fps"]), int(d["w"]), int(d["h"])
+            if kpts.ndim != 3 or kpts.shape[0] < 1 or kpts.shape[1:] != (17, 3):
+                return False, f"unexpected shape {kpts.shape}"
+            return True, f"warm ({len(kpts)} frames)"
+    except Exception as e:
+        return False, f"corrupt cache ({e})"
 
+
+def run_preflight(root=ROOT, check_camera=False):
     ok_all = True
+    lines = []
 
     def check(label, passed, detail="", warn_only=False):
         nonlocal ok_all
         tag = "OK  " if passed else ("WARN" if warn_only else "FAIL")
         if not passed and not warn_only:
             ok_all = False
-        print(f"[{tag}] {label}" + (f" — {detail}" if detail else ""))
+        lines.append(f"[{tag}] {label}" + (f" — {detail}" if detail else ""))
 
-    # 1. Pose model weights
+    # 1. Pose model weights (must exist and be >= 1 MB)
     for mode, fname in MODEL_FILES.items():
-        p = os.path.join(ROOT, fname)
-        exists = os.path.isfile(p)
-        size = f"{os.path.getsize(p) / (1024 * 1024):.1f} MB" if exists else "missing (will download on first run)"
-        check(f"Model ({mode}): {fname}", exists, size)
+        p = os.path.join(root, fname)
+        size_b = os.path.getsize(p) if os.path.isfile(p) else 0
+        valid = size_b >= MIN_MODEL_BYTES
+        detail = f"{size_b / (1024 * 1024):.1f} MB" if valid else ("missing" if not os.path.isfile(p) else f"invalid ({size_b} B)")
+        check(f"Model ({mode}): {fname}", valid, detail)
 
-    # 2. Library references & warm caches
-    moves_dir = os.path.join(ROOT, "moves")
-    cache_dir = os.path.join(ROOT, "cache")
+    # 2. Required demo moves + library references & readable caches
+    moves_dir = os.path.join(root, "moves")
+    cache_dir = os.path.join(root, "cache")
     lib = MoveLibrary(moves_dir, cache_dir)
     ids = lib.ids()
     check("Move library", len(ids) > 0, f"{len(ids)} moves: {', '.join(ids)}")
+
+    for req in REQUIRED_MOVES:
+        if req not in ids:
+            check(f"  {req} (required by DEMO.md)", False, "missing from moves/")
+
     for mid in ids:
         ref = lib.reference_path(mid)
-        have_ref = os.path.isfile(ref)
-        check(f"  {mid} reference video", have_ref, os.path.basename(ref))
+        have_ref = os.path.isfile(ref) and os.path.getsize(ref) > 0
+        check(f"  {mid} reference video", have_ref, os.path.basename(ref) if have_ref else "missing or empty")
         if have_ref:
             cp = cache_path(ref, cache_dir, "accurate")
-            check(f"  {mid} cached keypoints", os.path.isfile(cp),
-                  "warm" if os.path.isfile(cp) else "cold (start app 2 min early)", warn_only=True)
+            if os.path.isfile(cp):
+                ok_npz, msg = _check_npz(cp)
+                check(f"  {mid} cached keypoints", ok_npz, msg, warn_only=False)
+            else:
+                check(f"  {mid} cached keypoints", False, "cold (start app 2 min early)", warn_only=True)
 
     # 3. Studio voice clips
     for lang in ("tr", "en"):
-        adir = os.path.join(ROOT, "static", "audio", lang)
+        adir = os.path.join(root, "static", "audio", lang)
         n = len([f for f in os.listdir(adir) if f.endswith(".mp3")]) if os.path.isdir(adir) else 0
         check(f"Voice clips ({lang})", n >= 20, f"{n} mp3 files", warn_only=True)
 
     # 4. Results folder hygiene
-    rdir = os.path.join(ROOT, "results")
+    rdir = os.path.join(root, "results")
     if os.path.isdir(rdir):
         mb = _dir_size_mb(rdir)
         legacy = [f for f in os.listdir(rdir) if os.path.isfile(os.path.join(rdir, f)) and not f.startswith(".")]
@@ -82,7 +106,7 @@ def main():
             check("Legacy flat files in results/", False, f"{len(legacy)} old pre-v4 files", warn_only=True)
 
     # 5. Optional camera check
-    if args.camera:
+    if check_camera:
         import cv2
         cap = cv2.VideoCapture(0)
         opened = cap.isOpened()
@@ -90,6 +114,15 @@ def main():
         cap.release()
         check("Default webcam", bool(ok_frame), "frame captured" if ok_frame else "unavailable")
 
+    return ok_all, lines
+
+
+def main():
+    ap = argparse.ArgumentParser(description="HareketKoçu pre-presentation preflight check.")
+    ap.add_argument("--camera", action="store_true", help="Also verify the default webcam opens with OpenCV.")
+    args = ap.parse_args()
+    ok_all, lines = run_preflight(ROOT, check_camera=args.camera)
+    print("\n".join(lines))
     print("\nPreflight:", "READY FOR PRESENTATION" if ok_all else "ACTION REQUIRED")
     sys.exit(0 if ok_all else 1)
 
