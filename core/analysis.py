@@ -25,6 +25,7 @@ import warnings
 import numpy as np
 
 from core.aligned import render_aligned
+from core.ball import track_basketball
 from core.biomechanics import compare_biomechanics, viewpoint_check
 from core.comparator import (MIRROR_PARTNER, compare_frame, diagonal_cost, dtw_align, find_repetitions, frame_score,
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
@@ -450,6 +451,24 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     biomechanics = compare_biomechanics(ref, user, ref_seg=(a, b), user_seg=user_seg, mirrored=mirrored)
     viewpoint = viewpoint_check(ref, user, ref_seg=(a, b), user_seg=user_seg)
 
+    # Classical IP basketball detection & release arc tracking (gracefully None if no ball)
+    ball_ref = track_basketball(ref_path, ref, seg=(a, b)) if os.path.isfile(ref_path) else None
+    ball_user = track_basketball(user_path, user, seg=user_seg) if os.path.isfile(user_path) else None
+    r_ang = (ball_ref or {}).get("release_angle_deg")
+    u_ang = (ball_user or {}).get("release_angle_deg")
+    if r_ang is not None or u_ang is not None:
+        diff = round(u_ang - r_ang, 1) if (u_ang is not None and r_ang is not None) else None
+        st = "na" if diff is None else ("ok" if abs(diff) <= 10.0 else "warn" if abs(diff) <= 20.0 else "bad")
+        biomechanics.append({"key": "ball_release_angle", "user": u_ang, "ref": r_ang, "unit": "°",
+                             "diff": diff, "status": st})
+
+    def _ball_meta(binfo):
+        if not binfo:
+            return None
+        return {"detected": True, "n_tracked": binfo["n_tracked"],
+                "release_frame": binfo["release_frame"], "release_angle_deg": binfo["release_angle_deg"],
+                "fit_r2": binfo["fit_r2"]}
+
     report = {
         "id": rid, "created": time.time(), "move": move_id, "source": source,
         "reference": {"path": project_path(ref_path), "fps": ref.fps, "frames": len(ref),
@@ -467,6 +486,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
                    "best_rep": max(valid, key=lambda r: r["score"])["index"] if valid else None},
         "tempo": {"ref_sec": round(ref_dur, 2), "user_sec": round(user_dur, 2), "ratio": round(user_dur / ref_dur, 2)},
         "biomechanics": biomechanics, "viewpoint": viewpoint,
+        "ball": {"ref": _ball_meta(ball_ref), "user": _ball_meta(ball_user)},
         "reps": rep_rows, "phases": phases, "joints": joints, "events": events,
         "frames": {"score": [f["score"] for f in frames], "ref_i": [f["ref_i"] for f in frames],
                    "rep": [f["rep"] for f in frames], "level": [f["level"] for f in frames],
@@ -481,7 +501,8 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         if render_video:
             t = time.time()
             report["overlay"] = render_aligned(ref, user, u2r, os.path.join(rdir, "aligned.mp4"),
-                                               progress_cb=lambda p: prog("render", p), should_stop=should_stop)
+                                               progress_cb=lambda p: prog("render", p), should_stop=should_stop,
+                                               ball_ref=ball_ref, ball_user=ball_user)
             report["video"] = f"{rid}/aligned.mp4"
             timings["render"] = round(time.time() - t, 2)
         timings["total"] = round(time.time() - t0, 2)

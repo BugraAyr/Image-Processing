@@ -96,7 +96,20 @@ def panel_kpts(kpts, crop, pw):
     return out
 
 
-def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, should_stop=None):
+def panel_ball(pt, crop, pw):
+    """Ball [x, y, r] or [x, y] -> panel coordinates [px, py, pr?] ints."""
+    if pt is None:
+        return None
+    x, y, w, _ = crop
+    s = pw / float(w)
+    out = [int(round((pt[0] - x) * s)), int(round((pt[1] - y) * s))]
+    if len(pt) >= 3:
+        out.append(max(2, int(round(pt[2] * s))))
+    return out
+
+
+def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, should_stop=None,
+                   ball_ref=None, ball_user=None):
     pw, ph = panel_size(panel_h)
     rc, uc = compute_crops(ref), compute_crops(user)
 
@@ -117,6 +130,9 @@ def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, 
     writer = video_writer(out_path, pw * 2, ph, user.fps)
     cap = open_video(user.video_path)
     ref_k, user_k = [], []
+    ref_b, user_b = [], []
+    br_track = (ball_ref or {}).get("track") or {}
+    bu_track = (ball_user or {}).get("track") or {}
     decoded = {}
     try:
         n = len(user)
@@ -134,9 +150,28 @@ def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, 
             writer.send(np.ascontiguousarray(np.hstack([decoded[j], _cut(fr, uc[i], pw, ph)])))
             ref_k.append(panel_kpts(ref.kp(j), rc[j], pw))
             user_k.append(panel_kpts(user.kp(i), uc[i], pw))
+            ref_b.append(panel_ball(br_track.get(j), rc[j], pw) if j in br_track else None)
+            user_b.append(panel_ball(bu_track.get(i), uc[i], pw) if i in bu_track else None)
             if progress_cb and i % 5 == 0:
                 progress_cb(i / max(1, n))
     finally:
         cap.release()
         writer.close()
-    return {"panel": [pw, ph], "fps": user.fps, "frames": len(user_k), "ref": ref_k, "user": user_k}
+
+    def _proj_arc(ball_info, crops):
+        if not ball_info or not ball_info.get("arc"):
+            return []
+        out = []
+        for fi, ax, ay in ball_info["arc"]:
+            idx = int(np.clip(fi, 0, len(crops) - 1))
+            px, py = panel_ball((ax, ay), crops[idx], pw)
+            out.append([int(fi), px, py])
+        return out
+
+    ov = {"panel": [pw, ph], "fps": user.fps, "frames": len(user_k), "ref": ref_k, "user": user_k}
+    if any(ref_b) or any(user_b):
+        ov["ball_ref"] = ref_b
+        ov["ball_user"] = user_b
+        ov["arc_ref"] = _proj_arc(ball_ref, rc)
+        ov["arc_user"] = _proj_arc(ball_user, uc)
+    return ov

@@ -801,3 +801,30 @@ def test_diagonal_cost_matches_cost_matrix_and_eval_skips_custom(tmp_path):
     (bad / "move.json").write_text(json.dumps({"custom": True, "reference": "reference.mov", "attempts": []}), encoding="utf-8")
     (bad / "reference.mov").write_bytes(b"broken")
     assert eval_library_clips(str(tmp_path / "moves"), str(tmp_path / "cache")) == []
+
+
+def test_basketball_detector_and_parabolic_arc_fit():
+    import cv2
+    from core.ball import detect_ball_candidates, fit_release_arc
+
+    # Synthetic BGR frame with an orange basketball at (240, 180), radius 22
+    frame = np.full((480, 640, 3), 220, dtype=np.uint8)
+    cv2.circle(frame, (240, 180), 22, (30, 120, 235), -1)  # BGR orange
+    cands = detect_ball_candidates(frame, r_min=12, r_max=36)
+    assert len(cands) == 1
+    assert abs(cands[0]["x"] - 240) < 2.0 and abs(cands[0]["y"] - 180) < 2.0
+    assert cands[0]["circularity"] > 0.75
+
+    # Synthetic 50-degree parabolic launch under gravity (30 fps)
+    fps = 30.0
+    vx, vy0, g = 220.0, -262.0, 480.0  # atan2(262, 220) = 50.0 deg
+    track = []
+    for k in range(12):
+        t = k / fps
+        x = 200.0 + vx * t
+        y = 320.0 + vy0 * t + 0.5 * g * t * t
+        track.append((50 + k, x, y, 20.0))
+    arc = fit_release_arc(track, fps, peak_frame=50, wrist_xy_by_frame={}, torso=100.0)
+    assert arc is not None
+    assert arc["release_angle_deg"] == pytest.approx(50.0, abs=1.5)
+    assert arc["fit_r2"] > 0.99

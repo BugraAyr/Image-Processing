@@ -44,45 +44,126 @@ export async function mount(root, [rid], signal) {
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
   let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null, cmpSeq = 0;
-  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || siblings.length > 0;
+  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0;
 
   const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
-  function renderCompare() {
-    if (!cmpReport) return '';
-    const dlt = (a, b) => (a == null || b == null ? null : a - b);
-    const chip = (lbl, d) => {
-      if (d == null) return '';
-      const cls = d > 0.5 ? 'ok' : d < -0.5 ? 'bad' : '';
-      return `<div class="cmp-chip"><span class="k">${lbl}</span><b class="${cls}">${d >= 0 ? '+' : '−'}${num(Math.abs(d), 1)}</b></div>`;
-    };
-    const prevByJoint = Object.fromEntries((cmpReport.joints || []).map((j) => [j.id, j.mean_error]));
-    let bestImp = null;
-    for (const j of R.joints || []) {
-      if (prevByJoint[j.id] == null) continue;
-      const gain = prevByJoint[j.id] - j.mean_error; // positive = error reduced
-      if (!bestImp || gain > bestImp.gain) bestImp = { id: j.id, prev: prevByJoint[j.id], now: j.mean_error, gain };
+  const sourceLabel = (src, filePath) => {
+    const base = String(filePath || '').split('/').pop();
+    const att = move?.attempts.find((a) => (a.kind === 'upload' ? a.name : a.id.split('/').pop()) === base);
+    return src === 'live' || !att ? t('results.source.' + (src || 'video')) : (att.label?.[i18n.lang] || att.label?.en || att.name);
+  };
+  const lastSibId = siblings[0]?.id || '';
+  const bestSibId = siblings.length > 1
+    ? siblings.reduce((best, h) => ((h.scores?.overall ?? -1) > (best.scores?.overall ?? -1) ? h : best), siblings[0]).id
+    : '';
+  function formatDelta(d, { decimals = 1, unit = '', invert = false, flatThr = 0.05, colorThr = 0.5 } = {}) {
+    if (d == null) return null;
+    if (Math.abs(d) < flatThr) return { text: '—', cls: 'flat' };
+    const good = invert ? d < 0 : d > 0;
+    const cls = Math.abs(d) >= colorThr ? (good ? 'ok' : 'bad') : 'flat';
+    return { text: `${d > 0 ? '+' : '−'}${num(Math.abs(d), decimals)}${unit}`, cls };
+  }
+  function paintCompare() {
+    const active = Boolean(cmpReport);
+    const openBtn = el.querySelector('[data-act=open-cmp]');
+    if (openBtn) openBtn.hidden = !active;
+    const metrics = [
+      ['overall', R.scores.overall, cmpReport?.scores?.overall],
+      ['pose', R.scores.pose, cmpReport?.scores?.pose],
+      ['rom', R.scores.rom, cmpReport?.scores?.rom],
+      ['timing', R.scores.timing, cmpReport?.scores?.timing],
+    ];
+    for (const [k, now, prev] of metrics) {
+      const slot = el.querySelector(`[data-cmp="${k}"]`);
+      const mk = el.querySelector(`[data-cmp-mk="${k}"]`);
+      if (slot) {
+        const f = active && now != null && prev != null ? formatDelta(now - prev) : null;
+        if (f) {
+          slot.hidden = false;
+          slot.className = `delta ${f.cls}`;
+          slot.textContent = f.text;
+          slot.title = t('results.compare_prev', { v: num(prev, 1) });
+        } else {
+          slot.hidden = true;
+          slot.textContent = '';
+          slot.removeAttribute('title');
+        }
+      }
+      if (mk) {
+        if (active && prev != null) {
+          mk.hidden = false;
+          mk.style.left = `${Math.max(0, Math.min(100, prev))}%`;
+          mk.title = t('results.compare_prev', { v: num(prev, 1) });
+        } else {
+          mk.hidden = true;
+        }
+      }
     }
-    return `<div class="cmp-body">
-      <div class="cmp-chips">
-        ${chip(t('results.overall'), dlt(R.scores.overall, cmpReport.scores.overall))}
-        ${chip(t('results.pose'), dlt(R.scores.pose, cmpReport.scores.pose))}
-        ${chip(t('results.rom'), dlt(R.scores.rom, cmpReport.scores.rom))}
-        ${chip(t('results.timing'), dlt(R.scores.timing, cmpReport.scores.timing))}
-      </div>
-      ${bestImp && Math.abs(bestImp.gain) >= 1 ? `<p class="cmp-note">${t(bestImp.gain > 0 ? 'results.compare_improved' : 'results.compare_regressed', {
-        joint: joint(bestImp.id), prev: num(bestImp.prev, 0), now: num(bestImp.now, 0),
-      })}</p>` : ''}
-    </div>`;
+    const jbars = el.querySelector('#jbars');
+    const jkey = el.querySelector('#cmpJointKey');
+    const jnote = el.querySelector('#cmpJointNote');
+    if (jbars) {
+      jbars.classList.toggle('comparing', active);
+      const prevByJoint = active ? Object.fromEntries((cmpReport.joints || []).map((j) => [j.id, j.mean_error])) : {};
+      const tolZero = R.tolerance.zero;
+      for (const li of jbars.querySelectorAll('li[data-joint]')) {
+        const id = li.dataset.joint;
+        const now = Number(li.dataset.err);
+        const prev = prevByJoint[id];
+        const prevm = li.querySelector('.prevm');
+        const jd = li.querySelector('.jd');
+        if (active && prev != null) {
+          if (prevm) {
+            prevm.hidden = false;
+            prevm.style.left = `${Math.min(100, (prev / tolZero) * 100)}%`;
+            prevm.title = t('results.compare_prev', { v: `${num(prev, 0)}°` });
+          }
+          if (jd) {
+            const f = formatDelta(now - prev, { decimals: 0, unit: '°', invert: true, flatThr: 0.5, colorThr: 1 });
+            jd.hidden = false;
+            jd.className = `jd ${f.cls}`;
+            jd.textContent = f.text;
+            jd.title = t('results.compare_prev', { v: `${num(prev, 0)}°` });
+          }
+        } else {
+          if (prevm) prevm.hidden = true;
+          if (jd) { jd.hidden = true; jd.textContent = ''; jd.removeAttribute('title'); }
+        }
+      }
+      if (jkey) jkey.hidden = !active;
+      if (jnote) {
+        if (!active) {
+          jnote.hidden = true;
+          jnote.textContent = '';
+        } else {
+          let bestGain = null, worstDrop = null;
+          for (const j of R.joints || []) {
+            if (prevByJoint[j.id] == null) continue;
+            const gain = prevByJoint[j.id] - j.mean_error; // positive = error reduced
+            const item = { id: j.id, prev: prevByJoint[j.id], now: j.mean_error, gain };
+            if (gain > 0 && (!bestGain || gain > bestGain.gain)) bestGain = item;
+            if (gain < 0 && (!worstDrop || gain < worstDrop.gain)) worstDrop = item;
+          }
+          const pick = bestGain && bestGain.gain >= 1
+            ? { key: 'results.compare_improved', ...bestGain }
+            : (worstDrop && Math.abs(worstDrop.gain) >= 1 ? { key: 'results.compare_regressed', ...worstDrop } : null);
+          jnote.hidden = false;
+          jnote.textContent = pick
+            ? t(pick.key, { joint: joint(pick.id), prev: num(pick.prev, 0), now: num(pick.now, 0) })
+            : t('results.compare_same');
+        }
+      }
+    }
   }
   async function loadCompare(id) {
     const seq = ++cmpSeq;
     cmpId = id || '';
-    if (!cmpId) { cmpReport = null; render(); return; }
+    if (!cmpId) { cmpReport = null; paintCompare(); return; }
     try {
       const r = await get(`/api/results/${cmpId}`);
       if (stale() || seq !== cmpSeq || cmpId !== id) return;
       cmpReport = r;
-      render();
+      paintCompare();
     } catch (e) { if (seq === cmpSeq) toast(errorText(e)); }
   }
   function exportReport() {
@@ -148,22 +229,39 @@ export async function mount(root, [rid], signal) {
   function render() {
     const s = R.scores;
     const moveName = move ? (move.name[i18n.lang] || move.name.en) : '';
-    const att = move?.attempts.find((a) => (a.kind === 'upload' ? a.name : a.id.split('/').pop()) === R.user.path.split('/').pop());
-    const source = R.source === 'live' || !att ? t('results.source.' + (R.source || 'video')) : (att.label?.[i18n.lang] || att.label?.en || att.name);
+    const source = sourceLabel(R.source, R.user.path);
     const tolOk = R.tolerance.ok, tolZero = R.tolerance.zero;
     const jrows = [...R.joints].sort((x, y) => y.mean_error - x.mean_error);
-    const meter = (key, v, txt) => `<div class="sub"><span class="k" title="${t(key)}">${t(key)}</span><b>${txt}</b><span class="meter"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></span></div>`;
+    const meter = (key, v, txt, cmpKey) => `<div class="sub"><span class="k" title="${t(key)}">${t(key)}</span><div class="val"><b>${txt}</b>${cmpKey ? `<span class="delta" data-cmp="${cmpKey}" hidden></span>` : ''}</div><span class="meter"><i style="width:${Math.max(0, Math.min(100, v))}%"></i>${cmpKey ? `<span class="prev-mk" data-cmp-mk="${cmpKey}" hidden></span>` : ''}</span></div>`;
+    const cmpOpts = siblings.slice(0, 15).map((h) => {
+      const when = new Date(h.created * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      const tags = [];
+      if (h.id === lastSibId) tags.push(t('results.compare_last'));
+      if (h.id === bestSibId) tags.push(t('results.compare_best'));
+      const prefix = tags.length ? `${tags.join(' · ')} · ` : '';
+      const src = sourceLabel(h.source, h.user);
+      return `<option value="${h.id}" ${h.id === cmpId ? 'selected' : ''}>${esc(`${prefix}${num(h.scores.overall, 0)} · ${when} · ${src}`)}</option>`;
+    }).join('');
     const keep = vid;   // the video element survives a re-render (language switch): no reload, no flash
     el.innerHTML = `
       <section class="panel summary">
         <div class="overall">
-          <div class="top"><div class="big">${num(s.overall, 1)}<small>/ 100</small></div><span class="badge ${verdictClass(s.verdict)}">${fx('verdict.short.' + s.verdict)}</span></div>
+          <div class="top"><div class="big">${num(s.overall, 1)}<small>/ 100</small></div><span class="badge ${verdictClass(s.verdict)}">${fx('verdict.short.' + s.verdict)}</span><span class="delta" data-cmp="overall" hidden></span></div>
           <div class="what" title="${esc(moveName)}, ${esc(source)}"><b>${esc(moveName)}</b><span>${esc(source)}</span></div>
+          ${siblings.length ? `
+          <div class="cmp-bar">
+            <label for="cmpSelect" class="cmp-lbl">${t('results.compare_label')}</label>
+            <select id="cmpSelect" name="compare" class="cmp-select">
+              <option value="">${t('results.compare_off')}</option>
+              ${cmpOpts}
+            </select>
+            <button type="button" class="cmp-open" data-act="open-cmp" hidden title="${t('results.compare_open')}" aria-label="${t('results.compare_open')}">↗</button>
+          </div>` : ''}
         </div>
         <div class="subscores">
-          ${meter('results.pose', s.pose, num(s.pose, 1))}
-          ${meter('results.rom', s.rom, num(s.rom, 1))}
-          ${meter('results.timing', s.timing, num(s.timing, 1))}
+          ${meter('results.pose', s.pose, num(s.pose, 1), 'pose')}
+          ${meter('results.rom', s.rom, num(s.rom, 1), 'rom')}
+          ${meter('results.timing', s.timing, num(s.timing, 1), 'timing')}
           ${meter('results.coverage', s.coverage, pct(s.coverage))}
         </div>
         <div class="acts">
@@ -226,15 +324,19 @@ export async function mount(root, [rid], signal) {
             </button></li>`).join('')}</ol>` : `<p class="panel-body muted">${t('results.no_events')}</p>`}
         </section>
         <section class="panel" data-tab="details" ${hasBreakdown && sideTab !== 'details' ? 'hidden' : ''}>
-          <div class="panel-h"><h2>${t('results.joints')}</h2></div>
-          <ul class="jbars">
-            <li class="axis" aria-hidden="true"><span></span><span class="track"><span class="tick" style="left:0">0°</span><span class="tick tol" style="left:${(tolOk + 3) / tolZero * 100}%">±${int(tolOk + 3)}°</span><span class="tick" style="left:100%">${int(tolZero)}°</span></span><span></span></li>
+          <div class="panel-h"><h2>${t('results.joints')}</h2>
+            <span class="cmp-jkey" id="cmpJointKey" hidden><i class="prev-dot"></i>${t('results.compare_prev_short')}</span>
+          </div>
+          <ul class="jbars" id="jbars">
+            <li class="axis" aria-hidden="true"><span></span><span class="track"><span class="tick" style="left:0">0°</span><span class="tick tol" style="left:${(tolOk + 3) / tolZero * 100}%">±${int(tolOk + 3)}°</span><span class="tick" style="left:100%">${int(tolZero)}°</span></span><span></span><span class="jd"></span></li>
             ${jrows.map((j) => {
               const cls = j.mean_error <= tolOk + 3 ? 'ok' : j.mean_error <= R.tolerance.warn ? 'warn' : 'bad';
-              return `<li><span>${joint(j.id)}</span>
-              <span class="track"><span class="fill ${cls}" style="width:${Math.min(100, j.mean_error / tolZero * 100)}%"></span><span class="tolm" style="left:${(tolOk + 3) / tolZero * 100}%"></span></span>
-              <span class="v">${num(j.mean_error, 0)}°</span></li>`;
+              return `<li data-joint="${j.id}" data-err="${j.mean_error}"><span>${joint(j.id)}</span>
+              <span class="track"><span class="fill ${cls}" style="width:${Math.min(100, j.mean_error / tolZero * 100)}%"></span><span class="tolm" style="left:${(tolOk + 3) / tolZero * 100}%"></span><span class="prevm" hidden></span></span>
+              <span class="v">${num(j.mean_error, 0)}°</span>
+              <span class="jd" hidden></span></li>`;
             }).join('')}</ul>
+          <p class="cmp-jnote" id="cmpJointNote" hidden></p>
         </section>
         ${(R.phases || []).length ? `
         <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
@@ -277,25 +379,13 @@ export async function mount(root, [rid], signal) {
             </button></li>`;
           }).join('')}</ul>
         </section>` : ''}
-        ${siblings.length ? `
-        <section class="panel cmp-panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
-          <div class="panel-h"><h2>${t('results.compare_title')}</h2>
-            <select id="cmpSelect" aria-label="${t('results.compare_title')}">
-              <option value="">${t('results.compare_pick')}</option>
-              ${siblings.slice(0, 15).map((h) => {
-                const when = new Date(h.created * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-                return `<option value="${h.id}" ${h.id === cmpId ? 'selected' : ''}>${num(h.scores.overall, 0)} — ${when}</option>`;
-              }).join('')}
-            </select>
-          </div>
-          ${renderCompare()}
-        </section>` : ''}
       </aside>`;
     if (keep) $('#vid').replaceWith(keep);
     cur = -1;
     tlCache.key = '';
     fit.disconnect(); fit.observe($('.stage-box'));
     bind(!keep);
+    paintCompare();
   }
   // the video column is exactly as wide as the 3:2 video at the height its row gets, so the video
   // has no side gutters and the lists beside it get every remaining pixel
@@ -323,6 +413,7 @@ export async function mount(root, [rid], signal) {
     el.querySelector('[data-act=again]').addEventListener('click', () => go('perform', R.move));
     el.querySelector('[data-act=export]')?.addEventListener('click', exportReport);
     el.querySelector('#cmpSelect')?.addEventListener('change', (e) => loadCompare(e.target.value));
+    el.querySelector('[data-act=open-cmp]')?.addEventListener('click', () => cmpId && go('results', cmpId));
     el.querySelectorAll('#speed button').forEach((b) => b.addEventListener('click', () => setSpeed(+b.dataset.v)));
     el.querySelectorAll('[data-layer]').forEach((b) => b.addEventListener('click', () => {
       const on = !store.layers[b.dataset.layer];
@@ -510,6 +601,28 @@ export async function mount(root, [rid], signal) {
     if (store.layers.skeleton) {
       skeleton(g, L, { color: C.ref, width: 3, scale: sc });
       skeleton(g, Rr, { color: C.you, width: 3, scale: sc, status });
+    }
+    // Basketball release arc & live ball marker (classical IP + pose fusion)
+    const drawBall = (arc, ballPt, curIdx, mapX, color) => {
+      if (arc?.length >= 2) {
+        const vis = arc.filter(([fi]) => fi <= curIdx);
+        if (vis.length >= 2) {
+          g.save(); g.strokeStyle = color; g.lineWidth = 3 * sc; g.setLineDash([7 * sc, 5 * sc]);
+          g.beginPath();
+          vis.forEach(([, px, py], m) => (m ? g.lineTo(mapX(px), oy + py * k) : g.moveTo(mapX(px), oy + py * k)));
+          g.stroke(); g.restore();
+        }
+      }
+      if (ballPt) {
+        const [bx, by, br] = ballPt;
+        g.save(); g.strokeStyle = color; g.lineWidth = 2.5 * sc;
+        g.beginPath(); g.arc(mapX(bx), oy + by * k, Math.max(6, br * k), 0, Math.PI * 2); g.stroke();
+        g.restore();
+      }
+    };
+    if (ov.ball_ref || ov.ball_user) {
+      drawBall(ov.arc_ref, ov.ball_ref?.[i], R.frames.ref_i[i], (x) => ox + x * k, C.ref);
+      drawBall(ov.arc_user, ov.ball_user?.[i], i, (x) => ox + (pw + x) * k, C.you);
     }
     // the current moment of difference, if the playhead is inside one
     const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i);
