@@ -41,7 +41,8 @@ export async function mount(root, [rid], signal) {
   const move = moves.find((m) => m.id === R.move);
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
-  let raf = 0, cur = -1, guide = null, eventIdx = -1;
+  let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details';
+  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1;
 
   const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
   const tempoMeta = (ratio) => {
@@ -112,7 +113,12 @@ export async function mount(root, [rid], signal) {
           <span class="readout" id="cap"></span></div>
           <div class="chart-wrap"><canvas id="tl"></canvas><div class="tip" id="tip" hidden></div></div>
         </section>
-        <section class="panel">
+        ${hasBreakdown ? `
+        <div class="seg fill side-tabs" role="tablist">
+          <button type="button" role="tab" data-stab="details" aria-pressed="${sideTab === 'details'}">${fx('results.tab_details')}</button>
+          <button type="button" role="tab" data-stab="breakdown" aria-pressed="${sideTab === 'breakdown'}">${fx('results.tab_breakdown')}</button>
+        </div>` : ''}
+        <section class="panel" data-tab="details" ${hasBreakdown && sideTab !== 'details' ? 'hidden' : ''}>
           <div class="panel-h"><h2>${t('results.events')}</h2>
             <button class="btn small" data-act="guide" ${R.events.length ? '' : 'disabled'}></button></div>
           ${R.events.length ? `<ol class="events">${R.events.map((e, k) => `
@@ -123,7 +129,7 @@ export async function mount(root, [rid], signal) {
               <span class="vals">${joint(e.id)} ${pair(e.user, e.ref)}${e.also.length ? `<span class="also">+ ${e.also.map((x) => joint(x.id)).join(', ')}</span>` : ''}</span>
             </button></li>`).join('')}</ol>` : `<p class="panel-body muted">${t('results.no_events')}</p>`}
         </section>
-        <section class="panel">
+        <section class="panel" data-tab="details" ${hasBreakdown && sideTab !== 'details' ? 'hidden' : ''}>
           <div class="panel-h"><h2>${t('results.joints')}</h2></div>
           <ul class="jbars">
             <li class="axis" aria-hidden="true"><span></span><span class="track"><span class="tick" style="left:0">0°</span><span class="tick tol" style="left:${(tolOk + 3) / tolZero * 100}%">±${int(tolOk + 3)}°</span><span class="tick" style="left:100%">${int(tolZero)}°</span></span><span></span></li>
@@ -135,7 +141,7 @@ export async function mount(root, [rid], signal) {
             }).join('')}</ul>
         </section>
         ${(R.phases || []).length ? `
-        <section class="panel">
+        <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
           <div class="panel-h"><h2>${t('results.phases')}</h2>
             ${R.tempo ? `<span class="muted">${num(R.tempo.user_sec, 1)} s / ${num(R.tempo.ref_sec, 1)} s (${num(R.tempo.ratio, 2)}×)</span>` : ''}
           </div>
@@ -151,7 +157,7 @@ export async function mount(root, [rid], signal) {
           }).join('')}</ul>
         </section>` : ''}
         ${(R.reps || []).length > 1 ? `
-        <section class="panel">
+        <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
           <div class="panel-h"><h2>${t('results.reps')}</h2><span class="muted">${int(R.reps.length)}</span></div>
           <ul class="rep-list">${R.reps.map((r) => {
             const best = r.index === R.scores.best_rep;
@@ -199,6 +205,7 @@ export async function mount(root, [rid], signal) {
       set({ layers: { ...store.layers, [b.dataset.layer]: on } });
       cur = -1;
     }));
+    el.querySelectorAll('[data-stab]').forEach((b) => b.addEventListener('click', () => setSideTab(b.dataset.stab)));
     el.querySelectorAll('.events li').forEach((li) => li.querySelector('button').addEventListener('click', () => { stopGuide(); showEvent(+li.dataset.k); }));
     el.querySelectorAll('[data-rep]').forEach((b) => b.addEventListener('click', () => {
       stopGuide();
@@ -233,9 +240,16 @@ export async function mount(root, [rid], signal) {
   function setSpeed(v) { speed = v; vid.playbackRate = v; paintSpeed(); }
   function paintSpeed() { el.querySelectorAll('#speed button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.v === speed))); }
   function paintPlay() { const b = el.querySelector('[data-act=play]'); if (b) b.innerHTML = vid.paused ? ICON.play : ICON.pause; }
+  function setSideTab(tab) {
+    if (!hasBreakdown || sideTab === tab) return;
+    sideTab = tab;
+    el.querySelectorAll('[data-stab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stab === tab)));
+    el.querySelectorAll('.result-side [data-tab]').forEach((p) => { p.hidden = p.dataset.tab !== tab; });
+  }
   function showEvent(k) {
     const e = R.events[k];
     if (!e) return;
+    setSideTab('details');
     eventIdx = k;
     seekFrame(e.peak_i);
     el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === k)));
@@ -264,6 +278,7 @@ export async function mount(root, [rid], signal) {
   // Guided replay: approach each moment slowly, stop on it, say the correction.
   async function startGuide() {
     if (!R.events.length) return;
+    setSideTab('details');
     const token = (guide = { stop: false });
     paintGuide();
     await say('replay.start');

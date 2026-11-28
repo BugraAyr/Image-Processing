@@ -19,11 +19,11 @@ resolution and the room's lighting if possible.
 | Time | Screen | Say / do |
 |---|---|---|
 | 0:00 | **1 Movement** | "We compare a movement with a reference using only a camera." Choose **Set shot** (front view, best for the laptop camera). The skeleton on the reference clip is what the model detects in every frame. |
-| 0:45 | `Space` → **2 Perform** | A volunteer (or you) stands in frame. The cue line coaches the framing ("step back, feet not visible"). |
+| 0:45 | `Space` → **2 Perform** | A volunteer (or you) stands in frame. The cue line coaches the framing ("step back, feet not visible"). Toggle **Reference ghost** on the camera plate to show the aligned reference skeleton overlaid directly on you. |
 | 1:15 | `Space` | 3-2-1 countdown. Point out the live similarity, the four deciding joints (dot inside the green band = within tolerance) and that corrections are panned left/right in the speakers. |
 | 2:00 | (automatic) | After 2 repetitions the analysis runs; the five stages show frame counts and ms per frame. |
-| 2:30 | **3 Results** | Score and the formula behind it. Press `G` for the guided replay: it stops at every moment of difference and says the correction; the blue dashed limb shows where the limb should be. The chart below is the similarity of every frame; the tinted spans are the numbered differences. |
-| 3:30 | `4` **How it works** | Walk stages 1→8 with `↓`: network input, candidate boxes and selection score, keypoint confidences, angle arcs, raw vs cleaned signal, the DTW cost matrix with the warping path, the tolerance curve. Every number is recomputed on this frame live. |
+| 2:30 | **3 Results** | Score and the formula behind it. Press `G` for the guided replay: it stops at every moment of difference and says the correction; the blue dashed limb shows where the limb should be. Flip the right sidebar to **Phases & reps** to show per-phase tempo ratios (Start / Prep / Main / Finish) and individual repetition scores (click a rep or phase to jump there). |
+| 3:30 | `4` **How it works** | Walk stages 1→8 with `↓`: network input, candidate boxes and selection score, keypoint confidences (including first- vs. second-pass crop refinement confidence), angle arcs, raw vs. cleaned signal (with frame-to-frame jitter reduction %), the DTW cost matrix with the warping path, and the tolerance curve. Every number is recomputed on this frame live, and any figure can be exported with **Save PNG**. |
 | 5:30 | `L` | Switch to English and back to show the bilingual interface (optional). |
 
 ## If something goes wrong

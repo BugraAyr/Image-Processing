@@ -556,3 +556,46 @@ def test_analyze_reuses_ref_motion_and_cleans_up_on_cancel(tmp_path, monkeypatch
         analysis_mod.analyze("ref.mp4", "user.mp4", str(tmp_path), str(tmp_path),
                              render_video=True, ref_motion=ref_m)
     assert set(os.listdir(tmp_path)) == before
+
+
+def test_pose_detector_refine_trace_reports_confidence_gain():
+    from core.pose_detector import PoseDetector
+
+    det = PoseDetector.__new__(PoseDetector)
+    det.conf_threshold = 0.35
+    det.refine = True
+    det.imgsz = 640
+    det._prev_center = None
+    det._prev_kpts = None
+    det._prev_gap = 0
+
+    k_first = _pose(90)
+    k_first[:, 0] += 400
+    k_first[:, 1] += 200
+    k_first[:, 2] = 0.60
+
+    k_second = _pose(90)
+    k_second[:, 2] = 0.85
+
+    calls = [0]
+
+    def fake_infer(img):
+        calls[0] += 1
+        if calls[0] == 1:
+            box = np.array([[460.0, 230.0, 560.0, 490.0]], dtype=np.float32)
+            return k_first[None], box
+        # second pass is on the cropped region around (510, 360)
+        h, w = img.shape[:2]
+        k2 = k_second.copy()
+        k2[:, 0] = k2[:, 0] - k2[:, 0].mean() + w / 2
+        k2[:, 1] = k2[:, 1] - k2[:, 1].mean() + h / 2
+        box = np.array([[w / 2 - 50, h / 2 - 130, w / 2 + 50, h / 2 + 130]], dtype=np.float32)
+        return k2[None], box
+
+    det._infer = fake_infer
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    k_out, info = det.detect(frame, trace=True)
+    assert k_out is not None
+    assert info["refine"]["accepted"] is True
+    assert info["refine"]["conf_before"] == pytest.approx(0.60, abs=0.01)
+    assert info["refine"]["conf_after"] == pytest.approx(0.85, abs=0.01)

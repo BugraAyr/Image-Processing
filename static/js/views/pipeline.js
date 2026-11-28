@@ -45,6 +45,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
         <button class="icon-btn" data-d="-1" title="←">‹</button>
         <button class="icon-btn" data-d="1" title="→">›</button>
         <button class="btn" id="worstBtn"></button>
+        <button class="btn" id="savePngBtn"></button>
       </div>
     </div>`;
   const $ = (s) => el.querySelector(s);
@@ -112,9 +113,18 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     el.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => setStage(+b.dataset.s)));
     $('#flabel').textContent = `${t('pipe.frame')} ${int(frameIdx())}, ${num(frameIdx() / srcFps(), 2)} s`;
     $('#worstBtn').innerHTML = fx('pipe.worst');
+    $('#savePngBtn').innerHTML = fx('pipe.save_png');
   }
 
   const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  function meanJitter(arr) {
+    if (!arr || arr.length < 2) return null;
+    let sum = 0, n = 0;
+    for (let k = 1; k < arr.length; k++) {
+      if (arr[k] != null && arr[k - 1] != null) { sum += Math.abs(arr[k] - arr[k - 1]); n++; }
+    }
+    return n ? sum / n : null;
+  }
 
   function paintNotes() {
     const n = $('#notes');
@@ -144,8 +154,12 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     } else if (stage === 4 && insp) {
       const vis = insp.kpts ? insp.kpts.filter((p) => p[2] >= insp.min_conf).length : 0;
       const ref = tr?.refine;
+      const confDelta = ref && ref.conf_before != null && ref.conf_after != null
+        ? `${num(ref.conf_before, 2)} → ${num(ref.conf_after, 2)} (${ref.conf_after >= ref.conf_before ? '+' : ''}${num(ref.conf_after - ref.conf_before, 2)})`
+        : null;
       body = kv([[t('pipe.k.threshold'), num(insp.min_conf, 2)], [t('pipe.k.visible'), `${vis} / 17`],
         [t('pipe.k.refine'), ref ? (ref.accepted ? t('pipe.applied') : t('pipe.rejected')) : t('pipe.not_needed')],
+        confDelta && [t('pipe.k.refine_conf'), confDelta],
         ref && [t('pipe.k.refine_pass'), `${num(tr.ms.refine_pass, 1)} ms`],
         [t('pipe.k.swap'), tr?.swap_fixed ? t('pipe.applied') : t('pipe.not_needed')], [t('pipe.k.total'), tr ? `${num(tr.ms.total, 1)} ms` : '–']]);
     } else if (stage === 5 && insp) {
@@ -155,9 +169,14 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     } else if (stage === 6) {
       const s = R.series.find((x) => x.id === selJoint);
       const masked = (R.unreliable || []).filter((u) => u.joints.includes(selJoint)).reduce((a, u) => a + u.end_i - u.start_i + 1, 0);
+      const jRaw = meanJitter(s?.user_raw), jClean = meanJitter(s?.user);
+      const jDrop = jRaw && jClean != null ? Math.max(0, (1 - jClean / jRaw) * 100) : null;
       body = `<div><h3 style="margin-bottom:.4rem">${t('pipe.k.selected')}</h3><div class="joint-pick">${R.series.map((x) => `<button data-j="${x.id}" aria-pressed="${x.id === selJoint}">${joint(x.id)}</button>`).join('')}</div></div>`
         + kv([[t('pipe.raw'), s?.user_raw[fi] == null ? '–' : `${num(s.user_raw[fi], 1)}°`], [t('pipe.clean'), s?.user[fi] == null ? '–' : `${num(s.user[fi], 1)}°`],
-          [t('legend.ref'), s?.ref[fi] == null ? '–' : `${num(s.ref[fi], 1)}°`], [t('pipe.k.masked'), int(masked)], [t('pipe.k.window'), `±${num(0.1, 1)} s`]]);
+          [t('legend.ref'), s?.ref[fi] == null ? '–' : `${num(s.ref[fi], 1)}°`],
+          jRaw != null && jClean != null && [t('pipe.k.jitter'), `${num(jRaw, 1)}° → ${num(jClean, 1)}°`],
+          jDrop != null && [t('pipe.k.jitter_drop'), `${num(jDrop, 0)}%`],
+          [t('pipe.k.masked'), int(masked)], [t('pipe.k.window'), `±${num(0.1, 1)} s`]]);
     } else if (stage === 7) {
       const d = R.dtw;
       body = `<div class="math">D(i, j) = c(i, j) + min{ D(i−1, j−1), D(i−1, j), D(i, j−1) }</div>`
@@ -415,6 +434,12 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   scrub.addEventListener('pointerup', () => { dragging = false; setFrame(fi); });
   el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => setFrame(fi + +b.dataset.d)));
   $('#worstBtn').addEventListener('click', () => setFrame(worst));
+  $('#savePngBtn').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.download = `hareketkocu-s${stage}-f${frameIdx()}.png`;
+    a.href = $('#fig').toDataURL('image/png');
+    a.click();
+  });
   el.querySelectorAll('#who button').forEach((b) => b.addEventListener('click', () => { who = b.dataset.v; inspect(); paintAll(); }));
   const onResize = () => paintAll();
   window.addEventListener('resize', onResize);

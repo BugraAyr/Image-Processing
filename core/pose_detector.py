@@ -184,6 +184,8 @@ class PoseDetector:
                 t1 = time.perf_counter()
                 k2_all, b2 = self._infer(frame[Y1:Y2, X1:X2])
                 accepted = False
+                conf_before = float(k[:, 2].mean())
+                conf_after = None
                 if k2_all is not None:
                     # in the crop, take the person closest to the first-pass subject
                     j_best, d_best = None, 1e9
@@ -194,15 +196,18 @@ class PoseDetector:
                         d = np.hypot((bb[0] + bb[2]) / 2 + X1 - cx, (bb[1] + bb[3]) / 2 + Y1 - cy)
                         if d < d_best:
                             j_best, d_best = j, d
-                    if j_best is not None and d_best < side * 0.25 and \
-                            float(k2_all[j_best][:, 2].mean()) >= float(k[:, 2].mean()) - 0.05:
-                        k = k2_all[j_best].copy()
-                        k[:, 0] += X1
-                        k[:, 1] += Y1
-                        accepted = True
+                    if j_best is not None and d_best < side * 0.25:
+                        conf_after = float(k2_all[j_best][:, 2].mean())
+                        if conf_after >= conf_before - 0.05:
+                            k = k2_all[j_best].copy()
+                            k[:, 0] += X1
+                            k[:, 1] += Y1
+                            accepted = True
                 if trace:
                     info["ms"]["refine_pass"] = round((time.perf_counter() - t1) * 1000, 1)
-                    info["refine"] = {"crop": [X1, Y1, X2, Y2], "accepted": accepted}
+                    info["refine"] = {"crop": [X1, Y1, X2, Y2], "accepted": accepted,
+                                      "conf_before": round(conf_before, 3),
+                                      "conf_after": None if conf_after is None else round(conf_after, 3)}
 
         k = k.astype(np.float32)
         fixed = self._fix_side_swaps(k)
