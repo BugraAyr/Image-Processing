@@ -5,7 +5,7 @@ import { t, tIn, fx, num, int, joint, errorText, LANGS } from '../i18n.js';
 import { get, getConfig } from '../api.js';
 import { store, set } from '../store.js';
 import { go, toast } from '../main.js';
-import { C, FONT, PAIRS, angleArc, fit, leanMark, seen, sizeCanvas, skeleton, label } from '../draw.js';
+import { C, FONT, PAIRS, angleArc, fit, leanMark, sizeCanvas, skeleton, label } from '../draw.js';
 import { Plot, legend } from '../chart.js';
 
 const STAGES = 8;
@@ -20,14 +20,13 @@ export async function mount(root, [rid, stageArg, frameArg]) {
   try { R = await get(`/api/results/${rid}`); } catch (e) { toast(errorText(e)); return {}; }
   set({ result: rid });
   const cfg = await getConfig();
-  const feats = Object.fromEntries(cfg.features.map((f) => [f.id, f]));
   const fps = R.user.fps, N = R.user.frames;
   const worst = R.events.length ? [...R.events].sort((a, b) => b.err - a.err)[0].peak_i : R.reps[0]?.start_i ?? 0;
   let stage = Math.min(STAGES, Math.max(1, +stageArg || 1));
   let fi = Number.isFinite(+frameArg) && frameArg !== undefined ? Math.max(0, Math.min(N - 1, +frameArg)) : worst;
   let who = 'user', selJoint = R.events[0]?.id || R.joints[0]?.id || 'right_knee';
   const cache = new Map(), imgs = new Map();
-  let insp = null, loadingFor = null, raf = 0;
+  let insp = null, loadingFor = null, dtwHeatmap = null;
 
   el.innerHTML = `
     <nav class="panel steps-nav" id="nav"></nav>
@@ -58,6 +57,7 @@ export async function mount(root, [rid, stageArg, frameArg]) {
       im.src = `/api/results/${rid}/${kind}/${who}/${i}.jpg`;
       im.onload = () => paintFigure();
       imgs.set(key, im);
+      if (imgs.size > 40) imgs.delete(imgs.keys().next().value);
     }
     const im = imgs.get(key);
     return im.complete && im.naturalWidth ? im : null;
@@ -297,10 +297,12 @@ export async function mount(root, [rid, stageArg, frameArg]) {
 
   function signalFigure(canvas) {
     const s = R.series.find((x) => x.id === selJoint);
+    if (!s) return;
     const p = new Plot(canvas, { theme: 'paper', pad: [34, 22, 34, 52] });
     const xs = s.user.map((_, k) => k / fps);
     const vals = [...s.user, ...s.user_raw, ...s.ref].filter((v) => v != null);
-    const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = Math.min(185, Math.ceil((Math.max(...vals) + 10) / 10) * 10);
+    const lo = vals.length ? Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10) : 0;
+    const hi = vals.length ? Math.min(185, Math.ceil((Math.max(...vals) + 10) / 10) * 10) : 180;
     p.frame([0, N / fps], [lo, hi]);
     R.reps.forEach((r) => p.band(r.start_i / fps, (r.end_i + 1) / fps, p.t.band));
     (R.unreliable || []).filter((u) => u.joints.includes(selJoint)).forEach((u) => p.hatch(u.start_i / fps, (u.end_i + 1) / fps, 'rgba(194,50,43,.35)'));
@@ -317,17 +319,20 @@ export async function mount(root, [rid, stageArg, frameArg]) {
     const pad = { l: 64 * dpr, r: 24 * dpr, t: 30 * dpr, b: 48 * dpr };
     const cell = Math.min((w - pad.l - pad.r) / d.cols, (h - pad.t - pad.b) / d.rows);
     const W = cell * d.cols, H = cell * d.rows, x0 = pad.l + (w - pad.l - pad.r - W) / 2, y0 = pad.t;
-    const off = document.createElement('canvas'); off.width = d.cols; off.height = d.rows;
-    const og = off.getContext('2d'), img = og.createImageData(d.cols, d.rows);
-    // sequential, one hue: near-white (low cost) -> dark blue (high cost)
-    const lo = [246, 248, 251], hiC = [24, 52, 98];
-    d.cells.forEach((v, k) => {
-      const a = Math.pow(v / 255, 0.8);
-      img.data.set([lo[0] + (hiC[0] - lo[0]) * a, lo[1] + (hiC[1] - lo[1]) * a, lo[2] + (hiC[2] - lo[2]) * a, 255], k * 4);
-    });
-    og.putImageData(img, 0, 0);
+    if (!dtwHeatmap) {
+      const off = document.createElement('canvas'); off.width = d.cols; off.height = d.rows;
+      const og = off.getContext('2d'), img = og.createImageData(d.cols, d.rows);
+      // sequential, one hue: near-white (low cost) -> dark blue (high cost)
+      const lo = [246, 248, 251], hiC = [24, 52, 98];
+      d.cells.forEach((v, k) => {
+        const a = Math.pow(v / 255, 0.8);
+        img.data.set([lo[0] + (hiC[0] - lo[0]) * a, lo[1] + (hiC[1] - lo[1]) * a, lo[2] + (hiC[2] - lo[2]) * a, 255], k * 4);
+      });
+      og.putImageData(img, 0, 0);
+      dtwHeatmap = off;
+    }
     g.imageSmoothingEnabled = false;
-    g.drawImage(off, x0, y0, W, H);
+    g.drawImage(dtwHeatmap, x0, y0, W, H);
     g.imageSmoothingEnabled = true;
     const X = (r) => x0 + ((r - d.ref_start) / d.ref_step + 0.5) * cell;
     const Y = (u) => y0 + ((u - d.user_start) / d.user_step + 0.5) * cell;
@@ -413,7 +418,7 @@ export async function mount(root, [rid, stageArg, frameArg]) {
   inspect();
 
   return {
-    unmount() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); },
+    unmount() { window.removeEventListener('resize', onResize); },
     onLang() { paintAll(); },
     onKey(e) {
       if (e.key === 'ArrowRight') { e.preventDefault(); setFrame(fi + (e.shiftKey ? 10 : 1)); }

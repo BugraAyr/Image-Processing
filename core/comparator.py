@@ -20,7 +20,7 @@ Tolerance = namedtuple("Tolerance", "ok warn zero")
 # user's level and to the accuracy of pose estimation.
 TOLERANCES = {
     "easy": Tolerance(18.0, 38.0, 65.0),    # beginner
-    "normal": Tolerance(12.0, 28.0, 50.0),  # Orta
+    "normal": Tolerance(12.0, 28.0, 50.0),  # normal
     "hard": Tolerance(8.0, 20.0, 38.0),     # advanced
 }
 DEFAULT_TOL = TOLERANCES["normal"]
@@ -185,7 +185,7 @@ def _expand_path(sub_path, s, n, m):
     # reference frame for every user frame
     ui = np.arange(n)
     # several r can match one u: average them for a monotonic mapping
-    uniq_u, idx = np.unique(su, return_index=True)
+    uniq_u = np.unique(su)
     r_at = np.array([sr[su == u].mean() for u in uniq_u])
     r_full = np.interp(ui, uniq_u, r_at)
     r_full = np.clip(np.round(r_full), 0, m - 1).astype(int)
@@ -194,7 +194,7 @@ def _expand_path(sub_path, s, n, m):
     prev_r = r_full[0]
     for u in range(n):
         r = int(r_full[u])
-        for rr in range(prev_r + 1 if u > 0 else 0, r):  # atlanan referans karelerini de yola ekle
+        for rr in range(prev_r + 1 if u > 0 else 0, r):  # include skipped reference frames in the path
             path.append((max(0, u - 1), rr))
         path.append((u, r))
         prev_r = r
@@ -205,38 +205,41 @@ def _expand_path(sub_path, s, n, m):
 
 def _dtw_core(U, R, band_ratio, weights):
     n, m = len(U), len(R)
-    C = _cost_matrix(U, R, weights=weights)
+    C_rows = _cost_matrix(U, R, weights=weights).tolist()
     band = max(int(max(n, m) * band_ratio), abs(n - m) + 5)
-    INF = np.float32(1e12)
-    D = np.full((n + 1, m + 1), INF, dtype=np.float32)
-    D[0, 0] = 0.0
+    INF = 1e12
+    D = [[INF] * (m + 1) for _ in range(n + 1)]
+    D[0][0] = 0.0
     for i in range(1, n + 1):
         c = i * m / n
         j0 = max(1, int(c - band))
         j1 = min(m, int(c + band))
-        row = C[i - 1]
+        row = C_rows[i - 1]
+        prev_row = D[i - 1]
+        cur_row = D[i]
         for j in range(j0, j1 + 1):
-            best = D[i - 1, j - 1]
-            if D[i - 1, j] < best:
-                best = D[i - 1, j]
-            if D[i, j - 1] < best:
-                best = D[i, j - 1]
-            D[i, j] = row[j - 1] + best
-    # geri izleme
+            best = prev_row[j - 1]
+            v = prev_row[j]
+            if v < best:
+                best = v
+            v = cur_row[j - 1]
+            if v < best:
+                best = v
+            cur_row[j] = row[j - 1] + best
+    # backtrack
     i, j = n, m
     path = []
     while i > 0 and j > 0:
         path.append((i - 1, j - 1))
-        steps = (D[i - 1, j - 1], D[i - 1, j], D[i, j - 1])
-        k = int(np.argmin(steps))
-        if k == 0:
+        d_diag, d_up, d_left = D[i - 1][j - 1], D[i - 1][j], D[i][j - 1]
+        if d_diag <= d_up and d_diag <= d_left:
             i, j = i - 1, j - 1
-        elif k == 1:
+        elif d_up <= d_left:
             i -= 1
         else:
             j -= 1
     path.reverse()
-    return path, float(D[n, m] / len(path))
+    return path, float(D[n][m] / len(path))
 
 
 def user_to_ref_map(path, n_user):
@@ -278,7 +281,7 @@ def timing_analysis(path, n_user, ref_fps, user_fps, phase_edges):
     return (round(float(np.mean(vals)), 1) if vals else None), out
 
 
-# ====================================================================== alt-dizi hizalama / tekrarlar
+# ====================================================================== subsequence alignment / repetitions
 MAX_SUBSEQ_CELLS = 700_000
 MIN_REP_ROM = 0.3  # a segment only counts as a repetition if it covers at least this much of the reference's range of motion
 
@@ -330,7 +333,7 @@ def find_repetitions(U, R, weights=None, fps_ratio=1.0, step_pen=1.0, max_reps=2
     segs = [(u0 * s, min(n - 1, u1 * s + s - 1), c) for u0, u1, c in segs]
 
     out = []
-    for u0, u1, c in segs:
+    for u0, u1, _ in segs:
         path, cost = dtw_align(U[u0:u1 + 1], R, weights=weights)
         out.append({"path": [(u + u0, r) for u, r in path], "cost": float(cost), "start": int(u0), "end": int(u1),
                     "rom": round(range_of_motion(U[u0:u1 + 1], R, weights), 3)})

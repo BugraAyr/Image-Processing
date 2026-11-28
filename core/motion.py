@@ -37,13 +37,20 @@ class Motion:
         self.features_raw, self.features, self.unreliable = sequence_features(
             self.kpts_raw, self.detected, self.fps, smoothed=self.kpts)
         self._mirrored = None
+        self._mirrored_raw = None
 
     def mirrored_features(self):
         """Features and unreliability mask of the left/right-mirrored person."""
         if self._mirrored is None:
-            _, f, m = sequence_features(self.kpts_raw, self.detected, self.fps, mirror=True, smoothed=self.kpts)
+            raw, f, m = sequence_features(self.kpts_raw, self.detected, self.fps, mirror=True, smoothed=self.kpts)
             self._mirrored = (f, m)
+            self._mirrored_raw = raw
         return self._mirrored
+
+    def mirrored_raw_features(self):
+        """Raw (unsmoothed) angle features of the left/right-mirrored person."""
+        self.mirrored_features()
+        return self._mirrored_raw
 
     def __len__(self):
         return len(self.kpts)
@@ -88,7 +95,8 @@ def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=Non
     if not os.path.exists(video_path):
         raise FileNotFoundError(video_path)
     os.makedirs(cache_dir, exist_ok=True)
-    cpath = cache_path(video_path, cache_dir, getattr(detector, "quality", "accurate"))
+    quality = "accurate" if callable(detector) else getattr(detector, "quality", "accurate")
+    cpath = cache_path(video_path, cache_dir, quality)
     # a live recording carries the keypoints found during the session (fast model): reuse them
     live_path = cache_path(video_path, cache_dir, "fast")
     hit = cpath if os.path.exists(cpath) else live_path if os.path.exists(live_path) else None
@@ -116,7 +124,7 @@ def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=Non
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    det = detector or PoseDetector(quality="accurate")
+    det = detector() if callable(detector) else (detector or PoseDetector(quality="accurate"))
     det.reset_tracking()
     kpts_list = []
     i = 0

@@ -9,6 +9,16 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+if not exist ".venv\Scripts\python.exe" (
+  echo Sanal ortam olusturuluyor ^(.venv^)...
+  python -m venv .venv
+  if errorlevel 1 (
+    echo Sanal ortam olusturulamadi.
+    pause
+    exit /b 1
+  )
+)
+call ".venv\Scripts\activate.bat"
 python -c "import flask, ultralytics, cv2, imageio_ffmpeg" >nul 2>nul
 if errorlevel 1 (
   echo Gerekli paketler kuruluyor, bu ilk seferde birkac dakika surebilir...

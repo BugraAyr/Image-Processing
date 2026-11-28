@@ -11,7 +11,7 @@ const VIEWS = {
   results: () => import('./views/results.js'),
   pipeline: () => import('./views/pipeline.js'),
 };
-let active = null, activeName = null, navSeq = 0;
+let active = null, activeName = null, navSeq = 0, navAbort = null;
 
 export function go(name, ...args) {
   const hash = '#/' + [name, ...args.filter((a) => a != null)].join('/');
@@ -20,15 +20,24 @@ export function go(name, ...args) {
 
 async function route() {
   const seq = ++navSeq;
+  navAbort?.abort();
+  const ctrl = (navAbort = new AbortController());
   const [name = 'moves', ...args] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const loader = VIEWS[name] || VIEWS.moves;
   const mod = await loader();
   if (seq !== navSeq) return;
   try { active?.unmount?.(); } catch (e) { console.error(e); }
+  active = null;
   stopSpeech(); toneStop();
   viewEl.replaceChildren();
   activeName = VIEWS[name] ? name : 'moves';
-  active = await mod.mount(viewEl, args.map(decodeURIComponent));
+  paintRail();
+  const mounted = await mod.mount(viewEl, args.map(decodeURIComponent), ctrl.signal);
+  if (seq !== navSeq) {
+    try { mounted?.unmount?.(); } catch (e) { console.error(e); }
+    return;
+  }
+  active = mounted;
   paintRail();
 }
 

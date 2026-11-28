@@ -318,3 +318,186 @@ def test_subject_selection_drops_false_people_after_the_player_leaves():
         det[t] = True
     keep = select_subject(k, det, 30)
     assert keep[:40].all() and not keep[40:].any()
+
+
+# ---------------------------------------------------------------- mirrored raw, framing_hint, aligned, moves, API
+def test_motion_mirrored_raw_differs_from_smoothed_on_jitter():
+    from core.motion import Motion
+    rng = np.random.default_rng(7)
+    T = 40
+    k = np.stack([_pose(90 + 20 * np.sin(t / 4)) for t in range(T)])
+    k[:, :, :2] += rng.normal(0, 4, (T, 17, 2)).astype(np.float32)
+    m = Motion("dummy.mp4", k, 30.0, 640, 480)
+    f_mir, _ = m.mirrored_features()
+    raw_mir = m.mirrored_raw_features()
+    assert raw_mir.shape == f_mir.shape
+    assert not np.allclose(raw_mir, f_mir, equal_nan=True)
+
+
+def test_framing_hint_cases():
+    from core.live import framing_hint
+    assert framing_hint(None, 480, 640) == "step_in"
+    k = _pose(90)
+    k[:, 0] += 220  # centre around x=320
+    k[:, 1] += 60   # height 240/480 = 0.5
+    assert framing_hint(k, 480, 640) is None
+    k_no_feet = k.copy()
+    k_no_feet[[KP["LEFT_ANKLE"], KP["RIGHT_ANKLE"]], 2] = 0.0
+    assert framing_hint(k_no_feet, 480, 640) == "show_feet"
+    k_no_knees = k.copy()
+    k_no_knees[[KP["LEFT_KNEE"], KP["RIGHT_KNEE"]], 2] = 0.0
+    assert framing_hint(k_no_knees, 480, 640) == "step_back"
+    k_edge = k.copy()
+    k_edge[:, 0] -= 280
+    assert framing_hint(k_edge, 480, 640) == "center"
+
+
+def test_aligned_crops_and_panel_kpts():
+    from core.aligned import compute_crops, panel_kpts
+    from core.motion import Motion
+    k = np.stack([_pose(90) for _ in range(20)])
+    m = Motion("dummy.mp4", k, 30.0, 640, 480)
+    crops = compute_crops(m)
+    assert crops.shape == (20, 4)
+    assert (crops[:, 2] > 0).all() and (crops[:, 3] > 0).all()
+    flat = panel_kpts(m.kp(0), crops[0], 540)
+    assert flat is not None and len(flat) == 51
+    assert panel_kpts(None, crops[0], 540) is None
+
+
+def test_move_library_get_rejects_traversal(tmp_path):
+    from core.moves import MoveLibrary
+    import json
+    m1 = tmp_path / "demo"
+    m1.mkdir()
+    (m1 / "move.json").write_text(json.dumps({"name": {"en": "Demo"}}), encoding="utf-8")
+    lib = MoveLibrary(str(tmp_path), str(tmp_path / "cache"))
+    assert lib.get("demo")["id"] == "demo"
+    with pytest.raises(KeyError):
+        lib.get("../demo")
+    with pytest.raises(KeyError):
+        lib.get("missing")
+
+
+def test_api_results_filters_by_move_before_limit(tmp_path, monkeypatch):
+    import json
+    import app as web
+    monkeypatch.setattr(web, "RESULTS", str(tmp_path))
+    for i in range(45):
+        rid = f"20261128-0000{i:02d}-aaaa"
+        d = tmp_path / rid
+        d.mkdir()
+        move = "older-move" if i == 0 else "other-move"
+        (d / "report.json").write_text(json.dumps({
+            "id": rid, "created": i, "move": move, "source": "video",
+            "scores": {"overall": 80, "verdict": "good"}, "reps": [{}],
+            "user": {"path": "x.mp4"},
+        }), encoding="utf-8")
+    c = web.app.test_client()
+    older = c.get("/api/results?move=older-move").get_json()
+    assert len(older) == 1 and older[0]["move"] == "older-move"
+    assert len(c.get("/api/results").get_json()) == 40
+
+
+def test_api_bad_requests_return_400():
+    import app as web
+    c = web.app.test_client()
+    assert c.post("/api/analyze", data="[1, 2]", content_type="application/json").status_code == 400
+    assert c.post("/api/live/start", data="[1, 2]", content_type="application/json").status_code == 400
+    assert c.post("/api/live/stop", json={"session": "nonexistent"}).status_code == 409
+
+
+def test_live_stop_recording_filenames_are_unique_within_same_second(tmp_path, monkeypatch):
+    import app as web
+    monkeypatch.setattr(web, "RECORDINGS", str(tmp_path))
+    monkeypatch.setattr(web.time, "strftime", lambda fmt: "20261128-120000")
+    monkeypatch.setattr(web, "_start_job", lambda *a, **kw: "job-1")
+
+    class FakeSession:
+        def summary(self):
+            return {"reps": [{"index": 1, "score": 90.0}]}
+
+        def save_recording(self, path, cache_dir):
+            return path
+
+    with web.live_lock:
+        web.live_sessions["sess-aaaa"] = {"session": FakeSession(), "move": "set-shot", "strictness": "normal", "touched": 0}
+        web.live_sessions["sess-bbbb"] = {"session": FakeSession(), "move": "set-shot", "strictness": "normal", "touched": 0}
+    c = web.app.test_client()
+    r1 = c.post("/api/live/stop", json={"session": "sess-aaaa", "analyze": True}).get_json()
+    r2 = c.post("/api/live/stop", json={"session": "sess-bbbb", "analyze": True}).get_json()
+    assert r1["recording"] != r2["recording"]
+    assert "sess-aaaa" in r1["recording"] and "sess-bbbb" in r2["recording"]
+
+
+def test_live_recording_window_starts_on_first_active_frame(monkeypatch):
+    import cv2
+    import core.live as live_mod
+    from core.motion import Motion
+
+    ref = Motion("ref.mp4", np.stack([_pose(90) for _ in range(15)]), 30.0, 640, 480)
+    s = live_mod.LiveSession.__new__(live_mod.LiveSession)
+    s.ref = ref
+    s.tol = get_tolerance("normal")
+    s.weights = get_weights("full")
+    s.strictness, s.focus, s.mirror_mode = "normal", "full", "off"
+    s.lag, s.lead = 5, 2
+    s.smoother = live_mod.KeypointSmoother()
+    s.score_ema, s.ema_n, s.ema_m = live_mod._EMA(0.25), live_mod._EMA(0.1), live_mod._EMA(0.1)
+    s.mirrored = False
+    s.recent = live_mod.deque()
+    s.shown, s.shown_level, s.shown_since = None, None, 0.0
+    s.cue_seq, s.last_cue = 0, 0.0
+    s.rep_scores, s.rep_issues = {}, {}
+    s.frames, s.t0, s.size = [], None, None
+    s.ms, s.started = live_mod._EMA(0.2), 0.0
+    s._lock = live_mod.threading.Lock()
+
+    class StubDet:
+        quality = "fast"
+
+        def detect(self, fr):
+            return _pose(90)
+
+    s.detector = StubDet()
+    jpeg = cv2.imencode(".jpg", np.zeros((360, 640, 3), np.uint8))[1].tobytes()
+    now = [1000.0]
+    monkeypatch.setattr(live_mod.time, "time", lambda: now[0])
+    # Spend longer than MAX_RECORD_SEC on the setup screen (active=False)
+    s.process(jpeg, 0.0, active=False, rep=1)
+    now[0] += live_mod.MAX_RECORD_SEC + 30.0
+    s.process(jpeg, 0.0, active=False, rep=1)
+    assert s.t0 is None and s.frames == []
+    # Now start the attempt (active=True): frames should be recorded starting at t0
+    s.process(jpeg, 0.1, active=True, rep=1)
+    now[0] += 0.1
+    s.process(jpeg, 0.2, active=True, rep=1)
+    assert s.t0 is not None and len(s.frames) == 2
+
+
+def test_inspector_mirrored_points_match_angle(monkeypatch):
+    import core.pipeline as pipe_mod
+
+    k = _pose(90)
+    # Asymmetric knees: right knee bent 90 deg, left knee straight 180 deg
+    k[KP["LEFT_HIP"], :2] = (80, 160)
+    k[KP["LEFT_KNEE"], :2] = (80, 220)
+    k[KP["LEFT_ANKLE"], :2] = (80, 280)
+    k[KP["RIGHT_HIP"], :2] = (120, 160)
+    k[KP["RIGHT_KNEE"], :2] = (120, 220)
+    k[KP["RIGHT_ANKLE"], :2] = (180, 220)
+
+    class StubDet:
+        def reset_tracking(self):
+            pass
+
+        def detect(self, fr, trace=False):
+            return (k.copy(), {"candidates": [], "chosen": 0, "refine": None, "swap_fixed": False, "ms": {}}) if trace else k.copy()
+
+    monkeypatch.setattr(pipe_mod, "read_frame", lambda p, i: np.zeros((360, 640, 3), np.uint8))
+    ins = pipe_mod.Inspector()
+    ins._det = StubDet()
+    res = ins.inspect("dummy.mp4", 0, mirrored=True)
+    by_pts = {tuple(f["points"]): f["value"] for f in res["features"] if f["kind"] == "angle"}
+    assert by_pts[(KP["LEFT_HIP"], KP["LEFT_KNEE"], KP["LEFT_ANKLE"])] == pytest.approx(180.0, abs=1.0)
+    assert by_pts[(KP["RIGHT_HIP"], KP["RIGHT_KNEE"], KP["RIGHT_ANKLE"])] == pytest.approx(90.0, abs=1.0)

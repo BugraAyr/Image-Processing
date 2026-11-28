@@ -46,7 +46,9 @@ library = MoveLibrary(MOVES, CACHE)
 inspector = Inspector()
 jobs, jobs_lock = {}, threading.Lock()
 analysis_slot = threading.Semaphore(1)       # one analysis at a time (CPU bound)
-live, live_lock = {"sid": None, "session": None}, threading.Lock()
+live_sessions, live_lock = {}, threading.Lock()
+LIVE_TTL_SEC = 1800
+LIVE_MAX_SESSIONS = 4
 
 
 class UserError(Exception):
@@ -69,6 +71,15 @@ def _any_error(e):
     import traceback
     traceback.print_exc()
     return jsonify({"error": "server_error", "detail": str(e)}), 500
+
+
+def _json_body():
+    data = request.get_json(silent=True)
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise UserError("bad_request")
+    return data
 
 
 def _move(mid):
@@ -177,11 +188,13 @@ def _attempt_path(mid, attempt):
 
 def _run_job(job_id, mid, user_path, source, opts):
     def cancelled():
-        return jobs[job_id].get("cancel", False)
+        with jobs_lock:
+            return jobs.get(job_id, {}).get("cancel", False)
 
     def cb(stage, p, info):
         with jobs_lock:
-            jobs[job_id].update(stage=stage, progress=round(p, 3), info=info)
+            if job_id in jobs:
+                jobs[job_id].update(stage=stage, progress=round(p, 3), info=info)
 
     try:
         with jobs_lock:
@@ -209,7 +222,7 @@ def _start_job(mid, user_path, source, strictness):
             "focus": move.get("focus", "full"), "mirror": move.get("mirror", "auto")}
     job_id = uuid.uuid4().hex[:10]
     with jobs_lock:
-        for k in [k for k, v in jobs.items() if time.time() - v["created"] > 3600]:
+        for k in [k for k, v in jobs.items() if v["status"] != "running" and time.time() - v["created"] > 3600]:
             jobs.pop(k, None)
         jobs[job_id] = {"status": "running", "stage": "queued", "progress": 0.0, "info": {}, "result": None,
                         "error": None, "created": time.time()}
@@ -219,7 +232,7 @@ def _start_job(mid, user_path, source, strictness):
 
 @app.route("/api/analyze", methods=["POST"])
 def api_analyze():
-    data = request.get_json(force=True)
+    data = _json_body()
     mid = data.get("move")
     _move(mid)
     path, source = _attempt_path(mid, data.get("attempt"))
@@ -246,6 +259,7 @@ def api_job_cancel(job_id):
 # ====================================================================== results
 @app.route("/api/results")
 def api_results():
+    move = request.args.get("move")
     out = []
     for rid in sorted(os.listdir(RESULTS), reverse=True):
         p = os.path.join(RESULTS, rid, "report.json")
@@ -256,13 +270,14 @@ def api_results():
                 r = json.load(fh)
         except (OSError, ValueError):
             continue
+        if move and r.get("move") != move:
+            continue
         out.append({"id": r["id"], "created": r["created"], "move": r.get("move"), "source": r.get("source"),
                     "scores": r["scores"], "reps": len(r.get("reps", [])),
                     "user": os.path.basename(r["user"]["path"])})
         if len(out) >= 40:
             break
-    move = request.args.get("move")
-    return jsonify([o for o in out if not move or o["move"] == move])
+    return jsonify(out)
 
 
 @app.route("/api/results/<rid>")
@@ -284,7 +299,8 @@ def api_inspect(rid, who, i):
     r = _report(rid)
     if who not in ("user", "reference"):
         abort(404)
-    return jsonify(inspector.inspect(os.path.join(BASE, r[who]["path"]), i))
+    mirrored = (who == "user") and bool(r.get("mirrored"))
+    return jsonify(inspector.inspect(os.path.join(BASE, r[who]["path"]), i, mirrored=mirrored))
 
 
 @app.route("/api/results/<rid>/input/<who>/<int:i>.jpg")
@@ -297,6 +313,8 @@ def api_network_input(rid, who, i):
 
 def _jpeg(img):
     ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not ok:
+        raise ValueError("encode_failed")
     resp = app.response_class(buf.tobytes(), mimetype="image/jpeg")
     resp.headers["Cache-Control"] = "max-age=3600"
     return resp
@@ -305,42 +323,59 @@ def _jpeg(img):
 # ====================================================================== live
 @app.route("/api/live/start", methods=["POST"])
 def api_live_start():
-    data = request.get_json(force=True)
+    data = _json_body()
     mid = data.get("move")
     move = _move(mid)
     ref = library.motion(mid)
     strict = data.get("strictness") if data.get("strictness") in TOLERANCES else "normal"
     session = LiveSession(ref, strictness=strict, focus=move.get("focus", "full"), mirror=move.get("mirror", "auto"))
     sid = uuid.uuid4().hex[:10]
+    now = time.time()
     with live_lock:
-        live.update(sid=sid, session=session, move=mid, strictness=strict)
+        for k in [k for k, v in live_sessions.items() if now - v["touched"] > LIVE_TTL_SEC]:
+            live_sessions.pop(k, None)
+        while len(live_sessions) >= LIVE_MAX_SESSIONS:
+            oldest = min(live_sessions, key=lambda k: live_sessions[k]["touched"])
+            live_sessions.pop(oldest, None)
+        live_sessions[sid] = {"session": session, "move": mid, "strictness": strict, "touched": now}
     return jsonify({"session": sid})
 
 
 def _live(sid):
     with live_lock:
-        if live["sid"] != sid or live["session"] is None:
+        entry = live_sessions.get(sid)
+        if not entry:
             raise UserError("live_session_ended", 409)
-        return live["session"]
+        entry["touched"] = time.time()
+        return entry["session"]
 
 
 @app.route("/api/live/frame", methods=["POST"])
 def api_live_frame():
     s = _live(request.args.get("sid"))
-    return jsonify(s.process(request.get_data(), float(request.args.get("t", 0)),
-                             request.args.get("active") == "1", int(request.args.get("rep", 1))))
+    try:
+        t = float(request.args.get("t", 0))
+        rep = int(request.args.get("rep", 1))
+    except (TypeError, ValueError):
+        raise UserError("bad_request")
+    try:
+        return jsonify(s.process(request.get_data(), t, request.args.get("active") == "1", rep))
+    except ValueError as e:
+        raise UserError(str(e))
 
 
 @app.route("/api/live/stop", methods=["POST"])
 def api_live_stop():
-    data = request.get_json(force=True)
-    s = _live(data.get("session"))
+    data = _json_body()
+    sid = data.get("session")
     with live_lock:
-        mid, strict = live.get("move"), live.get("strictness")
-        live.update(sid=None, session=None)
+        entry = live_sessions.pop(sid, None)
+    if not entry:
+        raise UserError("live_session_ended", 409)
+    s, mid, strict = entry["session"], entry["move"], entry["strictness"]
     out = {"summary": s.summary(), "job": None}
     if data.get("analyze") and out["summary"]["reps"]:
-        name = f"live-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
+        name = f"live-{time.strftime('%Y%m%d-%H%M%S')}-{sid}.mp4"
         path = s.save_recording(os.path.join(RECORDINGS, name), CACHE)
         if path:
             out["recording"] = "recording:" + name

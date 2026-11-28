@@ -1,8 +1,8 @@
 // Step 2: try it live. The browser owns the camera and plays the reference; each camera frame
 // goes to the server, which returns keypoints, per-joint comparison and debounced cues.
-import { t, fx, num, int, joint, cue as cueText, errorText, i18n } from '../i18n.js';
+import { t, fx, num, int, joint, cue as cueText, errorText } from '../i18n.js';
 import { get, post, postBlob, getConfig } from '../api.js';
-import { set, store } from '../store.js';
+import { onChange, set, store } from '../store.js';
 import { go, toast } from '../main.js';
 import { runJob } from './analyzing.js';
 import { earcon, preload, say, toneStart, toneStop, toneUpdate, unlock } from '../audio.js';
@@ -11,7 +11,7 @@ import { C, fit, frameClock, ghost, pts, sizeCanvas, skeleton } from '../draw.js
 const SEND_W = 640;
 const GAP_SEC = 1.6;
 
-export async function mount(root, [mid]) {
+export async function mount(root, [mid], signal) {
   mid = mid || store.move;
   const el = document.createElement('section');
   el.className = 'view view-perform';
@@ -57,26 +57,42 @@ export async function mount(root, [mid]) {
   };
   paintStatic();
 
-  const cfg = await getConfig();
-  const feats = Object.fromEntries(cfg.features.map((f) => [f.id, f]));
-  const tol = cfg.tolerances[store.strictness];
-  let motion;
-  try { motion = await get(`/api/moves/${mid}/motion`); } catch (e) { toast(errorText(e)); go('moves'); return {}; }
-  // the reference column takes the clip's own shape, the camera gets the rest of the width
-  el.style.setProperty('--ref-aspect', motion.crop[2] / motion.crop[3]);
-  const moveInfo = (await get('/api/moves')).find((m) => m.id === mid);
-
-  // ------------------------------------------------------------ state
+  // ------------------------------------------------------------ state & lifecycle
   const S = {
     phase: 'setup', rep: 1, sid: null, res: null, inflight: false, alive: true,
     sendTimes: [], lastCueSeq: 0, lastHintAt: 0, lastHint: null, countdownEnd: 0, lastCount: null, gapEnd: 0,
-    repScores: {}, reps: [], sent: null,
+    repScores: {}, reps: [],
   };
-  const refVideo = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: `/media/moves/${mid}/reference.mp4` });
+  let stream = null, raf = 0, sessionSeq = 0, offStore = null, refVideo = null, gaugesReady = false;
+  const stale = () => !S.alive || signal?.aborted || !el.isConnected;
+  function cleanup() {
+    S.alive = false;
+    offStore?.(); offStore = null;
+    cancelAnimationFrame(raf);
+    toneStop();
+    refVideo?.pause();
+    if (stream) { stream.getTracks().forEach((tr) => tr.stop()); stream = null; }
+    if (S.sid) { const sid = S.sid; S.sid = null; post('/api/live/stop', { session: sid, analyze: false }).catch(() => {}); }
+  }
+  signal?.addEventListener('abort', cleanup, { once: true });
+
+  const cfg = await getConfig();
+  if (stale()) return {};
+  const feats = Object.fromEntries(cfg.features.map((f) => [f.id, f]));
+  let tol = cfg.tolerances[store.strictness];
+  let motion;
+  try { motion = await get(`/api/moves/${mid}/motion`); }
+  catch (e) { if (!stale()) { toast(errorText(e)); go('moves'); } return {}; }
+  if (stale()) return {};
+  // the reference column takes the clip's own shape, the camera gets the rest of the width
+  el.style.setProperty('--ref-aspect', motion.crop[2] / motion.crop[3]);
+  const moveInfo = (await get('/api/moves')).find((m) => m.id === mid);
+  if (stale()) return {};
+
+  refVideo = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: `/media/moves/${mid}/reference.mp4` });
   const refClock = frameClock(refVideo, motion.fps);
   const cam = Object.assign(document.createElement('video'), { muted: true, playsInline: true, autoplay: true });
   const grab = document.createElement('canvas');
-  let stream = null, raf = 0;
   preload(['count.3', 'count.2', 'count.1', 'count.go', 'live.ready', 'live.done',
     ...Object.keys(feats).flatMap((id) => [`cue.${id}.low`, `cue.${id}.high`]),
     ...['step_in', 'step_back', 'show_feet', 'show_head', 'step_closer', 'center'].map((h) => 'hint.' + h)]);
@@ -84,20 +100,47 @@ export async function mount(root, [mid]) {
   // ------------------------------------------------------------ camera + session
   $('#camMsg').textContent = t('perform.camera_request');
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    const s = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { deviceId: store.camera ? { exact: store.camera } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { deviceId: store.camera ? { ideal: store.camera } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
     });
+    if (stale()) { s.getTracks().forEach((tr) => tr.stop()); return {}; }
+    stream = s;
     cam.srcObject = stream;
     await cam.play();
+    if (stale()) { cleanup(); return {}; }
     $('#camMsg').textContent = '';
   } catch (e) {
+    if (stale()) return {};
     $('#camMsg').textContent = t('perform.camera_denied');
   }
   async function startSession() {
-    S.sid = (await post('/api/live/start', { move: mid, strictness: store.strictness })).session;
+    const seq = ++sessionSeq;
+    const strictness = store.strictness;
+    const oldSid = S.sid;
+    S.sid = null;
+    if (oldSid) post('/api/live/stop', { session: oldSid, analyze: false }).catch(() => {});
+    const { session } = await post('/api/live/start', { move: mid, strictness });
+    if (stale() || seq !== sessionSeq) {
+      post('/api/live/stop', { session, analyze: false }).catch(() => {});
+      return;
+    }
+    S.sid = session;
+    tol = cfg.tolerances[strictness];
+    if (gaugesReady) paintGaugeStatic();
   }
-  await startSession().catch((e) => toast(errorText(e)));
+  // Subscribe before the first session starts so strictness changes during setup are never missed.
+  // While countdown/running/gap is active, gauges stay tied to the active session; the new
+  // strictness takes effect when the next session starts.
+  offStore = onChange((patch) => {
+    if (patch.reps != null && gaugesReady) paintReps();
+    if (patch.speed != null && S.phase === 'running') refVideo.playbackRate = store.speed;
+    if (patch.strictness != null && S.phase === 'setup') {
+      startSession().catch((e) => { if (!stale()) toast(errorText(e)); });
+    }
+  });
+  await startSession().catch((e) => { if (!stale()) toast(errorText(e)); });
+  if (stale()) { cleanup(); return {}; }
 
   // ------------------------------------------------------------ frame loop (network)
   function refTime() {
@@ -114,16 +157,18 @@ export async function mount(root, [mid]) {
     const blob = await new Promise((r) => grab.toBlob(r, 'image/jpeg', 0.82));
     const active = S.phase === 'running';
     const sentRep = S.rep;
+    const sentSid = S.sid;
     try {
-      const q = `sid=${S.sid}&t=${refTime().toFixed(3)}&active=${active ? 1 : 0}&rep=${sentRep}`;
+      const q = `sid=${sentSid}&t=${refTime().toFixed(3)}&active=${active ? 1 : 0}&rep=${sentRep}`;
       const res = await postBlob(`/api/live/frame?${q}`, blob);
+      if (sentSid !== S.sid || stale()) { S.inflight = false; if (S.alive) pump(); return; }
       S.res = res;
       const now = performance.now();
       S.sendTimes.push(now);
       while (S.sendTimes.length && now - S.sendTimes[0] > 2000) S.sendTimes.shift();
       onResult(res, active, sentRep);
     } catch (e) {
-      if (e.key === 'live_session_ended' && S.alive && S.phase !== 'finishing') await startSession().catch(() => {});
+      if (e.key === 'live_session_ended' && sentSid === S.sid && !stale() && S.phase !== 'finishing') await startSession().catch(() => {});
     }
     S.inflight = false;
     if (S.alive) pump();
@@ -131,7 +176,11 @@ export async function mount(root, [mid]) {
 
   function onResult(res, active, rep) {
     const now = performance.now();
-    if (active && res.frame_score != null) (S.repScores[rep] ??= []).push(res.frame_score);
+    if (active && res.frame_score != null) {
+      const hadAny = Object.keys(S.repScores).length > 0;
+      (S.repScores[rep] ??= []).push(res.frame_score);
+      if (!hadAny) paintButtons();
+    }
     if (S.phase === 'running') toneUpdate(res.score);
 
     // spoken / sonified cues
@@ -186,7 +235,7 @@ export async function mount(root, [mid]) {
 
   async function finish() {
     if (S.phase === 'finishing') return;
-    const had = S.phase;
+    const left = () => signal?.aborted || !el.isConnected;
     S.phase = 'finishing';
     toneStop(); refVideo.pause();
     paintButtons();
@@ -194,6 +243,7 @@ export async function mount(root, [mid]) {
       const sid = S.sid;
       S.sid = null;
       const out = await post('/api/live/stop', { session: sid, analyze: true });
+      if (left()) return;
       if (!out.job) {
         toast(t('perform.too_short'));
         S.phase = 'setup'; await startSession(); paintButtons();
@@ -202,10 +252,12 @@ export async function mount(root, [mid]) {
       say('live.done');
       S.alive = false;
       const rid = await runJob(el, out.job);
+      if (left()) return;
       if (rid) { set({ result: rid }); go('results', rid); } else { S.alive = true; S.phase = 'setup'; await startSession(); pump(); paintButtons(); }
     } catch (e) {
+      if (left()) return;
       toast(errorText(e));
-      S.phase = had === 'finishing' ? 'setup' : 'setup';
+      S.phase = 'setup';
       await startSession().catch(() => {});
       paintButtons();
     }
@@ -245,6 +297,7 @@ export async function mount(root, [mid]) {
     el.querySelectorAll('.bars li').forEach((li) => { li.querySelector('.nm').textContent = joint(li.dataset.id); });
   }
   paintGaugeStatic();
+  gaugesReady = true;
 
   function paintInstruments(res) {
     $('#score').textContent = res.score == null ? '–' : num(res.score, 0);
@@ -345,12 +398,8 @@ export async function mount(root, [mid]) {
 
   return {
     unmount() {
-      S.alive = false;
-      cancelAnimationFrame(raf);
-      toneStop();
-      refVideo.pause();
-      stream?.getTracks().forEach((tr) => tr.stop());
-      if (S.sid) post('/api/live/stop', { session: S.sid, analyze: false }).catch(() => {});
+      signal?.removeEventListener('abort', cleanup);
+      cleanup();
     },
     onLang() { paintStatic(); paintGaugeStatic(); paintReps(); },
     onKey(e) {

@@ -9,7 +9,7 @@ from collections import OrderedDict
 
 import cv2
 
-from core.features import FEATURES, MIN_CONF, compute_features, mirror_keypoints
+from core.features import FEATURES, MIN_CONF, compute_features
 from core.io_utils import open_video
 from core.pose_detector import KP, PoseDetector, letterbox
 
@@ -60,8 +60,7 @@ class Inspector:
                 det.detect(read_frame(path, i - 1))
             k, info = det.detect(frame, trace=True)
         _, lb = letterbox(frame)
-        kk = mirror_keypoints(k) if (k is not None and mirrored) else k
-        vals = compute_features(kk)
+        vals = compute_features(k)
         feats = []
         for n, f in enumerate(FEATURES):
             pts = [KP[p] for p in f["points"]]

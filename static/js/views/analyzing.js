@@ -22,7 +22,12 @@ export function runJob(host, jobId) {
     </div>`;
   host.appendChild(el);
   const ctrl = new AbortController();
-  el.querySelector('[data-act=cancel]').addEventListener('click', () => { post(`/api/jobs/${jobId}/cancel`); ctrl.abort(); });
+  const cancelBtn = el.querySelector('[data-act=cancel]');
+  const doCancel = () => { post(`/api/jobs/${jobId}/cancel`); ctrl.abort(); };
+  cancelBtn.addEventListener('click', doCancel);
+  cancelBtn.focus();
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); doCancel(); } };
+  window.addEventListener('keydown', onKey, true);
 
   const info = {};
   const paint = (j) => {
@@ -48,5 +53,5 @@ export function runJob(host, jobId) {
       if (e.key !== 'cancelled') toast(`${t('analyzing.failed')}: ${errorText(e)}`, 7000);
       return null;
     })
-    .finally(() => el.remove());
+    .finally(() => { window.removeEventListener('keydown', onKey, true); el.remove(); });
 }

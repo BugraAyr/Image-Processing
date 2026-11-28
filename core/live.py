@@ -15,6 +15,7 @@ a video plus a ready keypoint cache, so the detailed (offline) analysis of the a
 immediately without a second detection pass.
 """
 import os
+import threading
 import time
 from collections import Counter, deque
 
@@ -96,8 +97,13 @@ class LiveSession:
         self.size = None
         self.ms = _EMA(0.2)
         self.started = time.time()
+        self._lock = threading.Lock()
 
     def process(self, jpeg, ref_t, active, rep):
+        with self._lock:
+            return self._process_locked(jpeg, ref_t, active, rep)
+
+    def _process_locked(self, jpeg, ref_t, active, rep):
         t_start = time.perf_counter()
         now = time.time()
         frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
@@ -111,9 +117,9 @@ class LiveSession:
             vis = raw[raw[:, 2] > 0.35]
             if len(vis) < 4 or (vis[:, 1].max() - vis[:, 1].min()) < MIN_PERSON_HEIGHT * h:
                 raw = None
-        if self.t0 is None:
+        if active and self.t0 is None:
             self.t0 = now
-        if now - self.t0 < MAX_RECORD_SEC:
+        if self.t0 is not None and now - self.t0 < MAX_RECORD_SEC:
             self.frames.append((now - self.t0, jpeg, raw))
         kpts = self.smoother(raw, now)
 
@@ -184,32 +190,37 @@ class LiveSession:
         }
 
     def summary(self):
-        reps = []
-        for r in sorted(self.rep_scores):
-            v = self.rep_scores[r]
-            if len(v) < 3:
-                continue
-            iss = self.rep_issues.get(r)
-            reps.append({"index": len(reps) + 1, "score": round(float(np.mean(v)), 1),
-                         "top_issue": iss.most_common(1)[0][0] if iss else None})
-        allv = [x for v in self.rep_scores.values() for x in v]
-        return {"reps": reps, "average": round(float(np.mean(allv)), 1) if allv else None,
-                "duration": round(time.time() - self.started, 1), "frames": len(self.frames),
-                "mirrored": self.mirrored}
+        with self._lock:
+            reps = []
+            for r in sorted(self.rep_scores):
+                v = self.rep_scores[r]
+                if len(v) < 3:
+                    continue
+                iss = self.rep_issues.get(r)
+                reps.append({"index": len(reps) + 1, "score": round(float(np.mean(v)), 1),
+                             "top_issue": iss.most_common(1)[0][0] if iss else None})
+            allv = [x for v in self.rep_scores.values() for x in v]
+            return {"reps": reps, "average": round(float(np.mean(allv)), 1) if allv else None,
+                    "duration": round(time.time() - self.started, 1), "frames": len(self.frames),
+                    "mirrored": self.mirrored}
 
     def save_recording(self, path, cache_dir):
         """Writes the received frames as a video (fps = measured frame rate) and stores the keypoints
         detected live as that video's cache. Returns the path, or None if too short."""
-        if len(self.frames) < 10 or self.size is None:
+        with self._lock:
+            frames = list(self.frames)
+            size = self.size
+            quality = self.detector.quality
+        if len(frames) < 10 or size is None:
             return None
-        dur = self.frames[-1][0] - self.frames[0][0]
-        fps = float(np.clip((len(self.frames) - 1) / max(dur, 1e-3), 5, 60))
-        w, h = self.size
+        dur = frames[-1][0] - frames[0][0]
+        fps = float(np.clip((len(frames) - 1) / max(dur, 1e-3), 5, 60))
+        w, h = size
         w2, h2 = w - w % 2, h - h % 2
         writer = video_writer(path, w2, h2, fps)
         kp = []
         try:
-            for _, jpeg, raw in self.frames:
+            for _, jpeg, raw in frames:
                 fr = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
                 if fr.shape[1] != w or fr.shape[0] != h:
                     fr = cv2.resize(fr, (w, h))
@@ -217,5 +228,5 @@ class LiveSession:
                 kp.append(raw if raw is not None else np.zeros((17, 3), np.float32))
         finally:
             writer.close()
-        save_motion_cache(path, np.stack(kp), fps, w2, h2, cache_dir, self.detector.quality)
+        save_motion_cache(path, np.stack(kp), fps, w2, h2, cache_dir, quality)
         return path

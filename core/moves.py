@@ -10,6 +10,7 @@ downloads and trims them as described in each move.json.
 """
 import json
 import os
+import re
 import threading
 
 import numpy as np
@@ -24,7 +25,6 @@ class MoveLibrary:
     def __init__(self, root, cache_dir):
         self.root, self.cache_dir = root, cache_dir
         self._motion, self._lock = {}, threading.Lock()
-        self._busy = set()
 
     # ------------------------------------------------------------------ manifests
     def _load(self, mid):
@@ -41,15 +41,16 @@ class MoveLibrary:
         return sorted(out, key=lambda d: (self._load(d).get("order", 99), d))
 
     def get(self, mid):
-        if mid not in self.ids():
+        if not mid or not re.fullmatch(r"[\w\-]+", mid) or not os.path.isfile(os.path.join(self.root, mid, "move.json")):
             raise KeyError(mid)
         return self._load(mid)
 
-    def reference_path(self, mid):
-        return os.path.join(self.root, mid, self.get(mid).get("reference", "reference.mp4"))
+    def reference_path(self, mid, move=None):
+        m = move if move is not None else self.get(mid)
+        return os.path.join(self.root, mid, m.get("reference", "reference.mp4"))
 
-    def attempts(self, mid, uploads_dir=None):
-        m = self.get(mid)
+    def attempts(self, mid, uploads_dir=None, move=None):
+        m = move if move is not None else self.get(mid)
         out = []
         for a in m.get("attempts", []):
             p = os.path.join(self.root, mid, a["file"])
@@ -97,11 +98,11 @@ class MoveLibrary:
 
     def summary(self, mid, uploads_dir=None):
         m = self.get(mid)
-        have_ref = os.path.exists(self.reference_path(mid))
+        have_ref = os.path.exists(self.reference_path(mid, move=m))
         out = {"id": mid, "name": m.get("name"), "summary": m.get("summary"), "key_joints": m.get("key_joints", []),
                "credit": m.get("credit"), "focus": m.get("focus", "full"), "available": have_ref,
                "ready": have_ref and self.ready(mid),
-               "attempts": [{k: v for k, v in a.items() if k != "path"} for a in self.attempts(mid, uploads_dir)]}
+               "attempts": [{k: v for k, v in a.items() if k != "path"} for a in self.attempts(mid, uploads_dir, move=m)]}
         if out["ready"]:
             mo = self.motion(mid)
             a, b = mo.active_range()

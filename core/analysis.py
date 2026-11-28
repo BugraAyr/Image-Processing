@@ -246,7 +246,7 @@ def _dtw_figure(U, R, ua, ub, a, reps, weights, max_side=140):
             "ref_start": int(a), "ref_step": sr, "max_cost": 60, "cells": q.flatten().tolist(), "paths": paths}
 
 
-def _series(ref, user, uf, uraw, frames, u2r, mirrored, weights):
+def _series(ref, uf, uraw, frames, u2r, mirrored, weights):
     """Per joint, per user frame: user angle (raw + cleaned) and aligned reference angle."""
     def arr(x):
         return [None if np.isnan(v) else round(float(v), 1) for v in x]
@@ -261,7 +261,8 @@ def _series(ref, user, uf, uraw, frames, u2r, mirrored, weights):
 
 
 def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_cb=None, mirror="auto",
-            strictness="normal", focus="full", should_stop=None, move_id=None, source="video", render_video=True):
+            strictness="normal", focus="full", should_stop=None, move_id=None, source="video", render_video=True,
+            detector=None):
     """
     progress_cb(stage_key, fraction, info) — stage keys: detect_ref, detect_user, align, compare, render, done
     """
@@ -274,12 +275,23 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         if progress_cb:
             progress_cb(stage, float(np.clip(p, 0, 1)), info or {})
 
-    detector = PoseDetector()
+    if detector is None:
+        _det = []
+
+        def get_detector():
+            if not _det:
+                _det.append(PoseDetector())
+            return _det[0]
+
+        det = get_detector
+    else:
+        det = detector
+
     t = time.time()
-    ref = extract_motion(ref_path, detector, cache_dir, lambda p, i: prog("detect_ref", p, i), should_stop=should_stop)
+    ref = extract_motion(ref_path, det, cache_dir, lambda p, i: prog("detect_ref", p, i), should_stop=should_stop)
     timings["detect_ref"] = round(time.time() - t, 2)
     t = time.time()
-    user = extract_motion(user_path, detector, cache_dir, lambda p, i: prog("detect_user", p, i),
+    user = extract_motion(user_path, det, cache_dir, lambda p, i: prog("detect_user", p, i),
                           should_stop=should_stop)
     timings["detect_user"] = round(time.time() - t, 2)
     if int(ref.detected.sum()) < 8:
@@ -417,7 +429,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
 
     ref_dur = (b - a + 1) / ref.fps
     user_dur = float(np.mean([(r["end_i"] - r["start_i"] + 1) / user.fps for r in rep_rows]))
-    uraw = sequence_features(user.kpts, user.detected, user.fps, mirror=True)[0] if mirrored else user.features_raw
+    uraw = user.mirrored_raw_features() if mirrored else user.features_raw
     umask = user.mirrored_features()[1] if mirrored else user.unreliable
 
     rid = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}"
@@ -444,7 +456,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         "frames": {"score": [f["score"] for f in frames], "ref_i": [f["ref_i"] for f in frames],
                    "rep": [f["rep"] for f in frames], "level": [f["level"] for f in frames],
                    "status": [{j["id"]: j["status"][0] for j in f["joints"]} for f in frames]},
-        "series": _series(ref, user, uf, uraw, frames, u2r, mirrored, weights),
+        "series": _series(ref, uf, uraw, frames, u2r, mirrored, weights),
         "unreliable": _reliability(umask, user.fps, mirrored),
         "dtw": _dtw_figure(uf, ref.features[a:b + 1], ua, ub, a, reps, weights),
         "timings": timings, "video": None, "overlay": None,

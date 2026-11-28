@@ -10,6 +10,7 @@ import { Plot } from '../chart.js';
 import { verdictClass } from './moves.js';
 
 const swap = (id) => id.replace('left', '#').replace('right', 'left').replace('#', 'right');
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ICON = {
   play: '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M6 4l10 6-10 6z"/></svg>',
   pause: '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/></svg>',
@@ -53,7 +54,7 @@ export async function mount(root, [rid]) {
       <section class="panel summary">
         <div class="overall">
           <div class="top"><div class="big">${num(s.overall, 1)}<small>/ 100</small></div><span class="badge ${verdictClass(s.verdict)}">${fx('verdict.short.' + s.verdict)}</span></div>
-          <div class="what" title="${moveName}, ${source}"><b>${moveName}</b><span>${source}</span></div>
+          <div class="what" title="${esc(moveName)}, ${esc(source)}"><b>${esc(moveName)}</b><span>${esc(source)}</span></div>
         </div>
         <div class="subscores">
           ${meter('results.pose', s.pose, num(s.pose, 1))}
@@ -210,7 +211,7 @@ export async function mount(root, [rid]) {
       vid.currentTime = Math.max(0, e.peak_i - Math.round(0.7 * fps)) / fps;
       vid.playbackRate = 0.5;
       await vid.play().catch(() => {});
-      await new Promise((r) => { const chk = () => (token.stop || frameOf() >= e.peak_i ? r() : requestAnimationFrame(chk)); chk(); });
+      await new Promise((r) => { const chk = () => (token.stop || vid.ended || vid.paused || frameOf() >= e.peak_i ? r() : requestAnimationFrame(chk)); chk(); });
       vid.pause();
       if (token.stop) break;
       seekFrame(e.peak_i);
@@ -241,28 +242,48 @@ export async function mount(root, [rid]) {
 
   // ------------------------------------------------------------ drawing
   const tlPlot = { inv: () => 0 };
+  const tlXs = R.frames.score.map((_, k) => k / fps);
+  let tlCache = { canvas: null, key: '', x0: 0, x1: 1, plot: null };
   // Similarity over time: repetitions as light bands, moments of difference as tinted spans
   // numbered like the list, the playhead in the accent colour.
   function drawTimeline(i) {
-    const p = new Plot($('#tl'), { theme: 'paper', pad: [14, 10, 22, 34] });
-    Object.assign(tlPlot, { inv: (x) => p.inv(x) });
-    // the axis covers what was judged (the repetitions, a little margin each side), not the idle
-    // lead-in and tail of the clip; the playhead pins to the edge while the video is outside it
-    const T = N / fps, pad = 0.25;
-    const [x0, x1] = R.reps.length
-      ? [Math.max(0, R.reps[0].start_i / fps - pad), Math.min(T, (R.reps.at(-1).end_i + 1) / fps + pad)]
-      : [0, T];
-    p.frame([x0, x1], [0, 100]);
-    R.reps.forEach((r) => p.band(r.start_i / fps, (r.end_i + 1) / fps, p.t.band));
-    (R.unreliable || []).forEach((u) => p.hatch(u.start_i / fps, (u.end_i + 1) / fps, 'rgba(27,31,36,.12)'));
-    R.events.forEach((e, k) => {
-      const bad = e.severity === 'bad';
-      p.band(e.start_i / fps, (e.end_i + 1) / fps, bad ? (k === eventIdx ? 'rgba(194,50,43,.26)' : 'rgba(194,50,43,.13)') : (k === eventIdx ? 'rgba(181,122,6,.28)' : 'rgba(181,122,6,.14)'));
-      p.text(String(k + 1), (e.start_i + e.end_i + 1) / 2 / fps, 100, { align: 'center', base: 'bottom', dy: -1, size: 10, weight: 650, color: bad ? p.t.bad : p.t.warn });
-    });
-    p.axes({ yticks: [0, 50, 100], xfmt: (v) => `${num(v, v % 1 ? 1 : 0)} s` });
-    p.line(R.frames.score.map((_, k) => k / fps), R.frames.score, { color: p.t.ink, width: 1.6 });
-    p.vline(Math.max(x0, Math.min(x1, i / fps)), '#1F5FBF', 2);
+    const canvas = $('#tl');
+    const { g, w, h, dpr } = sizeCanvas(canvas);
+    const key = `${w}x${h}@${dpr}:${i18n.lang}:${eventIdx}`;
+    if (tlCache.key !== key) {
+      const off = tlCache.canvas || document.createElement('canvas');
+      off.width = w; off.height = h;
+      const p = new Plot(off, { theme: 'paper', pad: [14, 10, 22, 34] });
+      const [pt, pr, pb, pl] = p.padCss.map((v) => v * dpr);
+      p.g = off.getContext('2d'); p.dpr = dpr; p.w = w; p.h = h;
+      p.box = { x: pl, y: pt, w: Math.max(1, w - pl - pr), h: Math.max(1, h - pt - pb) };
+      // the axis covers what was judged (the repetitions, a little margin each side), not the idle
+      // lead-in and tail of the clip; the playhead pins to the edge while the video is outside it
+      const T = N / fps, pad = 0.25;
+      const [x0, x1] = R.reps.length
+        ? [Math.max(0, R.reps[0].start_i / fps - pad), Math.min(T, (R.reps.at(-1).end_i + 1) / fps + pad)]
+        : [0, T];
+      p.xd = [x0, x1]; p.yd = [0, 100];
+      p.g.clearRect(0, 0, w, h);
+      R.reps.forEach((r) => p.band(r.start_i / fps, (r.end_i + 1) / fps, p.t.band));
+      (R.unreliable || []).forEach((u) => p.hatch(u.start_i / fps, (u.end_i + 1) / fps, 'rgba(27,31,36,.12)'));
+      R.events.forEach((e, k) => {
+        const bad = e.severity === 'bad';
+        p.band(e.start_i / fps, (e.end_i + 1) / fps, bad ? (k === eventIdx ? 'rgba(194,50,43,.26)' : 'rgba(194,50,43,.13)') : (k === eventIdx ? 'rgba(181,122,6,.28)' : 'rgba(181,122,6,.14)'));
+        p.text(String(k + 1), (e.start_i + e.end_i + 1) / 2 / fps, 100, { align: 'center', base: 'bottom', dy: -1, size: 10, weight: 650, color: bad ? p.t.bad : p.t.warn });
+      });
+      p.axes({ yticks: [0, 50, 100], xfmt: (v) => `${num(v, v % 1 ? 1 : 0)} s` });
+      p.line(tlXs, R.frames.score, { color: p.t.ink, width: 1.6 });
+      tlCache = { canvas: off, key, x0, x1, plot: p };
+      Object.assign(tlPlot, { inv: (x) => p.inv(x) });
+    }
+    g.clearRect(0, 0, w, h);
+    g.drawImage(tlCache.canvas, 0, 0);
+    const p = tlCache.plot;
+    const xv = Math.max(tlCache.x0, Math.min(tlCache.x1, i / fps));
+    const px = Math.round(p.x(xv)) + 0.5;
+    g.save(); g.strokeStyle = '#1F5FBF'; g.lineWidth = 2 * dpr;
+    g.beginPath(); g.moveTo(px, p.box.y); g.lineTo(px, p.box.y + p.box.h); g.stroke(); g.restore();
   }
 
   function drawOverlay(i) {
@@ -279,13 +300,12 @@ export async function mount(root, [rid]) {
     const L = toL(rp), Rr = toR(up);
     const status = R.frames.status[i] || {};
     const sc = dpr * Math.max(0.8, w / dpr / 1100);
-    const L2 = (q) => q; // ref panel points
     if (store.layers.ghost && rp && up) {
       const gp = ghost(rp, up, R.mirrored);
       if (gp) skeleton(g, toR(gp), { color: C.ref, width: 5, alpha: 0.45, joints: false, scale: sc });
     }
     if (store.layers.skeleton) {
-      skeleton(g, L2(L), { color: C.ref, width: 3, scale: sc });
+      skeleton(g, L, { color: C.ref, width: 3, scale: sc });
       skeleton(g, Rr, { color: C.you, width: 3, scale: sc, status });
     }
     // the current moment of difference, if the playhead is inside one
@@ -332,14 +352,17 @@ export async function mount(root, [rid]) {
 
   render();
   // open on the first moment of difference: the most informative still for an audience
-  vid.addEventListener('loadeddata', () => { if (R.events.length) showEvent(0); else seekFrame(0); }, { once: true });
+  const jumpFirst = () => { if (R.events.length) showEvent(0); else seekFrame(0); };
+  if (vid.readyState >= 2) jumpFirst(); else vid.addEventListener('loadeddata', jumpFirst, { once: true });
   window.addEventListener('resize', onResize);
   function onResize() { cur = -1; }
   raf = requestAnimationFrame(tick);
-  if (R.scores.verdict && R.scores.verdict !== 'none') setTimeout(() => say('score.' + Math.round(R.scores.overall)).then(() => say('verdict.' + R.scores.verdict, { interrupt: false })), 400);
+  const sayTimer = (R.scores.verdict && R.scores.verdict !== 'none')
+    ? setTimeout(() => say('score.' + Math.round(R.scores.overall)).then(() => say('verdict.' + R.scores.verdict, { interrupt: false })), 400)
+    : null;
 
   return {
-    unmount() { cancelAnimationFrame(raf); fit.disconnect(); stopGuide(); vid?.pause(); window.removeEventListener('resize', onResize); },
+    unmount() { clearTimeout(sayTimer); cancelAnimationFrame(raf); fit.disconnect(); stopGuide(); vid?.pause(); window.removeEventListener('resize', onResize); },
     onLang() { render(); cur = -1; },
     onKey(e) {
       const k = e.key;
