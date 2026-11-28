@@ -9,6 +9,7 @@ Usage:
 import argparse
 import os
 import sys
+import zipfile
 
 import numpy as np
 
@@ -16,12 +17,47 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from core.io_utils import open_video
 from core.motion import cache_path
 from core.moves import MoveLibrary
 from core.pose_detector import MODEL_FILES
 
 REQUIRED_MOVES = ("jump-shot", "set-shot")
 MIN_MODEL_BYTES = 1_000_000  # reject 0-byte or truncated stubs
+
+
+def _check_model(path):
+    """Verify model exists, meets minimum size, and is a readable PyTorch ZIP archive."""
+    if not os.path.isfile(path):
+        return False, "missing"
+    size_b = os.path.getsize(path)
+    if size_b < MIN_MODEL_BYTES:
+        return False, f"invalid ({size_b} B)"
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            names = zf.namelist()
+            if not any(n.endswith("data.pkl") for n in names):
+                return False, "corrupt model (missing data.pkl)"
+    except zipfile.BadZipFile:
+        return False, "corrupt model (not a valid PyTorch archive)"
+    return True, f"{size_b / (1024 * 1024):.1f} MB"
+
+
+def _check_video(path):
+    """Verify reference video opens with OpenCV and decodes at least one frame."""
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return False, "missing or empty"
+    cap = open_video(path)
+    try:
+        if not cap.isOpened():
+            return False, "unreadable video"
+        ok, fr = cap.read()
+        if not ok or fr is None or fr.size == 0:
+            return False, "cannot decode frame"
+        h, w = fr.shape[:2]
+        return True, f"{os.path.basename(path)} ({w}×{h})"
+    finally:
+        cap.release()
 
 
 def _dir_size_mb(path):
@@ -59,15 +95,12 @@ def run_preflight(root=ROOT, check_camera=False):
             ok_all = False
         lines.append(f"[{tag}] {label}" + (f" — {detail}" if detail else ""))
 
-    # 1. Pose model weights (must exist and be >= 1 MB)
+    # 1. Pose model weights (valid non-empty PyTorch archives)
     for mode, fname in MODEL_FILES.items():
-        p = os.path.join(root, fname)
-        size_b = os.path.getsize(p) if os.path.isfile(p) else 0
-        valid = size_b >= MIN_MODEL_BYTES
-        detail = f"{size_b / (1024 * 1024):.1f} MB" if valid else ("missing" if not os.path.isfile(p) else f"invalid ({size_b} B)")
+        valid, detail = _check_model(os.path.join(root, fname))
         check(f"Model ({mode}): {fname}", valid, detail)
 
-    # 2. Required demo moves + library references & readable caches
+    # 2. Required demo moves + library references (must decode a frame) & readable caches
     moves_dir = os.path.join(root, "moves")
     cache_dir = os.path.join(root, "cache")
     lib = MoveLibrary(moves_dir, cache_dir)
@@ -80,8 +113,8 @@ def run_preflight(root=ROOT, check_camera=False):
 
     for mid in ids:
         ref = lib.reference_path(mid)
-        have_ref = os.path.isfile(ref) and os.path.getsize(ref) > 0
-        check(f"  {mid} reference video", have_ref, os.path.basename(ref) if have_ref else "missing or empty")
+        have_ref, vdetail = _check_video(ref)
+        check(f"  {mid} reference video", have_ref, vdetail)
         if have_ref:
             cp = cache_path(ref, cache_dir, "accurate")
             if os.path.isfile(cp):

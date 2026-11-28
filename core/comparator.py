@@ -158,6 +158,32 @@ def _cost_matrix(U, R, missing_cost=55.0, weights=None):
     return cost
 
 
+def diagonal_cost(U, R, missing_cost=55.0, weights=None):
+    """
+    Mean linear-diagonal cost between U (n,F) and R (m,F) using the exact same pair cost
+    as `_cost_matrix`, computed directly on the max(n, m) diagonal pairs in O(max(n, m)) memory.
+    """
+    n, m = len(U), len(R)
+    if n == 0 or m == 0:
+        return None
+    n_diag = max(n, m)
+    ui = np.round(np.linspace(0, n - 1, n_diag)).astype(int)
+    rj = np.round(np.linspace(0, m - 1, n_diag)).astype(int)
+    Ud, Rd = U[ui], R[rj]
+    Uv, Rv = ~np.isnan(Ud), ~np.isnan(Rd)
+    U0, R0 = np.nan_to_num(Ud), np.nan_to_num(Rd)
+    w = FEATURE_WEIGHTS if weights is None else weights
+    both = Uv & Rv & (w[None, :] > 0)
+    d = np.minimum(np.abs(U0 - R0), 90.0)
+    num = np.where(both, d * w[None, :], 0.0).sum(axis=1)
+    den = (both * w[None, :]).sum(axis=1)
+    need = min(MIN_COMMON * 0.8, 0.8 * float(np.sum(w)))
+    c = np.where(den >= need, num / np.maximum(den, 1e-6), missing_cost).astype(np.float32)
+    both_empty = (Uv.sum(1) == 0) & (Rv.sum(1) == 0)
+    c[both_empty] = 0.0
+    return float(c.mean())
+
+
 MAX_DTW_CELLS = 2_000_000  # above this (long videos) DTW runs on a subsampled grid
 
 

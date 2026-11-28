@@ -179,30 +179,10 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
           [t('pipe.k.masked'), int(masked)], [t('pipe.k.window'), `±${num(0.1, 1)} s`]]);
     } else if (stage === 7) {
       const d = R.dtw;
-      // Apples-to-apples linear diagonal cost over the exact same repetition ranges
+      // Show exact linear-diagonal cost & DTW reduction only when stored (omitted on legacy reports)
       const storedLin = R.reps.map((r) => r.linear_cost).filter((v) => v != null);
-      let linCost = null;
-      if (storedLin.length) {
-        linCost = storedLin.reduce((a, v) => a + v, 0) / storedLin.length;
-      } else if (d.paths.length) {
-        const repCosts = d.paths.map((path) => {
-          const [u0, r0] = path[0], [u1, r1] = path[path.length - 1];
-          const rr0 = Math.max(0, Math.min(d.rows - 1, Math.round((u0 - d.user_start) / d.user_step)));
-          const rr1 = Math.max(0, Math.min(d.rows - 1, Math.round((u1 - d.user_start) / d.user_step)));
-          const cc0 = Math.max(0, Math.min(d.cols - 1, Math.round((r0 - d.ref_start) / d.ref_step)));
-          const cc1 = Math.max(0, Math.min(d.cols - 1, Math.round((r1 - d.ref_start) / d.ref_step)));
-          const nDiag = Math.max(1, Math.abs(rr1 - rr0) + 1, Math.abs(cc1 - cc0) + 1);
-          let sum = 0;
-          for (let k = 0; k < nDiag; k++) {
-            const frac = nDiag > 1 ? k / (nDiag - 1) : 0;
-            const rr = Math.round(rr0 + (rr1 - rr0) * frac);
-            const cc = Math.round(cc0 + (cc1 - cc0) * frac);
-            sum += (d.cells[rr * d.cols + cc] / 255) * d.max_cost;
-          }
-          return sum / nDiag;
-        });
-        linCost = repCosts.reduce((a, v) => a + v, 0) / repCosts.length;
-      }
+      const linCost = storedLin.length === R.reps.length && storedLin.length
+        ? storedLin.reduce((a, v) => a + v, 0) / storedLin.length : null;
       const dtwCost = R.reps.length ? R.reps.reduce((a, r) => a + r.dtw_cost, 0) / R.reps.length : null;
       const saved = linCost != null && dtwCost != null && linCost > 0.1 ? ((linCost - dtwCost) / linCost) * 100 : null;
       body = `<div class="math">D(i, j) = c(i, j) + min{ D(i−1, j−1), D(i−1, j), D(i, j−1) }</div>`

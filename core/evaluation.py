@@ -247,6 +247,8 @@ def eval_library_clips(moves_dir, cache_dir, detector=None):
     with tempfile.TemporaryDirectory() as tmpdir:
         for mid in lib.ids():
             mv = lib.get(mid)
+            if mv.get("custom") or not mv.get("attempts"):
+                continue
             ref_path = lib.reference_path(mid, mv)
             if not os.path.exists(ref_path):
                 continue

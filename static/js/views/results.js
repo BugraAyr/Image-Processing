@@ -43,7 +43,7 @@ export async function mount(root, [rid], signal) {
   if (stale()) return {};
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
-  let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null;
+  let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null, cmpSeq = 0;
   const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || siblings.length > 0;
 
   const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
@@ -75,14 +75,15 @@ export async function mount(root, [rid], signal) {
     </div>`;
   }
   async function loadCompare(id) {
+    const seq = ++cmpSeq;
     cmpId = id || '';
     if (!cmpId) { cmpReport = null; render(); return; }
     try {
       const r = await get(`/api/results/${cmpId}`);
-      if (stale()) return;
+      if (stale() || seq !== cmpSeq || cmpId !== id) return;
       cmpReport = r;
       render();
-    } catch (e) { toast(errorText(e)); }
+    } catch (e) { if (seq === cmpSeq) toast(errorText(e)); }
   }
   function exportReport() {
     const moveName = move ? (move.name[i18n.lang] || move.name.en) : (R.move || '');

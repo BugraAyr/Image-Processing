@@ -762,4 +762,42 @@ def test_preflight_rejects_zero_byte_models_corrupt_cache_and_missing_moves(tmp_
     out = "\n".join(lines)
     assert "invalid (0 B)" in out
     assert "set-shot (required by DEMO.md)" in out
-    assert "corrupt cache" in out
+    assert "corrupt cache" in out or "unreadable video" in out
+
+    # Second fixture: 1 MB of junk in models + non-empty junk videos -> must STILL fail
+    (tmp_path / "yolov8n-pose.pt").write_bytes(b"X" * 1_100_000)
+    (tmp_path / "yolov8m-pose.pt").write_bytes(b"X" * 1_100_000)
+    ss = tmp_path / "moves" / "set-shot"
+    ss.mkdir(parents=True)
+    (ss / "move.json").write_text(json.dumps({"name": {"en": "Set shot"}, "reference": "reference.mp4"}), encoding="utf-8")
+    (ss / "reference.mp4").write_bytes(b"not-a-video" * 100)
+    ok2, lines2 = run_preflight(str(tmp_path))
+    assert ok2 is False
+    out2 = "\n".join(lines2)
+    assert "corrupt model" in out2
+    assert "unreadable video" in out2 or "cannot decode frame" in out2
+
+
+def test_diagonal_cost_matches_cost_matrix_and_eval_skips_custom(tmp_path):
+    import json
+    from core.comparator import _cost_matrix, diagonal_cost
+    from core.evaluation import eval_library_clips
+
+    rng = np.random.default_rng(123)
+    U = rng.uniform(40, 170, size=(35, 9)).astype(np.float32)
+    R = rng.uniform(40, 170, size=(22, 9)).astype(np.float32)
+    U[0] = np.nan
+    R[0] = np.nan
+    U[5, :6] = np.nan  # missing_cost path
+    C = _cost_matrix(U, R)
+    n_diag = max(len(U), len(R))
+    ui = np.round(np.linspace(0, len(U) - 1, n_diag)).astype(int)
+    rj = np.round(np.linspace(0, len(R) - 1, n_diag)).astype(int)
+    assert diagonal_cost(U, R) == pytest.approx(float(C[ui, rj].mean()), abs=1e-4)
+
+    # Custom move with broken video must not break eval_library_clips
+    bad = tmp_path / "moves" / "custom-bad"
+    bad.mkdir(parents=True)
+    (bad / "move.json").write_text(json.dumps({"custom": True, "reference": "reference.mov", "attempts": []}), encoding="utf-8")
+    (bad / "reference.mov").write_bytes(b"broken")
+    assert eval_library_clips(str(tmp_path / "moves"), str(tmp_path / "cache")) == []

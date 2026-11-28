@@ -26,7 +26,7 @@ import numpy as np
 
 from core.aligned import render_aligned
 from core.biomechanics import compare_biomechanics, viewpoint_check
-from core.comparator import (MIRROR_PARTNER, compare_frame, dtw_align, find_repetitions, frame_score,
+from core.comparator import (MIRROR_PARTNER, compare_frame, diagonal_cost, dtw_align, find_repetitions, frame_score,
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
                              user_to_ref_map, _cost_matrix)
 from core.features import FEATURES, sequence_features, spans
@@ -390,16 +390,9 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
             if f["rep"] == k + 1 and f["level"] == "bad" and f["worst"]:
                 key = f"{f['worst']['id']}.{f['worst']['dir']}"
                 worst[key] = worst.get(key, 0) + 1
-        # apples-to-apples linear diagonal baseline over the exact same rep segment & cost matrix
-        C_rep = _cost_matrix(uf[rp["start"]:rp["end"] + 1], R, weights=weights)
-        n_r, m_r = C_rep.shape
-        n_diag = max(n_r, m_r)
-        if n_diag > 0:
-            ui_d = np.round(np.linspace(0, n_r - 1, n_diag)).astype(int)
-            rj_d = np.round(np.linspace(0, m_r - 1, n_diag)).astype(int)
-            linear_cost_k = round(float(C_rep[ui_d, rj_d].mean()), 2)
-        else:
-            linear_cost_k = None
+        # apples-to-apples linear diagonal baseline over the exact same rep segment (O(max(n, m)) memory)
+        lc = diagonal_cost(uf[rp["start"]:rp["end"] + 1], R, weights=weights)
+        linear_cost_k = round(lc, 2) if lc is not None else None
         rep_rows.append({"index": k + 1, "start_i": int(rp["start"]), "end_i": int(rp["end"]),
                          "score": overall_k, "pose": pose_k, "timing": timing_k, "rom": round(rom_k * 100, 1),
                          "dtw_cost": round(rp["cost"], 2), "linear_cost": linear_cost_k,
