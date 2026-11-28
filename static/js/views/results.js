@@ -619,27 +619,38 @@ export async function mount(root, [rid], signal) {
       skeleton(g, L, { color: C.ref, width: 3, scale: sc });
       skeleton(g, Rr, { color: C.you, width: 3, scale: sc, status });
     }
-    // Basketball release arc & live ball marker (classical IP + pose fusion)
-    const drawBall = (arc, ballPt, curIdx, mapX, color) => {
+    // Basketball release arc & live ball marker (classical IP + pose fusion), clipped to each panel
+    const drawBall = (arc, ballPt, meta, curIdx, panelX, color) => {
+      g.save();
+      g.beginPath(); g.rect(panelX, oy, pw * k, ph * k); g.clip();
       if (arc?.length >= 2) {
         const vis = arc.filter(([fi]) => fi <= curIdx);
         if (vis.length >= 2) {
-          g.save(); g.strokeStyle = color; g.lineWidth = 3 * sc; g.setLineDash([7 * sc, 5 * sc]);
+          g.strokeStyle = color; g.lineWidth = 3 * sc; g.setLineDash([7 * sc, 5 * sc]);
           g.beginPath();
-          vis.forEach(([, px, py], m) => (m ? g.lineTo(mapX(px), oy + py * k) : g.moveTo(mapX(px), oy + py * k)));
-          g.stroke(); g.restore();
+          vis.forEach(([, px, py], m) => (m ? g.lineTo(panelX + px * k, oy + py * k) : g.moveTo(panelX + px * k, oy + py * k)));
+          g.stroke(); g.setLineDash([]);
         }
       }
       if (ballPt) {
         const [bx, by, br] = ballPt;
-        g.save(); g.strokeStyle = color; g.lineWidth = 2.5 * sc;
-        g.beginPath(); g.arc(mapX(bx), oy + by * k, Math.max(6, br * k), 0, Math.PI * 2); g.stroke();
-        g.restore();
+        g.strokeStyle = color; g.lineWidth = 2.5 * sc;
+        g.beginPath(); g.arc(panelX + bx * k, oy + by * k, Math.max(6, br * k), 0, Math.PI * 2); g.stroke();
       }
+      if (meta?.release_angle_deg != null && meta.release_frame != null && curIdx >= meta.release_frame - 4) {
+        const txt = `↗ ${num(meta.release_angle_deg, 1)}°`;
+        g.font = `700 ${13 * sc}px system-ui, sans-serif`;
+        const tw = g.measureText(txt).width + 14 * sc, th = 22 * sc;
+        const bx = panelX + pw * k - tw - 10 * sc, by = oy + 10 * sc;
+        g.fillStyle = 'rgba(16,20,23,.82)'; g.beginPath(); g.roundRect(bx, by, tw, th, 6 * sc); g.fill();
+        g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(txt, bx + tw / 2, by + th / 2);
+      }
+      g.restore();
     };
-    if (ov.ball_ref || ov.ball_user) {
-      drawBall(ov.arc_ref, ov.ball_ref?.[i], R.frames.ref_i[i], (x) => ox + x * k, C.ref);
-      drawBall(ov.arc_user, ov.ball_user?.[i], i, (x) => ox + (pw + x) * k, C.you);
+    if (ov.ball_ref || ov.ball_user || R.ball?.ref || R.ball?.user) {
+      drawBall(ov.arc_ref, ov.ball_ref?.[i], R.ball?.ref, R.frames.ref_i[i], ox, C.ref);
+      drawBall(ov.arc_user, ov.ball_user?.[i], R.ball?.user, i, ox + pw * k, C.you);
     }
     // the current moment of difference, if the playhead is inside one
     const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i);

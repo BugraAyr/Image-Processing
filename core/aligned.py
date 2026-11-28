@@ -65,7 +65,8 @@ def compute_crops(motion, aspect=PANEL_ASPECT, pad=1.5, min_frac=0.4):
     out = np.zeros((T, 4), np.int32)
     for t in range(T):
         x = int(np.clip(cx[t] - cw / 2, 0, W - cw))
-        y = int(np.clip(cy[t] - ch / 2 + ch * 0.03, 0, H - ch))
+        # Leave headroom above the shooter's hands so raised arms & basketball release stay in frame
+        y = int(np.clip(cy[t] - ch / 2 - ch * 0.08, 0, H - ch))
         out[t] = (x, y, int(cw), int(ch))
     return out
 
