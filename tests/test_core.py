@@ -599,3 +599,35 @@ def test_pose_detector_refine_trace_reports_confidence_gain():
     assert info["refine"]["accepted"] is True
     assert info["refine"]["conf_before"] == pytest.approx(0.60, abs=0.01)
     assert info["refine"]["conf_after"] == pytest.approx(0.85, abs=0.01)
+
+
+def test_evaluation_invariance_and_ablations():
+    from core.evaluation import (eval_geometric_invariance, eval_noise_smoothing,
+                                 eval_speed_warp, linear_align, mean_angle_jitter)
+    from core.motion import Motion
+
+    # Synthetic bending movement: knee & elbow sweep smoothly across 60 frames
+    angles = np.concatenate([np.linspace(160, 75, 30), np.linspace(75, 160, 30)])
+    k = np.stack([_pose(a) for a in angles])
+    m = Motion("synth.mp4", k, 30.0, 1280, 720)
+
+    # 1. Geometric invariance: joint angles stay ~100 while pixel score collapses
+    geom = eval_geometric_invariance(m, scales=(0.5, 1.0, 2.0), shift=(200.0, -150.0))
+    for r in geom:
+        assert r["angle_score"] >= 99.5
+        assert r["angle_err_deg"] <= 0.1
+    assert geom[0]["pixel_score"] < 50.0 and geom[1]["pixel_score"] == 100.0
+
+    # 2. Speed warp + idle padding: Subsequence DTW beats naive linear alignment
+    spd = eval_speed_warp(m, speeds=(0.75, 1.5), pad_sec=0.5)
+    for r in spd:
+        assert r["subseq_dtw_score"] >= 95.0
+        assert r["subseq_dtw_score"] > r["linear_score"]
+
+    # 3. Noise + smoothing: zero-lag smoothing cuts jitter significantly
+    ns = eval_noise_smoothing(m, sigmas=(0.0, 6.0), dropout_rates=(0.0,), seed=7)
+    noisy = [r for r in ns if r["sigma_px"] == 6.0][0]
+    assert noisy["jitter_smooth"] < noisy["jitter_raw"]
+    assert noisy["jitter_reduction_pct"] > 30.0
+    assert linear_align(10, 5)[0] == (0, 0) and linear_align(10, 5)[-1] == (9, 4)
+    assert mean_angle_jitter(m.features) >= 0.0
