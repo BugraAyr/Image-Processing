@@ -26,7 +26,7 @@ import numpy as np
 
 from core.aligned import render_aligned
 from core.ball import track_basketball
-from core.biomechanics import compare_biomechanics, viewpoint_check
+from core.biomechanics import compare_biomechanics, key_shot_moments, viewpoint_check
 from core.comparator import (MIRROR_PARTNER, compare_frame, diagonal_cost, dtw_align, find_repetitions, frame_score,
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
                              user_to_ref_map, _cost_matrix)
@@ -450,6 +450,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     user_seg = (best_r["start_i"], best_r["end_i"]) if best_r else (ua, ub)
     biomechanics = compare_biomechanics(ref, user, ref_seg=(a, b), user_seg=user_seg, mirrored=mirrored)
     viewpoint = viewpoint_check(ref, user, ref_seg=(a, b), user_seg=user_seg)
+    key_moments = key_shot_moments(user, u2r, user_seg, [f["score"] for f in frames])
 
     # Classical IP basketball detection & release arc tracking (gracefully None if no ball)
     ball_ref = track_basketball(ref_path, ref, seg=(a, b)) if os.path.isfile(ref_path) else None
@@ -485,7 +486,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
                    "coverage": round(100 * len(scored) / max(1, int((rep_of > 0).sum())), 1),
                    "best_rep": max(valid, key=lambda r: r["score"])["index"] if valid else None},
         "tempo": {"ref_sec": round(ref_dur, 2), "user_sec": round(user_dur, 2), "ratio": round(user_dur / ref_dur, 2)},
-        "biomechanics": biomechanics, "viewpoint": viewpoint,
+        "biomechanics": biomechanics, "viewpoint": viewpoint, "key_moments": key_moments,
         "ball": {"ref": _ball_meta(ball_ref), "user": _ball_meta(ball_user)},
         "reps": rep_rows, "phases": phases, "joints": joints, "events": events,
         "frames": {"score": [f["score"] for f in frames], "ref_i": [f["ref_i"] for f in frames],

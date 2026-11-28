@@ -44,7 +44,7 @@ export async function mount(root, [rid], signal) {
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
   let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null, cmpSeq = 0;
-  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0;
+  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || (R.key_moments || []).length > 0 || siblings.length > 0;
 
   const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
   const sourceLabel = (src, filePath) => {
@@ -201,6 +201,7 @@ export async function mount(root, [rid], signal) {
         <div class="card"><small>${t('results.coverage')}</small><b>${pct(R.scores.coverage)}</b></div>
       </div>
       ${snapUrl ? `<img src="${snapUrl}" alt="Aligned comparison snapshot">` : ''}
+      ${(R.key_moments || []).length ? `<h2>${t('results.key_moments')}</h2><div class="grid">${R.key_moments.map((km) => `<div class="card"><img style="margin:0 0 6px;aspect-ratio:3/4;object-fit:cover" src="${location.origin}/api/results/${rid}/frame/user/${km.user_i}.jpg"><small>${t('km.' + km.key)} (${num(km.user_i / fps, 1)} s)</small><b>${km.score == null ? '–' : num(km.score, 0)}</b></div>`).join('')}</div>` : ''}
       ${(R.biomechanics || []).length ? `<h2>${t('results.biomechanics')}</h2><table><thead><tr><th>Metric</th><th class="n">${t('legend.you')}</th><th class="n">${t('legend.ref')}</th></tr></thead><tbody>
         ${R.biomechanics.map((b) => `<tr><td>${t('bio.' + b.key)}</td><td class="n">${b.user == null ? '–' : b.user + b.unit}</td><td class="n">${b.ref == null ? '–' : b.ref + b.unit}</td></tr>`).join('')}</tbody></table>` : ''}
       <h2>${t('results.joints')}</h2><table><thead><tr><th>${t('results.col_joint')}</th><th class="n">${t('results.col_mean')}</th><th class="n">${t('results.col_score')}</th></tr></thead><tbody>
@@ -354,6 +355,18 @@ export async function mount(root, [rid], signal) {
             </button></li>`;
           }).join('')}</ul>
         </section>` : ''}
+        ${(R.key_moments || []).length ? `
+        <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
+          <div class="panel-h"><h2>${t('results.key_moments')}</h2><span class="muted">${t('results.key_moments_hint')}</span></div>
+          <div class="km-strip">${R.key_moments.map((km) => `
+            <button type="button" class="km-card" data-seek="${km.user_i}">
+              <span class="km-img"><img loading="lazy" src="/api/results/${rid}/frame/user/${km.user_i}.jpg" alt="${t('km.' + km.key)}">
+                ${km.score != null ? `<span class="km-sc ${scoreCls(km.score)}">${num(km.score, 0)}</span>` : ''}</span>
+              <span class="km-lbl">${t('km.' + km.key)}</span>
+              <span class="km-t">${num(km.user_i / fps, 1)} s</span>
+            </button>`).join('')}
+          </div>
+        </section>` : ''}
         ${(R.biomechanics || []).length ? `
         <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
           <div class="panel-h"><h2>${t('results.biomechanics')}</h2><span class="muted">${t('legend.you')} / ${t('legend.ref')}</span></div>
@@ -431,6 +444,10 @@ export async function mount(root, [rid], signal) {
     el.querySelectorAll('[data-phase]').forEach((b) => b.addEventListener('click', () => {
       stopGuide();
       jumpPhase(+b.dataset.phase);
+    }));
+    el.querySelectorAll('[data-seek]').forEach((b) => b.addEventListener('click', () => {
+      stopGuide();
+      seekFrame(+b.dataset.seek);
     }));
     if (eventIdx >= 0) el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === eventIdx)));
     paintGuide();

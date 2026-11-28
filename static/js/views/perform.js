@@ -6,7 +6,7 @@ import { onChange, set, store } from '../store.js';
 import { go, toast } from '../main.js';
 import { runJob } from './analyzing.js';
 import { earcon, preload, say, toneStart, toneStop, toneUpdate, unlock } from '../audio.js';
-import { C, fit, frameClock, ghost, pts, sizeCanvas, skeleton } from '../draw.js';
+import { C, correction, fit, frameClock, ghost, pts, sizeCanvas, skeleton } from '../draw.js';
 
 const SEND_W = 640;
 const GAP_SEC = 1.6;
@@ -23,6 +23,7 @@ export async function mount(root, [mid], signal) {
     </div>
     <div class="video" id="camPlate">
       <canvas></canvas><span class="tag"><span class="swatch you"></span><span data-k="perform.you"></span></span>
+      <span class="phase-pill" id="phasePill" hidden></span>
       <button class="cam-toggle" id="ghostBtn" type="button" aria-pressed="false"></button>
       <div class="msg" id="camMsg"></div>
       <div class="countdown" id="countdown" hidden></div>
@@ -400,7 +401,21 @@ export async function mount(root, [mid], signal) {
       if (gp) skeleton(g, gp, { color: C.ref, width: 5, alpha: 0.5, joints: false, scale: dpr });
     }
     const status = S.phase === 'running' ? Object.fromEntries((res.joints || []).map((j) => [j.id, j.status[0]])) : null;
-    skeleton(g, user, { color: C.you, width: 3.2, scale: dpr, status });
+    skeleton(g, user, { color: C.you, width: 3.4, scale: dpr, status });
+    // Projector-grade live correction arrow on the offending limb during active reps
+    if (S.phase === 'running' && res.worst && res.level && feats[res.worst.id]) {
+      correction(g, user, feats[res.worst.id], res.worst.ref, { scale: dpr });
+    }
+    const pill = $('#phasePill');
+    if (S.phase === 'running' && res.ref_has_person && motion?.active) {
+      const [a0, b0] = motion.active;
+      const frac = Math.max(0, Math.min(0.999, (res.ref_j - a0) / Math.max(1, b0 - a0)));
+      const pkey = ['start', 'prep', 'main', 'finish'][Math.floor(frac * 4)];
+      pill.hidden = false;
+      pill.textContent = t('phase.' + pkey);
+    } else if (pill) {
+      pill.hidden = true;
+    }
   }
 
   raf = requestAnimationFrame(frame);

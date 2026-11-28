@@ -828,3 +828,26 @@ def test_basketball_detector_and_parabolic_arc_fit():
     assert arc is not None
     assert arc["release_angle_deg"] == pytest.approx(50.0, abs=1.5)
     assert arc["fit_r2"] > 0.99
+
+
+def test_key_shot_moments_ordering():
+    from core.biomechanics import key_shot_moments
+    from core.motion import Motion
+
+    frames = []
+    for t in range(36):
+        k = _pose(155.0 if t > 20 else 95.0)
+        bend = np.sin(np.pi * min(t, 12) / 12.0)
+        k[15, 0] -= 90.0 * bend
+        k[16, 0] -= 90.0 * bend
+        if 18 <= t <= 26:
+            k[10, 1] = k[6, 1] - 95.0 * np.sin(np.pi * (t - 18) / 8.0)
+        frames.append(k)
+    m = Motion("shot.mp4", np.stack(frames), 30.0, 640, 480)
+    u2r = np.arange(len(m), dtype=np.int32)
+    kms = key_shot_moments(m, u2r, (0, len(m) - 1), [85.0] * len(m))
+    assert [x["key"] for x in kms] == ["load", "set_point", "release", "follow_through"]
+    idx = [x["user_i"] for x in kms]
+    assert idx[0] <= idx[1] <= idx[2] <= idx[3]
+    assert 3 <= idx[0] <= 10
+    assert 20 <= idx[2] <= 24

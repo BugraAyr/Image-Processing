@@ -176,3 +176,59 @@ def viewpoint_check(ref_motion, user_motion, ref_seg=None, user_seg=None):
     if aspect_diff >= 0.28:
         return {"mismatch": True, "reason": "angle_diff", "ref": rp, "user": up, "aspect_diff": aspect_diff}
     return {"mismatch": False, "reason": None, "ref": rp, "user": up, "aspect_diff": aspect_diff}
+
+
+def key_shot_moments(user_motion, u2r, user_seg, frame_scores=None):
+    """
+    Identify 4 canonical basketball shooting moments inside `user_seg = (start, end)`:
+      1. load           — deepest knee bend in the preparation phase
+      2. set_point      — ball rising past shoulders between load and release
+      3. release        — peak wrist elevation above mid-shoulder
+      4. follow_through — ~0.2s after release (arm extension hold)
+    Returns list of dicts: [{key, user_i, ref_i, score}, ...] in chronological order.
+    """
+    a, b = int(user_seg[0]), int(user_seg[1])
+    a = max(0, a)
+    b = min(len(user_motion) - 1, b)
+    if b - a < 4:
+        return []
+
+    kpts = user_motion.kpts[a:b + 1]
+    feats = user_motion.features[a:b + 1]
+    n = b - a + 1
+
+    # 3. Release: peak wrist elevation above mid-shoulder
+    sh_ok = (kpts[:, _LS, 2] >= MIN_CONF) & (kpts[:, _RS, 2] >= MIN_CONF)
+    sh_y = np.where(sh_ok, (kpts[:, _LS, 1] + kpts[:, _RS, 1]) / 2.0, np.nan)
+    lw_y = np.where((kpts[:, _LW, 2] >= MIN_CONF) & sh_ok, sh_y - kpts[:, _LW, 1], np.nan)
+    rw_y = np.where((kpts[:, _RW, 2] >= MIN_CONF) & sh_ok, sh_y - kpts[:, _RW, 1], np.nan)
+    best_w = np.fmax(lw_y, rw_y)
+    rel_off = int(np.nanargmax(best_w)) if np.isfinite(best_w).any() else int(round(0.70 * (n - 1)))
+    rel_off = max(2, min(n - 1, rel_off))
+
+    # 1. Load: minimum knee angle before release (within [0 .. rel_off])
+    lk, rk = feats[:rel_off + 1, FEATURE_INDEX["left_knee"]], feats[:rel_off + 1, FEATURE_INDEX["right_knee"]]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        knee_mean = np.nanmean(np.stack([lk, rk], axis=1), axis=1)
+    if np.isfinite(knee_mean).any():
+        load_off = int(np.nanargmin(knee_mean))
+    else:
+        load_off = int(round(0.25 * rel_off))
+    load_off = max(0, min(rel_off - 2 if rel_off >= 2 else 0, load_off))
+
+    # 2. Set point: midpoint between load and release
+    set_off = max(load_off + 1, min(rel_off - 1, (load_off + rel_off) // 2)) if rel_off - load_off >= 2 else load_off
+
+    # 4. Follow-through: ~0.20s after release, clamped to end of rep
+    ft_off = min(n - 1, rel_off + max(2, int(round(0.20 * user_motion.fps))))
+
+    out = []
+    for key, off in (("load", load_off), ("set_point", set_off), ("release", rel_off), ("follow_through", ft_off)):
+        ui = a + int(off)
+        ri = int(u2r[ui]) if ui < len(u2r) else 0
+        sc = None
+        if frame_scores is not None and ui < len(frame_scores):
+            sc = frame_scores[ui]
+        out.append({"key": key, "user_i": ui, "ref_i": ri, "score": sc})
+    return out

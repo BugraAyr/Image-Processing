@@ -30,6 +30,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   let who = 'user', selJoint = R.events[0]?.id || R.joints[0]?.id || 'right_knee';
   const cache = new Map(), imgs = new Map();
   let insp = null, loadingFor = null, dtwHeatmap = null, showLinear = true;
+  let smoothWin = 0.1, simStrict = R.strictness || 'normal';
 
   el.innerHTML = `
     <nav class="panel steps-nav" id="nav"></nav>
@@ -169,14 +170,16 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     } else if (stage === 6) {
       const s = R.series.find((x) => x.id === selJoint);
       const masked = (R.unreliable || []).filter((u) => u.joints.includes(selJoint)).reduce((a, u) => a + u.end_i - u.start_i + 1, 0);
-      const jRaw = meanJitter(s?.user_raw), jClean = meanJitter(s?.user);
+      const cleaned = smoothedSeries(s);
+      const jRaw = meanJitter(s?.user_raw), jClean = meanJitter(cleaned);
       const jDrop = jRaw && jClean != null ? Math.max(0, (1 - jClean / jRaw) * 100) : null;
       body = `<div><h3 style="margin-bottom:.4rem">${t('pipe.k.selected')}</h3><div class="joint-pick">${R.series.map((x) => `<button data-j="${x.id}" aria-pressed="${x.id === selJoint}">${joint(x.id)}</button>`).join('')}</div></div>`
-        + kv([[t('pipe.raw'), s?.user_raw[fi] == null ? '–' : `${num(s.user_raw[fi], 1)}°`], [t('pipe.clean'), s?.user[fi] == null ? '–' : `${num(s.user[fi], 1)}°`],
+        + `<div class="pipe-ctrl"><label for="winSlider">${t('pipe.k.window')}: <b>±${num(smoothWin, 2)} s</b></label><input id="winSlider" type="range" min="0" max="0.25" step="0.02" value="${smoothWin}"></div>`
+        + kv([[t('pipe.raw'), s?.user_raw[fi] == null ? '–' : `${num(s.user_raw[fi], 1)}°`], [t('pipe.clean'), cleaned?.[fi] == null ? '–' : `${num(cleaned[fi], 1)}°`],
           [t('legend.ref'), s?.ref[fi] == null ? '–' : `${num(s.ref[fi], 1)}°`],
           jRaw != null && jClean != null && [t('pipe.k.jitter'), `${num(jRaw, 1)}° → ${num(jClean, 1)}°`],
           jDrop != null && [t('pipe.k.jitter_drop'), `${num(jDrop, 0)}%`],
-          [t('pipe.k.masked'), int(masked)], [t('pipe.k.window'), `±${num(0.1, 1)} s`]]);
+          [t('pipe.k.masked'), int(masked)]]);
     } else if (stage === 7) {
       const d = R.dtw;
       // Show exact linear-diagonal cost & DTW reduction only when stored (omitted on legacy reports)
@@ -193,8 +196,10 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
           saved != null && [t('pipe.k.dtw_gain'), `${saved >= 0 ? '−' : '+'}${num(Math.abs(saved), 0)}%`],
           [t('pipe.k.matched'), `${int(fi)} → ${int(R.frames.ref_i[fi])}`]]);
     } else if (stage === 8) {
-      const sc = scoreRows();
-      body = `<div class="math">s<sub>j</sub> = clip( 1 − (|Δ<sub>j</sub>| − ${R.tolerance.ok}) / (${R.tolerance.zero} − ${R.tolerance.ok}), 0, 1 )<br>
+      const tol = activeTol();
+      const sc = scoreRows(tol);
+      body = `<div class="pipe-ctrl"><span class="k">${t('settings.strictness')}</span><div class="seg">${['easy', 'normal', 'hard'].map((lvl) => `<button type="button" data-strict="${lvl}" aria-pressed="${lvl === simStrict}">${t('strict.' + lvl)}</button>`).join('')}</div></div>`
+        + `<div class="math">s<sub>j</sub> = clip( 1 − (|Δ<sub>j</sub>| − ${tol.ok}) / (${tol.zero} − ${tol.ok}), 0, 1 )<br>
         S = 100 · ( 1 − √( Σ w<sub>j</sub>(1 − s<sub>j</sub>)² / Σ w<sub>j</sub> ) )</div>
         <table class="data"><thead><tr><th>${t('pipe.k.joint')}</th><th class="n you">${t('pipe.col.user')}</th><th class="n ref">${t('pipe.col.ref')}</th><th class="n">${t('pipe.col.delta')}</th><th class="n">s</th><th class="n">w</th></tr></thead>
         <tbody>${sc.rows.map((r) => `<tr><td>${joint(r.id)}</td><td class="n you">${num(r.u, 0)}°</td><td class="n ref">${num(r.r, 0)}°</td><td class="n">${num(r.d, 1)}</td><td class="n">${num(r.s, 2)}</td><td class="n">${num(r.w, 1)}</td></tr>`).join('')}</tbody></table>`
@@ -203,10 +208,32 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     n.innerHTML = `<h2>${stage}. ${t('pipe.s' + stage)}</h2><p>${desc}</p>${body}`;
     n.querySelectorAll('[data-j]').forEach((b) => b.addEventListener('click', () => { selJoint = b.dataset.j; paintAll(); }));
     n.querySelector('[data-lin-toggle]')?.addEventListener('click', () => { showLinear = !showLinear; paintAll(); });
+    n.querySelector('#winSlider')?.addEventListener('input', (e) => { smoothWin = +e.target.value; paintAll(); });
+    n.querySelectorAll('[data-strict]').forEach((b) => b.addEventListener('click', () => { simStrict = b.dataset.strict; paintAll(); }));
   }
 
-  function scoreRows() {
-    const tol = R.tolerance, rows = [];
+  function smoothedSeries(s) {
+    if (!s) return null;
+    if (Math.abs(smoothWin - 0.1) < 0.005) return s.user;
+    if (smoothWin <= 0.005) return s.user_raw;
+    const raw = s.user_raw || [];
+    const half = Math.max(1, Math.round(smoothWin * fps));
+    return raw.map((v, i) => {
+      if (v == null) return null;
+      let numS = 0, denS = 0;
+      for (let j = Math.max(0, i - half); j <= Math.min(raw.length - 1, i + half); j++) {
+        if (raw[j] == null) continue;
+        const w = 1 - Math.abs(j - i) / (half + 1);
+        numS += raw[j] * w; denS += w;
+      }
+      return denS ? numS / denS : v;
+    });
+  }
+
+  const activeTol = () => cfg.tolerances?.[simStrict] || R.tolerance;
+
+  function scoreRows(tol = activeTol()) {
+    const rows = [];
     for (const s of R.series) {
       const u = s.user[fi], r = s.ref[fi];
       if (u == null || r == null) continue;
@@ -332,9 +359,10 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   function signalFigure(canvas) {
     const s = R.series.find((x) => x.id === selJoint);
     if (!s) return;
+    const cleaned = smoothedSeries(s);
     const p = new Plot(canvas, { theme: 'paper', pad: [34, 22, 34, 52] });
     const xs = s.user.map((_, k) => k / fps);
-    const vals = [...s.user, ...s.user_raw, ...s.ref].filter((v) => v != null);
+    const vals = [...cleaned, ...s.user_raw, ...s.ref].filter((v) => v != null);
     const lo = vals.length ? Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10) : 0;
     const hi = vals.length ? Math.min(185, Math.ceil((Math.max(...vals) + 10) / 10) * 10) : 180;
     p.frame([0, N / fps], [lo, hi]);
@@ -343,7 +371,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     p.axes({ xfmt: (v) => `${num(v, v % 1 ? 1 : 0)}`, yfmt: (v) => `${v}°`, xlabel: t('pipe.axis.time'), ylabel: `${joint(selJoint)}, ${t('pipe.axis.angle')}` });
     p.dots(xs, s.user_raw, { color: p.t.you, r: 1.7, alpha: 0.55 });
     p.line(xs, s.ref, { color: p.t.ref, width: 2, dash: [6, 4] });
-    p.line(xs, s.user, { color: p.t.you, width: 2.2 });
+    p.line(xs, cleaned, { color: p.t.you, width: 2.2 });
     p.vline(fi / fps, p.t.ink, 1.2, [3, 3]);
     legend(p, [{ label: t('pipe.raw'), color: p.t.you, dash: [1, 4] }, { label: t('pipe.clean'), color: p.t.you }, { label: t('legend.ref'), color: p.t.ref, dash: [6, 4] }]);
   }
@@ -406,7 +434,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   }
 
   function similarityFigure(canvas) {
-    const tol = R.tolerance;
+    const tol = activeTol();
     const p = new Plot(canvas, { theme: 'paper', pad: [34, 30, 40, 52] });
     const xmax = tol.zero + 15;
     p.frame([0, xmax], [0, 1.05]);
@@ -415,7 +443,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     p.axes({ yticks: [0, 0.5, 1], yfmt: (v) => num(v, 1), xfmt: (v) => `${v}°`, xlabel: t('pipe.axis.delta'), ylabel: t('pipe.axis.sim') });
     p.line([0, tol.ok, tol.zero, xmax], [1, 1, 0, 0], { color: p.t.ink, width: 2 });
     [[tol.ok, `${tol.ok}°`], [tol.warn, `${tol.warn}°`], [tol.zero, `${tol.zero}°`]].forEach(([x, s]) => { p.vline(x, 'rgba(27,31,36,.25)', 1, [2, 3]); p.text(s, x, 1.05, { align: 'center', base: 'bottom', dy: -4, size: 10 }); });
-    const all = scoreRows().rows.sort((a, b) => a.d - b.d);
+    const all = scoreRows(tol).rows.sort((a, b) => a.d - b.d);
     const inside = all.filter((r) => r.s >= 1);
     inside.forEach((r) => p.dots([r.d], [1], { color: p.t.ok, r: 5 }));
     if (inside.length) p.text(t('pipe.inside', { n: inside.length, ok: tol.ok }), 0, 1, { dx: 6, dy: 22, size: 11.5, weight: 600, color: p.t.ok });
