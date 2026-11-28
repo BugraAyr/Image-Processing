@@ -21,22 +21,35 @@ const ICON = {
   next: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 4v12M5 5l6 5-6 5"/></svg>',
 };
 
-export async function mount(root, [rid]) {
+export async function mount(root, [rid], signal) {
   rid = rid || store.result;
   const el = document.createElement('section');
   el.className = 'view view-results';
   root.appendChild(el);
+  const stale = () => signal?.aborted || !el.isConnected;
   if (!rid) { el.innerHTML = `<div class="empty" style="grid-column:1/-1">${t('results.empty')}</div>`; return {}; }
   let R;
-  try { R = await get(`/api/results/${rid}`); } catch (e) { toast(errorText(e)); el.innerHTML = `<div class="empty" style="grid-column:1/-1">${errorText(e)}</div>`; return {}; }
+  try { R = await get(`/api/results/${rid}`); }
+  catch (e) { if (!stale()) { toast(errorText(e)); el.innerHTML = `<div class="empty" style="grid-column:1/-1">${errorText(e)}</div>`; } return {}; }
+  if (stale()) return {};
   set({ result: rid, move: R.move || store.move });
   const cfg = await getConfig();
+  if (stale()) return {};
   const feats = Object.fromEntries(cfg.features.map((f) => [f.id, f]));
   const moves = await get('/api/moves').catch(() => []);
+  if (stale()) return {};
   const move = moves.find((m) => m.id === R.move);
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
   let raf = 0, cur = -1, guide = null, eventIdx = -1;
+
+  const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
+  const tempoMeta = (ratio) => {
+    if (ratio == null) return null;
+    if (ratio < 0.85) return { cls: 'warn', label: t('results.tempo_fast') };
+    if (ratio > 1.15) return { cls: 'warn', label: t('results.tempo_slow') };
+    return { cls: 'ok', label: t('results.tempo_ok') };
+  };
 
   // ------------------------------------------------------------ layout
   // you / reference values as coloured numbers: the colours carry the words
@@ -121,6 +134,35 @@ export async function mount(root, [rid]) {
               <span class="v">${num(j.mean_error, 0)}°</span></li>`;
             }).join('')}</ul>
         </section>
+        ${(R.phases || []).length ? `
+        <section class="panel">
+          <div class="panel-h"><h2>${t('results.phases')}</h2>
+            ${R.tempo ? `<span class="muted">${num(R.tempo.user_sec, 1)} s / ${num(R.tempo.ref_sec, 1)} s (${num(R.tempo.ratio, 2)}×)</span>` : ''}
+          </div>
+          <ul class="phase-list">${R.phases.map((p, k) => {
+            const cls = scoreCls(p.score);
+            const tm = tempoMeta(p.tempo_ratio);
+            return `<li><button data-phase="${k}">
+              <span class="nm">${t('phase.' + p.key)}</span>
+              <span class="track"><span class="fill ${cls}" style="width:${p.score == null ? 0 : Math.max(0, Math.min(100, p.score))}%"></span></span>
+              <span class="v">${p.score == null ? '–' : num(p.score, 0)}</span>
+              <span class="tempo ${tm ? tm.cls : ''}" title="${tm ? tm.label : ''}">${p.tempo_ratio == null ? '–' : `${num(p.tempo_ratio, 2)}×`}</span>
+            </button></li>`;
+          }).join('')}</ul>
+        </section>` : ''}
+        ${(R.reps || []).length > 1 ? `
+        <section class="panel">
+          <div class="panel-h"><h2>${t('results.reps')}</h2><span class="muted">${int(R.reps.length)}</span></div>
+          <ul class="rep-list">${R.reps.map((r) => {
+            const best = r.index === R.scores.best_rep;
+            const issue = r.top_issue ? cueText(...r.top_issue.split('.')) : '';
+            return `<li data-rep-row="${r.index}"><button data-rep="${r.index}">
+              <span class="rep-id">${t('results.rep', { n: r.index })}${best ? ` <span class="best-tag">${t('results.best_rep')}</span>` : ''}</span>
+              <span class="rep-sc ${scoreCls(r.score)}">${r.score == null ? '–' : num(r.score, 1)}</span>
+              <span class="rep-meta">${t('results.pose')} ${num(r.pose, 0)} · ${t('results.rom')} ${num(r.rom, 0)} · ${t('results.timing')} ${num(r.timing, 0)}${issue ? ` · ${esc(issue)}` : ''}</span>
+            </button></li>`;
+          }).join('')}</ul>
+        </section>` : ''}
       </aside>`;
     if (keep) $('#vid').replaceWith(keep);
     fit.disconnect(); fit.observe($('.stage-box'));
@@ -158,6 +200,15 @@ export async function mount(root, [rid]) {
       cur = -1;
     }));
     el.querySelectorAll('.events li').forEach((li) => li.querySelector('button').addEventListener('click', () => { stopGuide(); showEvent(+li.dataset.k); }));
+    el.querySelectorAll('[data-rep]').forEach((b) => b.addEventListener('click', () => {
+      stopGuide();
+      const r = R.reps.find((x) => x.index === +b.dataset.rep);
+      if (r) seekFrame(r.start_i);
+    }));
+    el.querySelectorAll('[data-phase]').forEach((b) => b.addEventListener('click', () => {
+      stopGuide();
+      jumpPhase(+b.dataset.phase);
+    }));
     if (eventIdx >= 0) el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === eventIdx)));
     paintGuide();
     const tl = $('#tl');
@@ -196,6 +247,18 @@ export async function mount(root, [rid]) {
     const f = frameOf();
     const k = d > 0 ? R.events.findIndex((e) => e.peak_i > f + 1) : R.events.map((e) => e.peak_i < f - 1).lastIndexOf(true);
     showEvent(k >= 0 ? k : (d > 0 ? 0 : R.events.length - 1));
+  }
+  function jumpPhase(k) {
+    const p = (R.phases || [])[k];
+    if (!p) return;
+    const curRep = R.frames.rep[Math.max(0, cur)] || R.scores.best_rep || R.reps[0]?.index || 1;
+    const rep = R.reps.find((r) => r.index === curRep) || R.reps[0];
+    const lo = rep ? rep.start_i : 0, hi = rep ? rep.end_i : N - 1;
+    for (let i = lo; i <= hi; i++) {
+      const ri = R.frames.ref_i[i];
+      if (ri >= p.ref_start_i && ri <= p.ref_end_i) { seekFrame(i); return; }
+    }
+    seekFrame(lo);
   }
 
   // Guided replay: approach each moment slowly, stop on it, say the correction.
@@ -347,7 +410,9 @@ export async function mount(root, [rid]) {
     drawOverlay(i);
     drawTimeline(i);
     const sc = R.frames.score[i];
-    $('#cap').innerHTML = `<span>${num(i / fps, 2)} s</span><b>${R.frames.rep[i] && sc != null ? num(sc, 1) : '–'}</b>`;
+    const repNow = R.frames.rep[i];
+    $('#cap').innerHTML = `<span>${num(i / fps, 2)} s</span><b>${repNow && sc != null ? num(sc, 1) : '–'}</b>`;
+    el.querySelectorAll('[data-rep-row]').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.repRow === repNow)));
   }
 
   render();

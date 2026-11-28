@@ -154,6 +154,13 @@ dl.kv dd { margin: 0; text-align: right; font-weight: 550; }
   position: absolute; left: .6rem; top: .6rem; z-index: 2; font-size: .85rem; font-weight: 600;
   color: #fff; background: rgba(0,0,0,.55); padding: .15rem .55rem; border-radius: 4px;
 }
+.video .cam-toggle {
+  position: absolute; right: .6rem; top: .6rem; z-index: 2; display: inline-flex; align-items: center;
+  border: 1px solid rgba(255,255,255,.22); border-radius: 4px; padding: .18rem .55rem; cursor: pointer;
+  font-size: .8rem; font-weight: 600; color: rgba(255,255,255,.82); background: rgba(0,0,0,.52);
+}
+.video .cam-toggle:hover { background: rgba(0,0,0,.72); color: #fff; }
+.video .cam-toggle[aria-pressed="true"] { background: rgba(31,95,191,.88); border-color: rgba(255,255,255,.5); color: #fff; }
 .video .meta {
   position: absolute; left: .6rem; bottom: .5rem; z-index: 2; font-size: .78rem; color: rgba(255,255,255,.8);
   background: rgba(0,0,0,.45); padding: .05rem .45rem; border-radius: 4px;
@@ -427,6 +434,39 @@ dl.kv dd { margin: 0; text-align: right; font-weight: 550; }
 .jbars .tick:first-child { transform: none; }
 .jbars .tick:last-child { transform: translateX(-100%); }
 .jbars .tick.tol { color: var(--text); font-weight: 600; }
+
+.phase-list, .rep-list { list-style: none; margin: 0; padding: 0; }
+.phase-list li, .rep-list li { border-bottom: 1px solid var(--line); }
+.phase-list li:last-child, .rep-list li:last-child { border-bottom: 0; }
+.phase-list button {
+  all: unset; box-sizing: border-box; width: 100%; cursor: pointer; padding: .55rem 1rem;
+  display: grid; grid-template-columns: 7.5rem 1fr 2.4rem 3.4rem; gap: .6rem; align-items: center; font-size: .88rem;
+}
+.phase-list button:hover, .rep-list button:hover { background: #F7F8FA; }
+.phase-list button:focus-visible, .rep-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.phase-list .nm { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phase-list .track { height: .55rem; background: #ECEEF1; border-radius: 3px; position: relative; overflow: hidden; }
+.phase-list .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--faint); }
+.phase-list .fill.ok { background: var(--ok); }
+.phase-list .fill.warn { background: #D99A1E; }
+.phase-list .fill.bad { background: var(--bad); }
+.phase-list .v { text-align: right; font-weight: 650; }
+.phase-list .tempo { text-align: right; font-size: .8rem; font-weight: 600; color: var(--muted); }
+.phase-list .tempo.ok { color: var(--ok); }
+.phase-list .tempo.warn { color: var(--warn); }
+
+.rep-list button {
+  all: unset; box-sizing: border-box; width: 100%; cursor: pointer; padding: .6rem 1rem;
+  display: grid; grid-template-columns: 1fr auto; gap: .15rem .75rem; align-items: baseline; font-size: .88rem;
+}
+.rep-list li[aria-current="true"] button { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.rep-list .rep-id { font-weight: 650; display: inline-flex; align-items: center; gap: .4rem; }
+.rep-list .best-tag { font-size: .72rem; font-weight: 600; padding: .05rem .4rem; border-radius: 999px; color: var(--ok); background: var(--ok-soft); }
+.rep-list .rep-sc { font-size: 1rem; font-weight: 700; }
+.rep-list .rep-sc.ok { color: var(--ok); }
+.rep-list .rep-sc.warn { color: var(--warn); }
+.rep-list .rep-sc.bad { color: var(--bad); }
+.rep-list .rep-meta { grid-column: 1 / -1; font-size: .8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ------------------------------------------------------------------ 4. how it works */
 .view-pipeline {

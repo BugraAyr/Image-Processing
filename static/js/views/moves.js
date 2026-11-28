@@ -10,32 +10,40 @@ import { C, anchorPoint, fit, frameClock, pts, ring, sizeCanvas, skeleton } from
 const local = (o) => (o && typeof o === 'object' ? o[i18n.lang] || o.en : o);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export async function mount(root, [mid]) {
+export async function mount(root, [mid], signal) {
   const el = document.createElement('section');
   el.className = 'view view-moves';
   root.appendChild(el);
-  let moves = [], motion = null, motionFor = null, video = null, clock = null, raf = 0, history = [];
+  let moves = [], motion = null, motionFor = null, video = null, clock = null, raf = 0, history = [], readyTimer = 0;
+  const stale = () => signal?.aborted || !el.isConnected;
+  const cleanup = () => { clearTimeout(readyTimer); cancelAnimationFrame(raf); video?.pause(); video = null; };
+  signal?.addEventListener('abort', cleanup, { once: true });
 
   async function load() {
     moves = await get('/api/moves');
+    if (stale()) return;
     if (!moves.length) { el.innerHTML = `<div class="empty">${t('moves.missing')}</div>`; return; }
     const pick = moves.find((m) => m.id === (mid || store.move)) || moves[0];
     await select(pick.id);
-    if (moves.some((m) => m.available && !m.ready)) setTimeout(refreshReady, 1500);
+    if (!stale() && moves.some((m) => m.available && !m.ready)) readyTimer = setTimeout(refreshReady, 1500);
   }
   async function refreshReady() {
-    if (!el.isConnected) return;
+    if (stale()) return;
     moves = await get('/api/moves');
-    if (moves.some((m) => m.available && !m.ready)) { render(); setTimeout(refreshReady, 1500); } else select(store.move);
+    if (stale()) return;
+    if (moves.some((m) => m.available && !m.ready)) { render(); readyTimer = setTimeout(refreshReady, 1500); } else select(store.move);
   }
 
   async function select(id) {
+    if (stale()) return;
     set({ move: id });
     history = [];
     render();
     const m = current();
     if (m?.ready && motionFor !== id) {
-      motion = await get(`/api/moves/${id}/motion`);
+      const mo = await get(`/api/moves/${id}/motion`);
+      if (stale() || store.move !== id) return;
+      motion = mo;
       motionFor = id;
       video?.pause();
       video = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: `/media/moves/${id}/reference.mp4` });
@@ -43,8 +51,10 @@ export async function mount(root, [mid]) {
       video.play().catch(() => {});
       render();
     }
-    history = await get(`/api/results?move=${encodeURIComponent(id)}`).catch(() => []);
-    if (store.move === id) render();
+    const hist = await get(`/api/results?move=${encodeURIComponent(id)}`).catch(() => []);
+    if (stale() || store.move !== id) return;
+    history = hist;
+    render();
   }
   const current = () => moves.find((m) => m.id === store.move);
 
@@ -185,7 +195,7 @@ export async function mount(root, [mid]) {
   await load();
 
   return {
-    unmount() { cancelAnimationFrame(raf); video?.pause(); video = null; },
+    unmount() { signal?.removeEventListener('abort', cleanup); cleanup(); },
     onLang() { render(); },
     onKey(e) {
       if (e.key === ' ') { e.preventDefault(); const m = current(); if (m?.ready) go('perform', m.id); }

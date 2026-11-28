@@ -501,3 +501,58 @@ def test_inspector_mirrored_points_match_angle(monkeypatch):
     by_pts = {tuple(f["points"]): f["value"] for f in res["features"] if f["kind"] == "angle"}
     assert by_pts[(KP["LEFT_HIP"], KP["LEFT_KNEE"], KP["LEFT_ANKLE"])] == pytest.approx(180.0, abs=1.0)
     assert by_pts[(KP["RIGHT_HIP"], KP["RIGHT_KNEE"], KP["RIGHT_ANKLE"])] == pytest.approx(90.0, abs=1.0)
+
+
+def test_framing_hint_respects_focus():
+    from core.live import framing_hint
+
+    # Upper-body-only pose (centered in 200x320, knees and ankles hidden)
+    k_upper = _pose(90)
+    for name in ("LEFT_KNEE", "RIGHT_KNEE", "LEFT_ANKLE", "RIGHT_ANKLE"):
+        k_upper[KP[name], 2] = 0.0
+    assert framing_hint(k_upper, 320, 200, focus="full") == "step_back"
+    assert framing_hint(k_upper, 320, 200, focus="upper") is None
+
+    # Lower-body-only pose (head and shoulders hidden, knees and ankles visible)
+    k_lower = _pose(90)
+    for name in ("NOSE", "LEFT_EYE", "RIGHT_EYE", "LEFT_EAR", "RIGHT_EAR", "LEFT_SHOULDER", "RIGHT_SHOULDER"):
+        k_lower[KP[name], 2] = 0.0
+    assert framing_hint(k_lower, 320, 200, focus="full") == "show_head"
+    assert framing_hint(k_lower, 320, 200, focus="lower") is None
+
+
+def test_analyze_reuses_ref_motion_and_cleans_up_on_cancel(tmp_path, monkeypatch):
+    import core.analysis as analysis_mod
+    from core.motion import Cancelled, Motion
+
+    kpts = np.stack([_pose(90 + 25 * np.sin(t / 5.0)) for t in range(30)])
+    ref_m = Motion("ref.mp4", kpts, 30.0, 200, 320)
+    user_m = Motion("user.mp4", kpts, 30.0, 200, 320)
+
+    seen_paths = []
+
+    def fake_extract(path, *a, **kw):
+        seen_paths.append(path)
+        return user_m
+
+    monkeypatch.setattr(analysis_mod, "extract_motion", fake_extract)
+
+    # Pre-loaded ref_motion avoids calling extract_motion for the reference
+    rep = analysis_mod.analyze("ref.mp4", "user.mp4", str(tmp_path), str(tmp_path),
+                               render_video=False, ref_motion=ref_m)
+    assert seen_paths == ["user.mp4"]
+    assert rep["scores"]["overall"] >= 99.0
+
+    # Cancelling during render_aligned removes the partial result directory
+    before = set(os.listdir(tmp_path))
+
+    def fake_render(ref, user, u2r, out_path, **kw):
+        with open(out_path, "wb") as fh:
+            fh.write(b"partial")
+        raise Cancelled()
+
+    monkeypatch.setattr(analysis_mod, "render_aligned", fake_render)
+    with pytest.raises(Cancelled):
+        analysis_mod.analyze("ref.mp4", "user.mp4", str(tmp_path), str(tmp_path),
+                             render_video=True, ref_motion=ref_m)
+    assert set(os.listdir(tmp_path)) == before

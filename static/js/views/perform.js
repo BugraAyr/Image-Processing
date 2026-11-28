@@ -23,6 +23,7 @@ export async function mount(root, [mid], signal) {
     </div>
     <div class="video" id="camPlate">
       <canvas></canvas><span class="tag"><span class="swatch you"></span><span data-k="perform.you"></span></span>
+      <button class="cam-toggle" id="ghostBtn" type="button" aria-pressed="false"></button>
       <div class="msg" id="camMsg"></div>
       <div class="countdown" id="countdown" hidden></div>
       <span class="meta" id="camMeta"></span>
@@ -51,6 +52,8 @@ export async function mount(root, [mid], signal) {
   const $ = (s) => el.querySelector(s);
   const paintStatic = () => {
     el.querySelectorAll('[data-k]').forEach((x) => { x.textContent = t(x.dataset.k); });
+    $('#ghostBtn').innerHTML = `<span class="swatch ref"></span>${fx('layer.ghost')}`;
+    $('#ghostBtn').setAttribute('aria-pressed', String(!!store.layers.ghost));
     $('#startBtn').innerHTML = `${fx('perform.start')}<kbd>Space</kbd>`;
     $('#stopBtn').innerHTML = `${fx('perform.stop')}<kbd>Enter</kbd>`;
     $('#cancelBtn').innerHTML = `${fx('perform.cancel')}<kbd>Esc</kbd>`;
@@ -63,7 +66,7 @@ export async function mount(root, [mid], signal) {
     sendTimes: [], lastCueSeq: 0, lastHintAt: 0, lastHint: null, countdownEnd: 0, lastCount: null, gapEnd: 0,
     repScores: {}, reps: [],
   };
-  let stream = null, raf = 0, sessionSeq = 0, offStore = null, refVideo = null, gaugesReady = false;
+  let stream = null, raf = 0, sessionSeq = 0, camSeq = 0, offStore = null, refVideo = null, gaugesReady = false;
   const stale = () => !S.alive || signal?.aborted || !el.isConnected;
   function cleanup() {
     S.alive = false;
@@ -98,22 +101,32 @@ export async function mount(root, [mid], signal) {
     ...['step_in', 'step_back', 'show_feet', 'show_head', 'step_closer', 'center'].map((h) => 'hint.' + h)]);
 
   // ------------------------------------------------------------ camera + session
-  $('#camMsg').textContent = t('perform.camera_request');
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { deviceId: store.camera ? { ideal: store.camera } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
-    });
-    if (stale()) { s.getTracks().forEach((tr) => tr.stop()); return {}; }
-    stream = s;
-    cam.srcObject = stream;
-    await cam.play();
-    if (stale()) { cleanup(); return {}; }
-    $('#camMsg').textContent = '';
-  } catch (e) {
-    if (stale()) return {};
-    $('#camMsg').textContent = t('perform.camera_denied');
+  async function openCamera() {
+    const seq = ++camSeq;
+    $('#camMsg').textContent = t('perform.camera_request');
+    if (stream) { stream.getTracks().forEach((tr) => tr.stop()); stream = null; }
+    cam.srcObject = null;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { deviceId: store.camera ? { ideal: store.camera } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+      if (stale() || seq !== camSeq) { s.getTracks().forEach((tr) => tr.stop()); return; }
+      stream = s;
+      cam.srcObject = stream;
+      await cam.play();
+      if (stale() || seq !== camSeq) {
+        if (stream === s) { stream.getTracks().forEach((tr) => tr.stop()); stream = null; }
+        return;
+      }
+      $('#camMsg').textContent = '';
+    } catch (e) {
+      if (stale() || seq !== camSeq) return;
+      $('#camMsg').textContent = t('perform.camera_denied');
+    }
   }
+  await openCamera();
+  if (stale()) { cleanup(); return {}; }
   async function startSession() {
     const seq = ++sessionSeq;
     const strictness = store.strictness;
@@ -129,12 +142,14 @@ export async function mount(root, [mid], signal) {
     tol = cfg.tolerances[strictness];
     if (gaugesReady) paintGaugeStatic();
   }
-  // Subscribe before the first session starts so strictness changes during setup are never missed.
+  // Subscribe before the first session starts so strictness/camera changes during setup are never missed.
   // While countdown/running/gap is active, gauges stay tied to the active session; the new
   // strictness takes effect when the next session starts.
   offStore = onChange((patch) => {
     if (patch.reps != null && gaugesReady) paintReps();
     if (patch.speed != null && S.phase === 'running') refVideo.playbackRate = store.speed;
+    if (patch.camera !== undefined) openCamera();
+    if (patch.layers != null) $('#ghostBtn')?.setAttribute('aria-pressed', String(!!store.layers.ghost));
     if (patch.strictness != null && S.phase === 'setup') {
       startSession().catch((e) => { if (!stale()) toast(errorText(e)); });
     }
@@ -368,8 +383,8 @@ export async function mount(root, [mid], signal) {
     g.fillStyle = C.plate; g.fillRect(0, 0, w, h);
     if (!stream || cam.readyState < 2) return;
     const vw = cam.videoWidth, vh = cam.videoHeight;
-    // fill the plate height, crop the sides (people are taller than wide)
-    const s = Math.max(h / vh, Math.min(w / vw, h / vh));
+    // cover the plate cleanly without gaps regardless of camera/plate aspect ratio
+    const s = Math.max(w / vw, h / vh);
     const dw = vw * s, dh = vh * s, ox = (w - dw) / 2, oy = (h - dh) / 2;
     g.save();
     g.translate(w, 0); g.scale(-1, 1);              // selfie view
@@ -392,6 +407,11 @@ export async function mount(root, [mid], signal) {
   paintButtons();
   pump();
 
+  $('#ghostBtn').addEventListener('click', () => {
+    const on = !store.layers.ghost;
+    set({ layers: { ...store.layers, ghost: on } });
+    $('#ghostBtn').setAttribute('aria-pressed', String(on));
+  });
   $('#startBtn').addEventListener('click', start);
   $('#stopBtn').addEventListener('click', finish);
   $('#cancelBtn').addEventListener('click', cancel);

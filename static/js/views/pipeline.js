@@ -10,16 +10,19 @@ import { Plot, legend } from '../chart.js';
 
 const STAGES = 8;
 
-export async function mount(root, [rid, stageArg, frameArg]) {
+export async function mount(root, [rid, stageArg, frameArg], signal) {
   rid = rid || store.result;
   const el = document.createElement('section');
   el.className = 'view view-pipeline';
   root.appendChild(el);
+  const stale = () => signal?.aborted || !el.isConnected;
   if (!rid) { el.innerHTML = `<div class="empty" style="grid-column:1/-1">${t('results.empty')}</div>`; return {}; }
   let R;
-  try { R = await get(`/api/results/${rid}`); } catch (e) { toast(errorText(e)); return {}; }
+  try { R = await get(`/api/results/${rid}`); } catch (e) { if (!stale()) toast(errorText(e)); return {}; }
+  if (stale()) return {};
   set({ result: rid });
   const cfg = await getConfig();
+  if (stale()) return {};
   const fps = R.user.fps, N = R.user.frames;
   const worst = R.events.length ? [...R.events].sort((a, b) => b.err - a.err)[0].peak_i : R.reps[0]?.start_i ?? 0;
   let stage = Math.min(STAGES, Math.max(1, +stageArg || 1));
@@ -70,9 +73,11 @@ export async function mount(root, [rid, stageArg, frameArg]) {
     $('#loading').hidden = false; $('#loading').textContent = t('pipe.loading');
     try {
       const r = await get(`/api/results/${rid}/inspect/${who}/${frameIdx()}`);
+      if (stale()) return;
       cache.set(key, r);
       if (loadingFor === key) insp = r;
-    } catch (e) { toast(errorText(e)); }
+    } catch (e) { if (!stale()) toast(errorText(e)); }
+    if (stale()) return;
     if (loadingFor === key) $('#loading').hidden = true;
     paintAll();
   }

@@ -46,9 +46,17 @@ library = MoveLibrary(MOVES, CACHE)
 inspector = Inspector()
 jobs, jobs_lock = {}, threading.Lock()
 analysis_slot = threading.Semaphore(1)       # one analysis at a time (CPU bound)
+_analysis_det = None                         # lazily initialized, owned by analysis_slot
 live_sessions, live_lock = {}, threading.Lock()
 LIVE_TTL_SEC = 1800
 LIVE_MAX_SESSIONS = 4
+
+
+def _get_analysis_detector():
+    global _analysis_det
+    if _analysis_det is None:
+        _analysis_det = PoseDetector()
+    return _analysis_det
 
 
 class UserError(Exception):
@@ -202,8 +210,10 @@ def _run_job(job_id, mid, user_path, source, opts):
         with analysis_slot:
             if cancelled():
                 raise Cancelled()
+            ref_motion = library.motion(mid) if library.ready(mid) else None
             report = analyze(library.reference_path(mid), user_path, RESULTS, CACHE, cb, should_stop=cancelled,
-                             move_id=mid, source=source, **opts)
+                             move_id=mid, source=source, detector=_get_analysis_detector, ref_motion=ref_motion,
+                             **opts)
         with jobs_lock:
             jobs[job_id].update(status="done", result=report["id"], stage="done", progress=1.0)
     except Cancelled:

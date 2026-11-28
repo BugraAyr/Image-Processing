@@ -17,6 +17,7 @@ verdicts are keys. The browser localizes everything.
 """
 import json
 import os
+import shutil
 import time
 import uuid
 import warnings
@@ -262,7 +263,7 @@ def _series(ref, uf, uraw, frames, u2r, mirrored, weights):
 
 def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_cb=None, mirror="auto",
             strictness="normal", focus="full", should_stop=None, move_id=None, source="video", render_video=True,
-            detector=None):
+            detector=None, ref_motion=None):
     """
     progress_cb(stage_key, fraction, info) — stage keys: detect_ref, detect_user, align, compare, render, done
     """
@@ -288,7 +289,11 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         det = detector
 
     t = time.time()
-    ref = extract_motion(ref_path, det, cache_dir, lambda p, i: prog("detect_ref", p, i), should_stop=should_stop)
+    if ref_motion is not None:
+        ref = ref_motion
+        prog("detect_ref", 1.0, {"frame": len(ref), "total": len(ref), "ms_per_frame": None, "cached": True})
+    else:
+        ref = extract_motion(ref_path, det, cache_dir, lambda p, i: prog("detect_ref", p, i), should_stop=should_stop)
     timings["detect_ref"] = round(time.time() - t, 2)
     t = time.time()
     user = extract_motion(user_path, det, cache_dir, lambda p, i: prog("detect_user", p, i),
@@ -462,13 +467,18 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         "timings": timings, "video": None, "overlay": None,
     }
 
-    if render_video:
-        t = time.time()
-        report["overlay"] = render_aligned(ref, user, u2r, os.path.join(rdir, "aligned.mp4"),
-                                           progress_cb=lambda p: prog("render", p), should_stop=should_stop)
-        report["video"] = f"{rid}/aligned.mp4"
-        timings["render"] = round(time.time() - t, 2)
-    timings["total"] = round(time.time() - t0, 2)
-    atomic_write_text(os.path.join(rdir, "report.json"), json.dumps(_json_safe(report), ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+    try:
+        if render_video:
+            t = time.time()
+            report["overlay"] = render_aligned(ref, user, u2r, os.path.join(rdir, "aligned.mp4"),
+                                               progress_cb=lambda p: prog("render", p), should_stop=should_stop)
+            report["video"] = f"{rid}/aligned.mp4"
+            timings["render"] = round(time.time() - t, 2)
+        timings["total"] = round(time.time() - t0, 2)
+        atomic_write_text(os.path.join(rdir, "report.json"),
+                          json.dumps(_json_safe(report), ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+    except BaseException:
+        shutil.rmtree(rdir, ignore_errors=True)
+        raise
     prog("done", 1.0)
     return _json_safe(report)

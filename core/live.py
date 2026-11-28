@@ -46,21 +46,24 @@ class _EMA:
 MIN_PERSON_HEIGHT = 0.12   # fraction of the frame height; below it a detection is ignored live
 
 
-def framing_hint(kpts, h, w, thr=0.35):
+def framing_hint(kpts, h, w, thr=0.35, focus="full"):
     """Camera placement guidance as a key (localized in the browser), or None when framing is fine."""
     if kpts is None:
         return "step_in"
     c = kpts[:, 2]
     seen = lambda *names: any(c[KP[n]] > thr for n in names)  # noqa: E731
-    if not seen("LEFT_KNEE", "RIGHT_KNEE"):
-        return "step_back"
-    if not seen("LEFT_ANKLE", "RIGHT_ANKLE"):
-        return "show_feet"
-    if not seen("NOSE", "LEFT_EYE", "RIGHT_EYE") or not (c[KP["LEFT_SHOULDER"]] > thr and c[KP["RIGHT_SHOULDER"]] > thr):
-        return "show_head"
+    if focus != "upper":
+        if not seen("LEFT_KNEE", "RIGHT_KNEE"):
+            return "step_back"
+        if not seen("LEFT_ANKLE", "RIGHT_ANKLE"):
+            return "show_feet"
+    if focus != "lower":
+        if not seen("NOSE", "LEFT_EYE", "RIGHT_EYE") or not (c[KP["LEFT_SHOULDER"]] > thr and c[KP["RIGHT_SHOULDER"]] > thr):
+            return "show_head"
     vis = kpts[c > thr]
     if len(vis) >= 4:
-        if (vis[:, 1].max() - vis[:, 1].min()) / max(1, h) < 0.25:
+        min_h = 0.16 if focus in ("upper", "lower") else 0.25
+        if (vis[:, 1].max() - vis[:, 1].min()) / max(1, h) < min_h:
             return "step_closer"
         cx = (vis[:, 0].min() + vis[:, 0].max()) / 2 / max(1, w)
         if cx < 0.18 or cx > 0.82:
@@ -184,7 +187,7 @@ class LiveSession:
             "score": None if sc is None else round(sc, 1), "frame_score": result["score"],
             "joints": result["joints"], "worst": result["worst"], "level": result["level"],
             "ref_j": int(best_j), "ref_has_person": ref_has_person, "mirrored": self.mirrored,
-            "hint": framing_hint(kpts, h, w),
+            "hint": framing_hint(kpts, h, w, focus=self.focus),
             "cue": {"key": self.shown, "level": self.shown_level, "seq": self.cue_seq},
             "ms": round(self.ms.v or 0, 1),
         }
