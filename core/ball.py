@@ -20,12 +20,23 @@ from core.features import MIN_CONF
 from core.io_utils import open_video
 from core.pose_detector import KP
 
+_NOSE, _LEAR, _REAR = KP["NOSE"], KP["LEFT_EAR"], KP["RIGHT_EAR"]
 _LS, _RS = KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"]
 _LW, _RW = KP["LEFT_WRIST"], KP["RIGHT_WRIST"]
+_LH, _RH = KP["LEFT_HIP"], KP["RIGHT_HIP"]
 
-# HSV bounds for indoor/outdoor orange & leather basketballs (OpenCV H in 0..179)
-_HSV_LO = np.array([2, 45, 40], dtype=np.uint8)
-_HSV_HI = np.array([25, 255, 255], dtype=np.uint8)
+# HSV bounds for orange/leather basketballs (tolerates motion blur while rejecting blown-out white lamps)
+_HSV_LO = np.array([2, 52, 40], dtype=np.uint8)
+_HSV_HI = np.array([22, 255, 245], dtype=np.uint8)
+
+
+def _head_circle(kpts, torso):
+    """Return (hx, hy, hr) exclusion circle around the player's head to prevent face/skin false positives."""
+    head_pts = [kpts[i, :2] for i in range(5) if kpts[i, 2] >= MIN_CONF]
+    if not head_pts:
+        return None
+    c = np.mean(head_pts, axis=0)
+    return (float(c[0]), float(c[1]), float(0.42 * torso))
 
 
 def _find_peak_wrist(motion, a, b, torso):
@@ -46,9 +57,14 @@ def _find_peak_wrist(motion, a, b, torso):
     return a + rel_t, (_RW if use_right else _LW)
 
 
-def detect_ball_candidates(frame, r_min, r_max, roi=None):
+def detect_ball_candidates(frame, r_min, r_max, roi=None, motion_mask=None, head_excl=None):
     """
     Classical IP ball detector on one BGR frame (or optional ROI (x0, y0, x1, y1)).
+    Combines:
+      - HSV orange-ball segmentation (rejects pale skin & blown-out white lamps)
+      - Optional temporal motion mask (rejects stationary background floodlights/walls)
+      - Optional head exclusion circle (rejects face/skin blobs)
+      - Elliptical morphological OPEN + CLOSE + circularity & fill-ratio filtering
     Returns list of dicts: [{x, y, r, circularity, fill, score}] in full-frame pixel coords.
     """
     h, w = frame.shape[:2]
@@ -59,12 +75,16 @@ def detect_ball_candidates(frame, r_min, r_max, roi=None):
         if x1 - x0 < 12 or y1 - y0 < 12:
             return []
         crop = frame[y0:y1, x0:x1]
+        mcrop = motion_mask[y0:y1, x0:x1] if motion_mask is not None else None
     else:
         x0, y0 = 0, 0
         crop = frame
+        mcrop = motion_mask
 
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, _HSV_LO, _HSV_HI)
+    if mcrop is not None:
+        mask = cv2.bitwise_and(mask, mcrop)
     k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_open)
@@ -84,11 +104,30 @@ def detect_ball_candidates(frame, r_min, r_max, roi=None):
             continue
         circ = float(4.0 * np.pi * area / (perim * perim))
         fill = float(area / (np.pi * r * r))
-        if circ < 0.34 or fill < 0.38:
+        if circ < 0.36 or fill < 0.40:
             continue
+        fx, fy = float(cx + x0), float(cy + y0)
+        # Reject detections overlapping the player's head/face
+        if head_excl is not None:
+            hx, hy, hr = head_excl
+            if np.hypot(fx - hx, fy - hy) < hr + 0.35 * r:
+                continue
+        # Reject blown-out light sources / street lamps (white hot core: V > 245, S < 45)
+        # and require genuine orange/brown basketball chroma (R - B >= 35, R > G > B)
+        bx0, by0 = max(0, int(cx - r)), max(0, int(cy - r))
+        bx1, by1 = min(crop.shape[1], int(cx + r) + 1), min(crop.shape[0], int(cy + r) + 1)
+        patch_hsv = hsv[by0:by1, bx0:bx1]
+        patch_bgr = crop[by0:by1, bx0:bx1]
+        if patch_hsv.size:
+            hot_white = ((patch_hsv[:, :, 2] > 240) & (patch_hsv[:, :, 1] < 50)).mean()
+            if hot_white > 0.02:
+                continue
+            b_m, g_m, r_m = float(patch_bgr[:, :, 0].mean()), float(patch_bgr[:, :, 1].mean()), float(patch_bgr[:, :, 2].mean())
+            if not (r_m > g_m and (r_m - b_m) >= 30.0):
+                continue
         out.append({
-            "x": float(cx + x0),
-            "y": float(cy + y0),
+            "x": fx,
+            "y": fy,
             "r": float(r),
             "circularity": round(circ, 3),
             "fill": round(fill, 3),
@@ -137,13 +176,14 @@ def fit_release_arc(track, fps, peak_frame, wrist_xy_by_frame, torso):
                     continue
                 xs = np.array([p[1] for p in seg], dtype=np.float64)
                 ys = np.array([p[2] for p in seg], dtype=np.float64)
-                # Must move upward overall at launch
-                if ys[min(2, len(ys) - 1)] >= ys[0] - 2.0:
+                # Must travel a real basketball flight distance (>= 0.55 torso) and launch upward
+                travel = float(np.hypot(xs[-1] - xs[0], ys[-1] - ys[0]))
+                if travel < 0.55 * torso or ys[min(2, len(ys) - 1)] >= ys[0] - 3.0:
                     continue
                 vx, x0 = np.polyfit(ts, xs, 1)
                 a, b, c = np.polyfit(ts, ys, 2)
-                # Image y grows down: upward launch requires b < -25 px/s
-                if b > -25.0 or a < -250.0:
+                # Image y grows down: upward launch requires b < -40 px/s and realistic gravity (a >= -100)
+                if b > -40.0 or a < -100.0:
                     continue
                 y_pred = a * ts ** 2 + b * ts + c
                 ss_res = float(np.sum((ys - y_pred) ** 2))
@@ -194,65 +234,96 @@ def track_basketball(video_path, motion, seg=None):
     if peak_f is None:
         return None
 
-    r_min = max(5.0, 0.10 * torso)
-    r_max = max(r_min + 4.0, 0.38 * torso)
-    win_lo = max(a, peak_f - int(round(0.75 * motion.fps)))
-    win_hi = min(b, peak_f + int(round(0.85 * motion.fps)))
+    r_min = max(7.0, 0.12 * torso)
+    r_max = max(r_min + 8.0, 0.42 * torso)
+    # Focus exclusively on the post-release flight window (above shoulders -> eliminates court paint & body)
+    win_lo = max(a, peak_f - 3)
+    win_hi = min(len(motion) - 1, peak_f + int(round(1.0 * motion.fps)))
 
     cap = open_video(video_path)
     if not cap.isOpened():
         return None
 
     wrist_xy = {}
+    sh_y_by_f = {}
     for fi in range(win_lo, win_hi + 1):
         k = motion.kpts[fi]
         if k[wrist_kp, 2] >= MIN_CONF:
             wrist_xy[fi] = (float(k[wrist_kp, 0]), float(k[wrist_kp, 1]))
+        if k[_LS, 2] >= MIN_CONF and k[_RS, 2] >= MIN_CONF:
+            sh_y_by_f[fi] = float((k[_LS, 1] + k[_RS, 1]) / 2.0)
+
+    # Fallback shoulder y from peak frame if player leaves frame while ball is in flight
+    peak_sh_y = sh_y_by_f.get(peak_f)
+    if peak_sh_y is None and sh_y_by_f:
+        peak_sh_y = float(np.median(list(sh_y_by_f.values())))
+    peak_wx = wrist_xy[peak_f][0] if peak_f in wrist_xy else motion.width / 2.0
 
     track = []  # [(fi, x, y, r)]
     prev = None  # (fi, x, y, vx, vy)
+    gray_ring = []  # recent grayscale frames for temporal frame differencing
+    k_dil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
     try:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, win_lo)
-        for fi in range(win_lo, win_hi + 1):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, win_lo - 2))
+        for fi in range(max(0, win_lo - 2), win_hi + 1):
             ok, frame = cap.read()
             if not ok:
                 break
-            # Build search ROI around previous ball position or shooting wrist
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            motion_mask = None
+            if len(gray_ring) >= 1:
+                diff = cv2.absdiff(gray, gray_ring[-1])
+                _, motion_mask = cv2.threshold(diff, 14, 255, cv2.THRESH_BINARY)
+                motion_mask = cv2.dilate(motion_mask, k_dil)
+            gray_ring.append(gray)
+            if len(gray_ring) > 2:
+                gray_ring.pop(0)
+            if fi < win_lo:
+                continue
+
+            h_fr, w_fr = frame.shape[:2]
+            # Strict upper-flight ceiling: after release the ball is ABOVE the player's head/wrists!
+            head_excl = _head_circle(motion.kpts[fi], torso)
+            top_body_y = sh_y_by_f.get(fi, peak_sh_y if peak_sh_y is not None else h_fr * 0.55)
+            if head_excl is not None:
+                top_body_y = min(top_body_y, head_excl[1] - 0.35 * torso)
+            if fi in wrist_xy:
+                top_body_y = min(top_body_y, wrist_xy[fi][1] - 0.20 * torso)
+            y_floor = max(40.0, top_body_y)
+
             if prev is not None:
                 dt = max(1, fi - prev[0])
                 px = prev[1] + prev[3] * dt
                 py = prev[2] + prev[4] * dt
-                pad = max(2.2 * r_max, 0.9 * torso) * min(2.0, 1.0 + 0.2 * dt)
-                roi = (px - pad, py - pad, px + pad, py + pad)
-            elif fi in wrist_xy:
-                wx, wy = wrist_xy[fi]
-                pad = 1.6 * torso
-                roi = (wx - pad, wy - 1.8 * torso, wx + pad, wy + 0.8 * torso)
+                pad = max(2.8 * r_max, 1.6 * torso) * min(3.0, 1.0 + 0.35 * dt)
+                roi = (px - pad, max(0.0, py - pad), px + pad, min(y_floor, py + pad))
             else:
-                continue
+                wx = wrist_xy[fi][0] if fi in wrist_xy else peak_wx
+                # Search the upper flight sky strictly above the player's head & hands
+                roi = (max(0.0, wx - 4.5 * torso), 0.0, min(float(w_fr), wx + 4.5 * torso), y_floor)
 
-            cands = detect_ball_candidates(frame, r_min, r_max, roi=roi)
+            cands = detect_ball_candidates(frame, r_min, r_max, roi=roi, motion_mask=motion_mask, head_excl=head_excl)
             if not cands:
-                if prev is not None and fi - prev[0] > max(4, int(round(0.2 * motion.fps))):
+                if prev is not None and fi - prev[0] > max(6, int(round(0.30 * motion.fps))):
                     prev = None
                 continue
 
-            # Score candidates by continuity with previous ball or proximity to shooting wrist
             best_c, best_val = None, -1e9
             for c in cands:
                 if prev is not None:
                     dt = max(1, fi - prev[0])
                     px, py = prev[1] + prev[3] * dt, prev[2] + prev[4] * dt
                     dist = np.hypot(c["x"] - px, c["y"] - py) / max(torso, 1.0)
-                    if dist > 0.9 * dt:
-                        continue
-                    val = c["score"] - 1.2 * dist
-                else:
-                    wx, wy = wrist_xy[fi]
-                    dist = np.hypot(c["x"] - wx, c["y"] - wy) / max(torso, 1.0)
-                    if dist > 1.2:
+                    # Cap jump radius so a multi-frame gap cannot snap to the orange hoop rim below
+                    if dist > min(2.0, 0.9 * dt):
                         continue
                     val = c["score"] - 1.0 * dist
+                else:
+                    wx, wy = wrist_xy.get(fi, (peak_wx, y_floor))
+                    dist = np.hypot(c["x"] - wx, c["y"] - wy) / max(torso, 1.0)
+                    if dist > 4.0:
+                        continue
+                    val = c["score"] - 0.35 * dist
                 if val > best_val:
                     best_c, best_val = c, val
 
@@ -263,7 +334,7 @@ def track_basketball(video_path, motion, seg=None):
                 dt = max(1, fi - prev[0])
                 vx = (best_c["x"] - prev[1]) / dt
                 vy = (best_c["y"] - prev[2]) / dt
-                prev = (fi, best_c["x"], best_c["y"], 0.6 * vx + 0.4 * prev[3], 0.6 * vy + 0.4 * prev[4])
+                prev = (fi, best_c["x"], best_c["y"], 0.65 * vx + 0.35 * prev[3], 0.65 * vy + 0.35 * prev[4])
             else:
                 prev = (fi, best_c["x"], best_c["y"], 0.0, 0.0)
             track.append((fi, round(best_c["x"], 1), round(best_c["y"], 1), round(best_c["r"], 1)))
@@ -274,13 +345,18 @@ def track_basketball(video_path, motion, seg=None):
         return None
 
     arc_info = fit_release_arc(track, motion.fps, peak_f, wrist_xy, torso)
+    if arc_info is None:
+        return None
+    # Keep only the validated release-flight detections so stray pre-shot blobs never render
+    lo_f, hi_f = arc_info["release_frame"], arc_info["end_frame"]
+    flight_track = {int(fi): [x, y, r] for fi, x, y, r in track if lo_f <= fi <= hi_f}
     return {
         "detected": True,
         "peak_wrist_frame": int(peak_f),
-        "n_tracked": len(track),
-        "track": {int(fi): [x, y, r] for fi, x, y, r in track},
-        "release_angle_deg": arc_info["release_angle_deg"] if arc_info else None,
-        "release_frame": arc_info["release_frame"] if arc_info else None,
-        "fit_r2": arc_info["fit_r2"] if arc_info else None,
-        "arc": arc_info["arc"] if arc_info else [],
+        "n_tracked": len(flight_track),
+        "track": flight_track,
+        "release_angle_deg": arc_info["release_angle_deg"],
+        "release_frame": arc_info["release_frame"],
+        "fit_r2": arc_info["fit_r2"],
+        "arc": arc_info["arc"],
     }
