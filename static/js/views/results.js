@@ -39,12 +39,101 @@ export async function mount(root, [rid], signal) {
   const moves = await get('/api/moves').catch(() => []);
   if (stale()) return {};
   const move = moves.find((m) => m.id === R.move);
+  const siblings = R.move ? (await get(`/api/results?move=${encodeURIComponent(R.move)}`).catch(() => [])).filter((x) => x.id !== rid) : [];
+  if (stale()) return {};
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
-  let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details';
-  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0;
+  let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null;
+  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || siblings.length > 0;
 
   const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
+  function renderCompare() {
+    if (!cmpReport) return '';
+    const dlt = (a, b) => (a == null || b == null ? null : a - b);
+    const chip = (lbl, d) => {
+      if (d == null) return '';
+      const cls = d > 0.5 ? 'ok' : d < -0.5 ? 'bad' : '';
+      return `<div class="cmp-chip"><span class="k">${lbl}</span><b class="${cls}">${d >= 0 ? '+' : '−'}${num(Math.abs(d), 1)}</b></div>`;
+    };
+    const prevByJoint = Object.fromEntries((cmpReport.joints || []).map((j) => [j.id, j.mean_error]));
+    let bestImp = null;
+    for (const j of R.joints || []) {
+      if (prevByJoint[j.id] == null) continue;
+      const gain = prevByJoint[j.id] - j.mean_error; // positive = error reduced
+      if (!bestImp || gain > bestImp.gain) bestImp = { id: j.id, prev: prevByJoint[j.id], now: j.mean_error, gain };
+    }
+    return `<div class="cmp-body">
+      <div class="cmp-chips">
+        ${chip(t('results.overall'), dlt(R.scores.overall, cmpReport.scores.overall))}
+        ${chip(t('results.pose'), dlt(R.scores.pose, cmpReport.scores.pose))}
+        ${chip(t('results.rom'), dlt(R.scores.rom, cmpReport.scores.rom))}
+        ${chip(t('results.timing'), dlt(R.scores.timing, cmpReport.scores.timing))}
+      </div>
+      ${bestImp && Math.abs(bestImp.gain) >= 1 ? `<p class="cmp-note">${t(bestImp.gain > 0 ? 'results.compare_improved' : 'results.compare_regressed', {
+        joint: joint(bestImp.id), prev: num(bestImp.prev, 0), now: num(bestImp.now, 0),
+      })}</p>` : ''}
+    </div>`;
+  }
+  async function loadCompare(id) {
+    cmpId = id || '';
+    if (!cmpId) { cmpReport = null; render(); return; }
+    try {
+      const r = await get(`/api/results/${cmpId}`);
+      if (stale()) return;
+      cmpReport = r;
+      render();
+    } catch (e) { toast(errorText(e)); }
+  }
+  function exportReport() {
+    const moveName = move ? (move.name[i18n.lang] || move.name.en) : (R.move || '');
+    // Capture composite snapshot of video + skeleton overlay
+    let snapUrl = '';
+    try {
+      const c = document.createElement('canvas');
+      const ovC = $('#ov');
+      c.width = ovC.width || 1280; c.height = ovC.height || 720;
+      const g = c.getContext('2d');
+      g.fillStyle = '#101417'; g.fillRect(0, 0, c.width, c.height);
+      if (vid && vid.videoWidth) {
+        const k = Math.min(c.width / vid.videoWidth, c.height / vid.videoHeight);
+        const w = vid.videoWidth * k, h = vid.videoHeight * k;
+        g.drawImage(vid, (c.width - w) / 2, (c.height - h) / 2, w, h);
+      }
+      g.drawImage(ovC, 0, 0, c.width, c.height);
+      snapUrl = c.toDataURL('image/png');
+    } catch { /* ignore tainted canvas */ }
+    const html = `<!doctype html><html lang="${i18n.lang}"><head><meta charset="utf-8"><title>${esc(moveName)} — HareketKoçu</title>
+      <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:900px;margin:24px auto;padding:0 20px;color:#1b1f24;line-height:1.45}
+      header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #e4e7ec;padding-bottom:10px;margin-bottom:16px}
+      .big{font-size:2.4rem;font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+      .card{border:1px solid #e4e7ec;border-radius:8px;padding:10px}.card small{color:#5d6570;display:block}.card b{font-size:1.25rem}
+      img{width:100%;border-radius:8px;border:1px solid #e4e7ec;margin:10px 0}
+      table{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:.9rem}th,td{padding:6px 8px;border-bottom:1px solid #e4e7ec;text-align:left}
+      th.n,td.n{text-align:right}@media print{.noprint{display:none}}</style></head><body>
+      <header><div><h1 style="margin:0">${esc(moveName)}</h1><small>HareketKoçu · ${new Date(R.created * 1000).toLocaleString(i18n.lang)}</small></div>
+      <div><span class="big">${num(R.scores.overall, 1)}</span>/100 <button class="noprint" onclick="window.print()" style="margin-left:12px;padding:6px 12px;cursor:pointer">Print / PDF</button></div></header>
+      <div class="grid">
+        <div class="card"><small>${t('results.pose')}</small><b>${num(R.scores.pose, 1)}</b></div>
+        <div class="card"><small>${t('results.rom')}</small><b>${num(R.scores.rom, 1)}</b></div>
+        <div class="card"><small>${t('results.timing')}</small><b>${num(R.scores.timing, 1)}</b></div>
+        <div class="card"><small>${t('results.coverage')}</small><b>${pct(R.scores.coverage)}</b></div>
+      </div>
+      ${snapUrl ? `<img src="${snapUrl}" alt="Aligned comparison snapshot">` : ''}
+      ${(R.biomechanics || []).length ? `<h2>${t('results.biomechanics')}</h2><table><thead><tr><th>Metric</th><th class="n">${t('legend.you')}</th><th class="n">${t('legend.ref')}</th></tr></thead><tbody>
+        ${R.biomechanics.map((b) => `<tr><td>${t('bio.' + b.key)}</td><td class="n">${b.user == null ? '–' : b.user + b.unit}</td><td class="n">${b.ref == null ? '–' : b.ref + b.unit}</td></tr>`).join('')}</tbody></table>` : ''}
+      <h2>${t('results.joints')}</h2><table><thead><tr><th>${t('results.col_joint')}</th><th class="n">${t('results.col_mean')}</th><th class="n">${t('results.col_score')}</th></tr></thead><tbody>
+        ${R.joints.map((j) => `<tr><td>${joint(j.id)}</td><td class="n">${num(j.mean_error, 1)}°</td><td class="n">${num(j.score, 1)}</td></tr>`).join('')}</tbody></table>
+      ${R.events.length ? `<h2>${t('results.events')}</h2><ol>${R.events.map((e) => `<li><b>${cueText(e.id, e.dir)}</b> (${num(e.peak_i / fps, 1)} s — ${joint(e.id)}: ${int(e.user)}° / ${int(e.ref)}°)</li>`).join('')}</ol>` : ''}
+      </body></html>`;
+    const w = window.open('', '_blank');
+    if (w) { w.document.write(html); w.document.close(); }
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      a.download = `hareketkocu-${rid}.html`;
+      a.click();
+    }
+  }
   const tempoMeta = (ratio) => {
     if (ratio == null) return null;
     if (ratio < 0.85) return { cls: 'warn', label: t('results.tempo_fast') };
@@ -78,6 +167,7 @@ export async function mount(root, [rid], signal) {
         </div>
         <div class="acts">
           <button class="btn" data-act="again">${fx('results.again')}</button>
+          <button class="btn" data-act="export">${fx('results.export')}</button>
           <button class="btn primary" data-act="pipe">${fx('results.pipeline')}<kbd>4</kbd></button>
         </div>
       </section>
@@ -186,6 +276,19 @@ export async function mount(root, [rid], signal) {
             </button></li>`;
           }).join('')}</ul>
         </section>` : ''}
+        ${siblings.length ? `
+        <section class="panel cmp-panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
+          <div class="panel-h"><h2>${t('results.compare_title')}</h2>
+            <select id="cmpSelect" aria-label="${t('results.compare_title')}">
+              <option value="">${t('results.compare_pick')}</option>
+              ${siblings.slice(0, 15).map((h) => {
+                const when = new Date(h.created * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+                return `<option value="${h.id}" ${h.id === cmpId ? 'selected' : ''}>${num(h.scores.overall, 0)} — ${when}</option>`;
+              }).join('')}
+            </select>
+          </div>
+          ${renderCompare()}
+        </section>` : ''}
       </aside>`;
     if (keep) $('#vid').replaceWith(keep);
     fit.disconnect(); fit.observe($('.stage-box'));
@@ -215,6 +318,8 @@ export async function mount(root, [rid], signal) {
     el.querySelector('[data-act=guide]').addEventListener('click', () => (guide ? stopGuide() : startGuide()));
     el.querySelector('[data-act=pipe]').addEventListener('click', () => go('pipeline', rid, 1, Math.max(0, cur)));
     el.querySelector('[data-act=again]').addEventListener('click', () => go('perform', R.move));
+    el.querySelector('[data-act=export]')?.addEventListener('click', exportReport);
+    el.querySelector('#cmpSelect')?.addEventListener('change', (e) => loadCompare(e.target.value));
     el.querySelectorAll('#speed button').forEach((b) => b.addEventListener('click', () => setSpeed(+b.dataset.v)));
     el.querySelectorAll('[data-layer]').forEach((b) => b.addEventListener('click', () => {
       const on = !store.layers[b.dataset.layer];

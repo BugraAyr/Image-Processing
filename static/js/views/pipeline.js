@@ -29,7 +29,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   let fi = Number.isFinite(+frameArg) && frameArg !== undefined ? Math.max(0, Math.min(N - 1, +frameArg)) : worst;
   let who = 'user', selJoint = R.events[0]?.id || R.joints[0]?.id || 'right_knee';
   const cache = new Map(), imgs = new Map();
-  let insp = null, loadingFor = null, dtwHeatmap = null;
+  let insp = null, loadingFor = null, dtwHeatmap = null, showLinear = true;
 
   el.innerHTML = `
     <nav class="panel steps-nav" id="nav"></nav>
@@ -179,9 +179,23 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
           [t('pipe.k.masked'), int(masked)], [t('pipe.k.window'), `±${num(0.1, 1)} s`]]);
     } else if (stage === 7) {
       const d = R.dtw;
+      // Estimate naive linear diagonal cost directly from the quantised cost matrix
+      const nDiag = Math.max(d.rows, d.cols);
+      let linSum = 0;
+      for (let k = 0; k < nDiag; k++) {
+        const rr = Math.min(d.rows - 1, Math.round(k * (d.rows - 1) / Math.max(1, nDiag - 1)));
+        const cc = Math.min(d.cols - 1, Math.round(k * (d.cols - 1) / Math.max(1, nDiag - 1)));
+        linSum += (d.cells[rr * d.cols + cc] / 255) * d.max_cost;
+      }
+      const linCost = nDiag ? linSum / nDiag : null;
+      const dtwCost = R.reps.length ? R.reps.reduce((a, r) => a + r.dtw_cost, 0) / R.reps.length : null;
+      const saved = linCost != null && dtwCost != null && linCost > 0.1 ? ((linCost - dtwCost) / linCost) * 100 : null;
       body = `<div class="math">D(i, j) = c(i, j) + min{ D(i−1, j−1), D(i−1, j), D(i, j−1) }</div>`
+        + `<div style="margin:.45rem 0"><button class="btn small" data-lin-toggle aria-pressed="${showLinear}">${t('pipe.dtw_linear')}</button></div>`
         + kv([[t('pipe.k.matrix'), `${int(d.rows)} × ${int(d.cols)}`], [t('pipe.k.reps'), R.reps.length],
           ...R.reps.map((r) => [`${t('pipe.k.dtw_cost')}, ${t('results.rep', { n: r.index })}`, `${num(r.dtw_cost, 1)}°`]),
+          linCost != null && [t('pipe.k.linear_cost'), `${num(linCost, 1)}°`],
+          saved != null && [t('pipe.k.dtw_gain'), `${saved >= 0 ? '−' : '+'}${num(Math.abs(saved), 0)}%`],
           [t('pipe.k.matched'), `${int(fi)} → ${int(R.frames.ref_i[fi])}`]]);
     } else if (stage === 8) {
       const sc = scoreRows();
@@ -193,6 +207,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     }
     n.innerHTML = `<h2>${stage}. ${t('pipe.s' + stage)}</h2><p>${desc}</p>${body}`;
     n.querySelectorAll('[data-j]').forEach((b) => b.addEventListener('click', () => { selJoint = b.dataset.j; paintAll(); }));
+    n.querySelector('[data-lin-toggle]')?.addEventListener('click', () => { showLinear = !showLinear; paintAll(); });
   }
 
   function scoreRows() {
@@ -361,6 +376,10 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     const X = (r) => x0 + ((r - d.ref_start) / d.ref_step + 0.5) * cell;
     const Y = (u) => y0 + ((u - d.user_start) / d.user_step + 0.5) * cell;
     g.save(); g.beginPath(); g.rect(x0, y0, W, H); g.clip();
+    if (showLinear) {
+      g.save(); g.strokeStyle = 'rgba(194,50,43,.8)'; g.lineWidth = 2 * dpr; g.setLineDash([6 * dpr, 5 * dpr]);
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + W, y0 + H); g.stroke(); g.restore();
+    }
     d.paths.forEach((path, k) => {
       g.strokeStyle = '#FFFFFF'; g.lineWidth = 5 * dpr; g.beginPath();
       path.forEach(([u, r], m) => (m ? g.lineTo(X(r), Y(u)) : g.moveTo(X(r), Y(u)))); g.stroke();

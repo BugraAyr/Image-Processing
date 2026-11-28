@@ -487,6 +487,19 @@ dl.kv dd { margin: 0; text-align: right; font-weight: 550; }
 .bio-list .bio-dot.warn { background: #D99A1E; }
 .bio-list .bio-dot.bad { background: var(--bad); }
 
+.cmp-panel select {
+  font: inherit; font-size: .8rem; padding: .2rem .45rem; border: 1px solid var(--line-strong);
+  border-radius: 6px; background: var(--panel); color: var(--text); max-width: 11.5rem;
+}
+.cmp-body { padding: .6rem 1rem .75rem; display: flex; flex-direction: column; gap: .45rem; }
+.cmp-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
+.cmp-chip { background: #F7F8FA; border: 1px solid var(--line); border-radius: 6px; padding: .35rem .4rem; text-align: center; }
+.cmp-chip .k { display: block; font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-chip b { font-size: .92rem; font-weight: 700; }
+.cmp-chip b.ok { color: var(--ok); }
+.cmp-chip b.bad { color: var(--bad); }
+.cmp-note { margin: 0; font-size: .82rem; color: var(--muted); }
+
 /* ------------------------------------------------------------------ 4. how it works */
 .view-pipeline {
   height: 100%; display: grid; gap: 1rem;
