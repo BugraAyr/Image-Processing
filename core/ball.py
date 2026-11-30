@@ -210,6 +210,8 @@ def fit_release_arc(track, fps, peak_frame, wrist_xy_by_frame, torso):
                         "release_angle_deg": round(angle_deg, 1),
                         "fit_r2": round(float(r2), 3),
                         "n_points": len(seg),
+                        # launch velocity at t=0 in px/s (image y grows down): direction of the release tangent
+                        "launch": [round(float(vx), 1), round(float(b), 1)],
                         "arc": arc,
                     })
 
@@ -219,7 +221,8 @@ def fit_release_arc(track, fps, peak_frame, wrist_xy_by_frame, torso):
 def track_basketball(video_path, motion, seg=None):
     """
     Track the basketball around the shot release window of `motion` and fit its release arc.
-    Returns dict {detected: bool, release_angle_deg, release_frame, fit_r2, track: {frame_i: [x,y,r]}, arc: [[f,x,y], ...]}
+    Returns dict {detected: bool, release_angle_deg, release_frame, end_frame, fit_r2, launch: [vx, vy] px/s,
+    r: median ball radius, view: [x, y, w, h], track: {frame_i: [x,y,r]}, arc: [[f,x,y], ...]}
     or None if no reliable ball trajectory is found.
     """
     a, b = motion.active_range() if seg is None else seg
@@ -350,6 +353,7 @@ def track_basketball(video_path, motion, seg=None):
     # Keep only the validated release-flight detections so stray pre-shot blobs never render
     lo_f, hi_f = arc_info["release_frame"], arc_info["end_frame"]
     flight_track = {int(fi): [x, y, r] for fi, x, y, r in track if lo_f <= fi <= hi_f}
+    r_med = float(np.median([v[2] for v in flight_track.values()])) if flight_track else r_min
     return {
         "detected": True,
         "peak_wrist_frame": int(peak_f),
@@ -359,7 +363,32 @@ def track_basketball(video_path, motion, seg=None):
         "release_frame": arc_info["release_frame"],
         "fit_r2": arc_info["fit_r2"],
         "arc": arc_info["arc"],
+        "end_frame": int(hi_f),
+        "launch": arc_info["launch"],
+        "r": round(r_med, 1),
+        "view": flight_view(motion, lo_f, arc_info["arc"], flight_track, r_med),
     }
+
+
+def flight_view(motion, release_frame, arc, track, r):
+    """
+    Source-pixel box [x, y, w, h] framing the whole flight plus the shooter at release:
+    the window a static "ball flight" figure needs so nothing is cut off.
+    """
+    W, H = float(motion.width), float(motion.height)
+    xs = [p[1] for p in arc] + [v[0] for v in track.values()]
+    ys = [p[2] for p in arc] + [v[1] for v in track.values()]
+    k = motion.kpts[int(np.clip(release_frame, 0, len(motion) - 1))]
+    vis = k[k[:, 2] >= MIN_CONF]
+    if len(vis):
+        xs += list(vis[:, 0]); ys += list(vis[:, 1])
+    m = 2.0 * r
+    x0, x1 = max(0.0, min(xs) - m), min(W, max(xs) + m)
+    y0, y1 = max(0.0, min(ys) - m), min(H, max(ys) + m)
+    pad = 0.06 * max(x1 - x0, y1 - y0)
+    x0, y0 = max(0.0, x0 - pad), max(0.0, y0 - pad)
+    x1, y1 = min(W, x1 + pad), min(H, y1 + pad)
+    return [int(x0), int(y0), int(round(x1 - x0)), int(round(y1 - y0))]
 
 
 def inspect_ball_frame(frame, kpts=None):

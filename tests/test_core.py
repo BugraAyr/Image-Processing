@@ -828,6 +828,36 @@ def test_basketball_detector_and_parabolic_arc_fit():
     assert arc is not None
     assert arc["release_angle_deg"] == pytest.approx(50.0, abs=1.5)
     assert arc["fit_r2"] > 0.99
+    # launch tangent at release, px/s with image y down: rightward and upward
+    assert arc["launch"][0] == pytest.approx(vx, rel=0.05)
+    assert arc["launch"][1] == pytest.approx(vy0, rel=0.05)
+
+
+def test_aligned_crops_ease_out_to_hold_ball_flight():
+    from core.aligned import compute_crops, panel_xf
+    from core.motion import Motion
+    k = np.stack([_pose(90) for _ in range(80)])
+    k[:, :, 0] += 300
+    k[:, :, 1] += 250
+    m = Motion("dummy.mp4", k, 30.0, 800, 600)
+    base = compute_crops(m)
+    # a flight up and to the left, well outside the person-following crop
+    arc = [[30 + t, 300 - 9.0 * t, 120 - 6.0 * t + 0.4 * t * t] for t in range(12)]
+    ball = {"arc": arc, "r": 8.0, "track": {f: [x, y, 8.0] for f, x, y in arc}}
+    assert not all(base[35, 0] <= x <= base[35, 0] + base[35, 2] and base[35, 1] <= y <= base[35, 1] + base[35, 3]
+                   for _, x, y in arc)
+    crops = compute_crops(m, ball=ball)
+    for t in range(30, 42):  # every flight frame shows the whole arc, through one still window
+        x, y, w, h = crops[t]
+        assert all(x <= px <= x + w and y <= py <= y + h for _, px, py in arc)
+        assert (crops[t] == crops[30]).all()
+        assert w / h == pytest.approx(0.75, abs=0.01)
+    assert (crops[:10] == base[:10]).all() and (crops[-5:] == base[-5:]).all()
+    # eased, not cut: neighbouring frames move by a fraction of the jump
+    jump = np.abs(crops[30] - base[18]).max()
+    assert np.abs(np.diff(crops[18:31], axis=0)).max() < 0.5 * jump
+    x0, y0, s = panel_xf(crops[30], 540)
+    assert s == pytest.approx(540 / crops[30][2], rel=1e-4)
 
 
 def test_key_shot_moments_ordering():

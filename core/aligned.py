@@ -25,12 +25,13 @@ def video_writer(path, w, h, fps):
     return gen
 
 
-def compute_crops(motion, aspect=PANEL_ASPECT, pad=1.5, min_frac=0.4):
+def compute_crops(motion, aspect=PANEL_ASPECT, pad=1.5, min_frac=0.4, ball=None):
     """
     A smooth person-following crop window per frame: (T,4) int array [x, y, w, h].
     Centre is the keypoint bounding-box centre (interpolated over gaps, moving-average smoothed);
     the size is fixed for the whole video (90th percentile of body height × pad), so the zoom
-    does not pump.
+    does not pump. The one exception is a tracked ball flight (`ball`, from track_basketball):
+    around it the window eases out to a still view that holds both the shooter and the arc.
     """
     W, H = motion.width, motion.height
     T = len(motion)
@@ -68,7 +69,62 @@ def compute_crops(motion, aspect=PANEL_ASPECT, pad=1.5, min_frac=0.4):
         # Leave headroom above the shooter's hands so raised arms & basketball release stay in frame
         y = int(np.clip(cy[t] - ch / 2 - ch * 0.08, 0, H - ch))
         out[t] = (x, y, int(cw), int(ch))
+    if ball and ball.get("arc"):
+        _ease_to_flight(out, ball, W, H, aspect, motion.fps)
     return out
+
+
+def _smoothstep(u):
+    u = min(1.0, max(0.0, u))
+    return u * u * (3.0 - 2.0 * u)
+
+
+def _ease_to_flight(crops, ball, W, H, aspect, fps):
+    """
+    In place: blend the crops into one fixed window covering the ball flight and the shooter's crops
+    over it. Eases out before release (the flight is known in advance), holds still during the
+    flight so the arc is read against a steady background, then eases back to following the person.
+    """
+    T = len(crops)
+    arc = ball["arc"]
+    f0, f1 = int(arc[0][0]), int(arc[-1][0])
+    if f1 < 0 or f0 >= T:
+        return
+    ramp = max(3, int(round(0.4 * fps)))
+    hold = max(2, int(round(0.3 * fps)))
+    m = 2.0 * float(ball.get("r") or 10.0)
+    pts = [(p[1], p[2]) for p in arc] + [(v[0], v[1]) for v in (ball.get("track") or {}).values()]
+    lo, hi = max(0, f0), min(T - 1, f1 + hold)
+    span = crops[lo:hi + 1]
+    x0 = min(min(p[0] for p in pts) - m, float(span[:, 0].min()))
+    y0 = min(min(p[1] for p in pts) - m, float(span[:, 1].min()))
+    x1 = max(max(p[0] for p in pts) + m, float((span[:, 0] + span[:, 2]).max()))
+    y1 = max(max(p[1] for p in pts) + m, float((span[:, 1] + span[:, 3]).max()))
+    x0, y0, x1, y1 = max(0.0, x0), max(0.0, y0), min(float(W), x1), min(float(H), y1)
+    w, h = x1 - x0, y1 - y0
+    if w / max(h, 1.0) < aspect:  # widen (centred) to the panel aspect
+        nw = h * aspect
+        x0 -= (nw - w) / 2
+        w = nw
+    else:
+        nh = w / aspect
+        y0 -= (nh - h) / 2
+        h = nh
+    if w > W:
+        w, h = float(W), W / aspect
+    if h > H:
+        h, w = float(H), H * aspect
+    x0 = float(np.clip(x0, 0, W - w))
+    y0 = float(np.clip(y0, 0, H - h))
+    target = np.array([x0, y0, w, h])
+    for t in range(max(0, f0 - ramp), min(T, f1 + hold + ramp + 1)):
+        if t < f0:
+            k = _smoothstep((t - (f0 - ramp)) / ramp)
+        elif t <= f1 + hold:
+            k = 1.0
+        else:
+            k = _smoothstep(1.0 - (t - (f1 + hold)) / ramp)
+        crops[t] = np.round((1 - k) * crops[t] + k * target).astype(np.int32)
 
 
 def panel_size(panel_h=PANEL_H, aspect=PANEL_ASPECT):
@@ -97,22 +153,16 @@ def panel_kpts(kpts, crop, pw):
     return out
 
 
-def panel_ball(pt, crop, pw):
-    """Ball [x, y, r] or [x, y] -> panel coordinates [px, py, pr?] ints."""
-    if pt is None:
-        return None
+def panel_xf(crop, pw):
+    """Source -> panel transform of one crop as [x, y, s]: panel = (source - (x, y)) * s."""
     x, y, w, _ = crop
-    s = pw / float(w)
-    out = [int(round((pt[0] - x) * s)), int(round((pt[1] - y) * s))]
-    if len(pt) >= 3:
-        out.append(max(2, int(round(pt[2] * s))))
-    return out
+    return [int(x), int(y), round(pw / float(w), 5)]
 
 
 def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, should_stop=None,
                    ball_ref=None, ball_user=None):
     pw, ph = panel_size(panel_h)
-    rc, uc = compute_crops(ref), compute_crops(user)
+    rc, uc = compute_crops(ref, ball=ball_ref), compute_crops(user, ball=ball_user)
 
     # reference panels, JPEG-compressed in memory (they are revisited in arbitrary order)
     ref_jpg = []
@@ -131,9 +181,7 @@ def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, 
     writer = video_writer(out_path, pw * 2, ph, user.fps)
     cap = open_video(user.video_path)
     ref_k, user_k = [], []
-    ref_b, user_b = [], []
-    br_track = (ball_ref or {}).get("track") or {}
-    bu_track = (ball_user or {}).get("track") or {}
+    ref_xf, user_xf = [], []
     decoded = {}
     try:
         n = len(user)
@@ -151,28 +199,18 @@ def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, 
             writer.send(np.ascontiguousarray(np.hstack([decoded[j], _cut(fr, uc[i], pw, ph)])))
             ref_k.append(panel_kpts(ref.kp(j), rc[j], pw))
             user_k.append(panel_kpts(user.kp(i), uc[i], pw))
-            ref_b.append(panel_ball(br_track.get(j), rc[j], pw) if j in br_track else None)
-            user_b.append(panel_ball(bu_track.get(i), uc[i], pw) if i in bu_track else None)
+            ref_xf.append(panel_xf(rc[j], pw))
+            user_xf.append(panel_xf(uc[i], pw))
             if progress_cb and i % 5 == 0:
                 progress_cb(i / max(1, n))
     finally:
         cap.release()
         writer.close()
 
-    def _proj_arc(ball_info, crops):
-        if not ball_info or not ball_info.get("arc"):
-            return []
-        out = []
-        for fi, ax, ay in ball_info["arc"]:
-            idx = int(np.clip(fi, 0, len(crops) - 1))
-            px, py = panel_ball((ax, ay), crops[idx], pw)
-            out.append([int(fi), px, py])
-        return out
-
     ov = {"panel": [pw, ph], "fps": user.fps, "frames": len(user_k), "ref": ref_k, "user": user_k}
-    if any(ref_b) or any(user_b):
-        ov["ball_ref"] = ref_b
-        ov["ball_user"] = user_b
-        ov["arc_ref"] = _proj_arc(ball_ref, rc)
-        ov["arc_user"] = _proj_arc(ball_user, uc)
+    if ball_ref or ball_user:
+        # the ball geometry stays in source pixels (report["ball"]); every frame is drawn through
+        # that frame's own crop, so a trail never drifts when the crop moves
+        ov["xf_ref"] = ref_xf
+        ov["xf_user"] = user_xf
     return ov

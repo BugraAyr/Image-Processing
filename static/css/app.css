@@ -837,3 +837,18 @@ input[type="checkbox"][switch] { accent-color: var(--accent); margin: 0; flex: n
 /* overlay (semi-transparent) view: the video carries its own skeletons, legend and cue */
 .stage.blend > canvas, .stage.blend .tag, .stage.blend .divider { display: none; }
 .blend-err { margin: .4rem 0 0; padding: .4rem .7rem; border-radius: var(--radius); font-size: .85rem; background: rgba(214, 69, 65, .12); color: inherit; border: 1px solid rgba(214, 69, 65, .45); }
+/* Ball flight: one still per side, the whole arc framed with the shooter */
+.bf-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: .6rem .75rem .75rem; }
+.bf { margin: 0; display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.bf-img {
+  all: unset; box-sizing: border-box; cursor: pointer; display: block; border: 1px solid var(--line);
+  border-radius: 7px; overflow: hidden; background: var(--video); aspect-ratio: 3 / 4;
+}
+.bf-img svg { display: block; width: 100%; height: 100%; overflow: hidden; }
+@media (hover: hover) and (pointer: fine) { button.bf-img:hover { border-color: var(--accent); } }
+.bf-img:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bf-none { display: grid; place-items: center; cursor: default; color: #A3AEAB; font-size: .74rem; text-align: center; padding: .5rem; }
+.bf figcaption { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .35rem; font-size: .74rem; }
+.bf figcaption .swatch { margin-right: 0; }
+.bf-v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.bf figcaption .muted { flex-basis: 100%; font-size: .68rem; font-variant-numeric: tabular-nums; }

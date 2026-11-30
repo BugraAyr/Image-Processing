@@ -9,6 +9,7 @@ import { C, angleArc, angleOf, correction, frameClock, ghost, leanMark, pts, siz
 import { Plot } from '../chart.js';
 import { verdictClass } from './moves.js';
 
+const GUIDE_MAX = 3; // moments visited by the guided replay
 const swap = (id) => id.replace('left', '#').replace('right', 'left').replace('#', 'right');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ICON = {
@@ -44,7 +45,8 @@ export async function mount(root, [rid], signal) {
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
   let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null, cmpSeq = 0;
-  const hasBreakdown = (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || (R.key_moments || []).length > 0 || siblings.length > 0;
+  const hasBall = Boolean(R.ball?.ref?.arc || R.ball?.user?.arc);
+  const hasBreakdown = hasBall || (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || (R.key_moments || []).length > 0 || siblings.length > 0;
 
   const scoreCls = (v) => (v == null ? '' : v >= 70 ? 'ok' : v >= 50 ? 'warn' : 'bad');
   const sourceLabel = (src, filePath) => {
@@ -228,6 +230,45 @@ export async function mount(root, [rid], signal) {
   // ------------------------------------------------------------ layout
   // you / reference values as coloured numbers: the colours carry the words
   const pair = (u, r) => `<span class="pair"><b class="you">${int(u)}°</b><span class="vs">/</span><b class="ref">${int(r)}°</b></span>`;
+  // Static ball-flight figure: the full source frame at release, framed on the whole flight
+  // (b.view), with every detected centre, the fitted parabola and the release angle as SVG.
+  function flightFigure(who, b) {
+    const name = t(who === 'ref' ? 'legend.ref' : 'legend.you');
+    const sw = `<span class="swatch ${who === 'ref' ? 'ref' : 'you'}"></span>`;
+    if (!b?.arc?.length) return `<figure class="bf"><div class="bf-img bf-none">${t('results.ball_none')}</div><figcaption>${sw}<b>${name}</b></figcaption></figure>`;
+    const color = who === 'ref' ? C.ref : C.you;
+    const [W, H] = (who === 'ref' ? R.reference : R.user).size;
+    const [, , vw] = b.view, u = vw / 100;
+    const f = (v) => Math.round(v * 10) / 10;
+    const fit = b.arc.map(([, x, y], m) => `${m ? 'L' : 'M'}${f(x)} ${f(y)}`).join(' ');
+    const [bx, by] = [b.arc[0][1], b.arc[0][2]];
+    const [vx, vy] = b.launch, n = Math.hypot(vx, vy) || 1, dir = vx < 0 ? -1 : 1, L = 16 * u, ra = 7 * u;
+    const a1 = dir < 0 ? Math.PI : 0, a2 = Math.atan2(vy, vx);
+    let d = a2 - a1;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    const at = (a, r) => `${f(bx + Math.cos(a) * r)} ${f(by + Math.sin(a) * r)}`;
+    const mid = a1 + d / 2;
+    const [lx, ly] = [bx + Math.cos(mid) * (ra + 6 * u), by + Math.sin(mid) * (ra + 6 * u)];
+    // a user frame to jump to: the release itself, or for the reference the user frame matched to it
+    const seek = who === 'user' ? b.release_frame
+      : R.frames.ref_i.reduce((best, ri, k) => (Math.abs(ri - b.release_frame) < Math.abs(R.frames.ref_i[best] - b.release_frame) ? k : best), 0);
+    const line = (dd, w, extra = '') => `<path d="${dd}" fill="none" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" stroke-width="${w}" ${extra}/>`;
+    return `<figure class="bf">
+      <button type="button" class="bf-img" data-seek="${seek}" title="${t('pipe.ball.jump_release')}">
+        <svg viewBox="${b.view.join(' ')}" role="img" aria-label="${esc(`${name}: ${num(b.release_angle_deg, 1)}°`)}">
+          <image href="/api/results/${rid}/frame/${who === 'ref' ? 'reference' : 'user'}/${b.release_frame}.jpg" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/>
+          ${line(fit, 4, 'stroke="rgba(8,10,12,.7)"')}${line(fit, 1.75, `stroke="${color}"`)}
+          ${b.track.map(([, x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(1.15 * u)}" fill="${color}" stroke="rgba(8,10,12,.75)" stroke-width="${f(0.4 * u)}"/>`).join('')}
+          ${line(`M${f(bx)} ${f(by)} L${at(a1, L)}`, 1.5, `stroke="${color}" stroke-dasharray="4 4"`)}
+          ${line(`M${f(bx)} ${f(by)} L${f(bx + vx / n * L)} ${f(by + vy / n * L)}`, 1.75, `stroke="${color}"`)}
+          ${line(`M${at(a1, ra)} A${f(ra)} ${f(ra)} 0 0 ${d > 0 ? 1 : 0} ${at(a2, ra)}`, 1.75, `stroke="${color}"`)}
+          <text x="${f(lx)}" y="${f(ly)}" font-size="${f(4.6 * u)}" font-weight="650" text-anchor="middle" dominant-baseline="middle" fill="${color}" stroke="rgba(8,10,12,.85)" stroke-width="${f(0.9 * u)}" paint-order="stroke">${int(b.release_angle_deg)}°</text>
+        </svg>
+      </button>
+      <figcaption>${sw}<b>${name}</b><span class="bf-v">${num(b.release_angle_deg, 1)}°</span><span class="muted">R² ${num(b.fit_r2, 2)} · ${t('results.ball_points', { n: int(b.track.length) })}</span></figcaption>
+    </figure>`;
+  }
   function render() {
     const s = R.scores;
     const moveName = move ? (move.name[i18n.lang] || move.name.en) : '';
@@ -296,7 +337,7 @@ export async function mount(root, [rid], signal) {
           <div class="seg" id="speed" title="${t('results.speed')}">${[0.25, 0.5, 1].map((v) => `<button type="button" data-v="${v}">${num(v, v === 1 ? 0 : 2)}×</button>`).join('')}</div>
           <span class="spacer"></span>
           ${R.blend?.video ? `<div class="seg" id="vmode" role="group" aria-label="${t('results.view')}">${['side', 'blend'].map((m) => `<button type="button" data-view="${m}" aria-pressed="${(m === 'blend') === blendOn}">${t('results.view_' + m)}</button>`).join('')}</div>` : ''}
-          <div class="seg layers" role="group" aria-label="${t('results.layers')}" title="${t('results.layers')}">${ICON.eye}${['skeleton', 'angles', 'ghost'].map((l) => `<button type="button" data-layer="${l}" aria-pressed="${!!store.layers[l]}">${fx('layer.' + l)}</button>`).join('')}</div>
+          <div class="seg layers" role="group" aria-label="${t('results.layers')}" title="${t('results.layers')}">${ICON.eye}${['skeleton', 'angles', 'ghost', ...(hasBall ? ['ball'] : [])].map((l) => `<button type="button" data-layer="${l}" aria-pressed="${!!store.layers[l]}">${fx('layer.' + l)}</button>`).join('')}</div>
         </div>
         ${R.blend && !R.blend.video ? `<p class="blend-err" role="alert">${t('results.blend_failed')}${R.blend.error ? ` (${esc(R.blend.error)})` : ''}</p>` : ''}
         ${R.blend?.video && R.blend.align && R.blend.align.none ? `<p class="blend-err" role="status">${t('results.blend_noalign')}</p>` : ''}
@@ -371,6 +412,11 @@ export async function mount(root, [rid], signal) {
               <span class="km-t">${num(km.user_i / fps, 1)} s</span>
             </button>`).join('')}
           </div>
+        </section>` : ''}
+        ${hasBall ? `
+        <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
+          <div class="panel-h"><h2>${t('results.ball_flight')}</h2><span class="muted">${t('results.ball_flight_hint')}</span></div>
+          <div class="bf-row">${flightFigure('ref', R.ball.ref)}${flightFigure('user', R.ball.user)}</div>
         </section>` : ''}
         ${(R.biomechanics || []).length ? `
         <section class="panel" data-tab="breakdown" ${sideTab !== 'breakdown' ? 'hidden' : ''}>
@@ -565,14 +611,18 @@ export async function mount(root, [rid], signal) {
     seekFrame(lo);
   }
 
-  // Guided replay: approach each moment slowly, stop on it, say the correction.
+  // Guided replay: approach each moment slowly, stop on it, say the correction. Only the
+  // GUIDE_MAX largest differences are visited (in time order), so it fits a short presentation
+  // slot; the full list stays clickable and N / P still step through every moment.
   async function startGuide() {
     if (!R.events.length) return;
     setSideTab('details');
     const token = (guide = { stop: false });
     paintGuide();
+    const tour = guideTour();
     await say('replay.start');
-    for (let k = 0; k < R.events.length && !token.stop; k++) {
+    for (const k of tour) {
+      if (token.stop) break;
       const e = R.events[k];
       eventIdx = k;
       el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === k)));
@@ -587,9 +637,15 @@ export async function mount(root, [rid], signal) {
       await say(`cue.${e.id}.${e.dir}`);
       await new Promise((r) => setTimeout(r, store.sound === 'voice' ? 900 : 2200));
     }
-    if (!token.stop) say('replay.end');
+    // "that's all of them" would be untrue when the tour skipped smaller moments
+    if (!token.stop && tour.length === R.events.length) say('replay.end');
     vid.playbackRate = speed;
     if (guide === token) stopGuide(true);
+  }
+  function guideTour() {
+    const rank = R.events.map((e, k) => ({ k, bad: e.severity === 'bad' ? 1 : 0, err: e.err || 0 }))
+      .sort((a, b) => b.bad - a.bad || b.err - a.err);
+    return rank.slice(0, GUIDE_MAX).map((r) => r.k).sort((a, b) => a - b);
   }
   function stopGuide(done = false) {
     if (!guide) return;
@@ -677,38 +733,55 @@ export async function mount(root, [rid], signal) {
       skeleton(g, L, { color: C.ref, width: 3, scale: sc });
       skeleton(g, Rr, { color: C.you, width: 3, scale: sc, status });
     }
-    // Basketball release arc & live ball marker (classical IP + pose fusion), clipped to each panel
-    const drawBall = (arc, ballPt, meta, curIdx, panelX, color) => {
+    // Basketball flight (classical IP + pose fusion). Geometry is in source pixels and drawn through
+    // this frame's crop (xf), so the trail stays put while the crop moves; clipped to each panel.
+    if (store.layers.ball && (ov.xf_ref || ov.xf_user)) {
+      const ri = R.frames.ref_i;
+      let held = 0;  // DTW holds the reference on one frame: a still ball there would hang in mid-air
+      while (i - held > 0 && ri[i - held - 1] === ri[i]) held++;
+      drawFlight(g, R.ball?.ref, ov.xf_ref?.[i], ri[i], held <= Math.round(0.15 * fps), ox, C.ref);
+      drawFlight(g, R.ball?.user, ov.xf_user?.[i], i, true, ox + pw * k, C.you);
+    }
+    function drawFlight(g, b, xf, curIdx, live, panelX, color) {
+      if (!b?.arc?.length || !xf || curIdx < b.release_frame) return;
+      const [cx, cy, s] = xf;
+      const P = (x, y) => [panelX + (x - cx) * s * k, oy + (y - cy) * s * k];
       g.save();
       g.beginPath(); g.rect(panelX, oy, pw * k, ph * k); g.clip();
-      if (arc?.length >= 2) {
-        const vis = arc.filter(([fi]) => fi <= curIdx);
-        if (vis.length >= 2) {
-          g.strokeStyle = color; g.lineWidth = 3 * sc; g.setLineDash([7 * sc, 5 * sc]);
-          g.beginPath();
-          vis.forEach(([, px, py], m) => (m ? g.lineTo(panelX + px * k, oy + py * k) : g.moveTo(panelX + px * k, oy + py * k)));
-          g.stroke(); g.setLineDash([]);
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      // fitted parabola up to now: thin line over a dark halo
+      const fit = b.arc.filter(([f]) => f <= curIdx).map(([, x, y]) => P(x, y));
+      if (fit.length >= 2) {
+        for (const [st, lw] of [[C.halo, 4], [color, 1.75]]) {
+          g.strokeStyle = st; g.lineWidth = lw * sc;
+          g.beginPath(); fit.forEach(([x, y], m) => (m ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
         }
       }
-      if (ballPt) {
-        const [bx, by, br] = ballPt;
-        g.strokeStyle = color; g.lineWidth = 2.5 * sc;
-        g.beginPath(); g.arc(panelX + bx * k, oy + by * k, Math.max(6, br * k), 0, Math.PI * 2); g.stroke();
+      // measured ball centres
+      for (const [f, x, y] of b.track) {
+        if (f > curIdx) break;
+        const [px, py] = P(x, y);
+        g.fillStyle = C.halo; g.beginPath(); g.arc(px, py, 4.5 * sc, 0, 7); g.fill();
+        g.fillStyle = color; g.beginPath(); g.arc(px, py, 3 * sc, 0, 7); g.fill();
       }
-      if (meta?.release_angle_deg != null && meta.release_frame != null && curIdx >= meta.release_frame - 4) {
-        const txt = `↗ ${num(meta.release_angle_deg, 1)}°`;
-        g.font = `700 ${13 * sc}px system-ui, sans-serif`;
-        const tw = g.measureText(txt).width + 14 * sc, th = 22 * sc;
-        const bx = panelX + pw * k - tw - 10 * sc, by = oy + 10 * sc;
-        g.fillStyle = 'rgba(16,20,23,.82)'; g.beginPath(); g.roundRect(bx, by, tw, th, 6 * sc); g.fill();
-        g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(txt, bx + tw / 2, by + th / 2);
+      // the ball now: one radius for the whole flight, so the ring does not pulse
+      const now = live && curIdx <= b.end_frame && b.track.find(([f]) => f === curIdx);
+      if (now) {
+        const [px, py] = P(now[1], now[2]), rr = Math.max(5 * sc, b.r * s * k);
+        g.strokeStyle = C.halo; g.lineWidth = 5 * sc; g.beginPath(); g.arc(px, py, rr, 0, 7); g.stroke();
+        g.strokeStyle = color; g.lineWidth = 2.5 * sc; g.beginPath(); g.arc(px, py, rr, 0, 7); g.stroke();
       }
+      // release angle at the release point: horizontal guide (in the throw direction) and launch tangent
+      const B = P(b.arc[0][1], b.arc[0][2]);
+      const [vx, vy] = b.launch, n = Math.hypot(vx, vy) || 1, dir = vx < 0 ? -1 : 1, L = 46 * sc;
+      const A = [B[0] + dir * L, B[1]], T = [B[0] + vx / n * L, B[1] + vy / n * L];
+      g.strokeStyle = C.halo; g.lineWidth = 4 * sc;
+      g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.lineTo(...T); g.stroke();
+      g.strokeStyle = color; g.lineWidth = 1.75 * sc;
+      g.setLineDash([4 * sc, 4 * sc]); g.beginPath(); g.moveTo(...B); g.lineTo(...A); g.stroke();
+      g.setLineDash([]); g.beginPath(); g.moveTo(...B); g.lineTo(...T); g.stroke();
       g.restore();
-    };
-    if (ov.ball_ref || ov.ball_user || R.ball?.ref || R.ball?.user) {
-      drawBall(ov.arc_ref, ov.ball_ref?.[i], R.ball?.ref, R.frames.ref_i[i], ox, C.ref);
-      drawBall(ov.arc_user, ov.ball_user?.[i], R.ball?.user, i, ox + pw * k, C.you);
+      angleArc(g, A, B, T, `${int(b.release_angle_deg)}°`, { color, scale: sc });
     }
     // the current moment of difference, if the playhead is inside one
     const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i);

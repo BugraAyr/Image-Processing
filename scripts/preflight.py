@@ -24,6 +24,7 @@ from core.pose_detector import MODEL_FILES
 
 REQUIRED_MOVES = ("jump-shot", "set-shot")
 MIN_MODEL_BYTES = 1_000_000  # reject 0-byte or truncated stubs
+MAX_DEMO_RUNS = 5  # more than this and the backup result is hard to find under "Recent analyses"
 
 
 def _check_model(path):
@@ -135,6 +136,11 @@ def run_preflight(root=ROOT, check_camera=False):
         mb = _dir_size_mb(rdir)
         legacy = [f for f in os.listdir(rdir) if os.path.isfile(os.path.join(rdir, f)) and not f.startswith(".")]
         check("Results folder size", mb < 250, f"{mb:.1f} MB", warn_only=True)
+        runs = [f for f in os.listdir(rdir) if os.path.isfile(os.path.join(rdir, f, "report.json"))]
+        check("Recent analyses list", len(runs) <= MAX_DEMO_RUNS,
+              f"{len(runs)} saved runs" + ("" if len(runs) <= MAX_DEMO_RUNS
+                                           else " — delete test runs with × so the backup is easy to find"),
+              warn_only=True)
         if legacy:
             check("Legacy flat files in results/", False, f"{len(legacy)} old pre-v4 files", warn_only=True)
 

@@ -1,8 +1,8 @@
 // Settings that survive a reload, plus a tiny change notifier.
 const KEY = 'hareketkocu.v4';
 const defaults = {
-  lang: 'tr', sound: 'voice', strictness: 'normal', camera: '', reps: 2, speed: 1, tone: true,
-  layers: { skeleton: true, angles: true, ghost: false }, move: null, result: null,
+  lang: 'tr', sound: 'voice', strictness: 'normal', camera: '', reps: 1, speed: 1, tone: true,
+  layers: { skeleton: true, angles: true, ghost: false, ball: true }, move: null, result: null,
 };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { saved = {}; }
