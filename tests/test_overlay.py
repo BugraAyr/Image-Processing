@@ -47,6 +47,11 @@ def test_similarity_recovers_known_transform_even_with_one_outlier():
     assert M2 is not None and np.allclose(M2, T, atol=0.05)
 
 
+def test_cue_message_is_turkish_with_joint_name():
+    from core.overlay import cue_message
+    assert cue_message({"id": "right_knee", "dir": "low"}) == "Sağ diz: Sağ dizini biraz düzleştir"
+
+
 def test_similarity_needs_reliable_anchors():
     user, ref = _body(1), _body(2)
     assert estimate_similarity(None, ref) is None
@@ -105,6 +110,7 @@ def test_delete_removes_overlay_and_http_smoke(blend_result, monkeypatch, tmp_pa
     assert c.get(f"/api/results/{r['id']}").get_json()["blend"]["video"] == r["blend"]["video"]
     m = c.get(f"/media/results/{r['id']}/overlay.mp4", headers={"Range": "bytes=0-99"})
     assert m.status_code in (200, 206) and m.mimetype == "video/mp4"
+    m.close()                                            # Windows: the open file handle would block the delete
     assert (work / r["id"] / "overlay.mp4").exists()
     assert c.delete(f"/api/results/{r['id']}").status_code == 200
     assert not (work / r["id"]).exists()
@@ -126,16 +132,17 @@ def test_overlay_failure_does_not_fail_analysis_and_removes_partial_file(tmp_pat
 
 
 @need
-def test_overlay_cancel_propagates(tmp_path):
-    from core.analysis import analyze
+def test_overlay_cancel_propagates(tmp_path, monkeypatch):
+    import core.analysis as an
     from core.motion import Cancelled
-    calls = {"n": 0}
+    state = {"on": False}
 
-    def stop():                      # let detection/alignment run, cancel only once rendering has started
-        calls["n"] += 1
-        return calls["n"] > 400
+    def fake_aligned(*a, **k):       # the side-by-side render is skipped; cancel arrives during the overlay render
+        state["on"] = True
+        return {}
+    monkeypatch.setattr(an, "render_aligned", fake_aligned)
     with pytest.raises(Cancelled):
-        analyze(REF, ATT, str(tmp_path), CACHE, render_video=True, should_stop=stop)
+        an.analyze(REF, ATT, str(tmp_path), CACHE, render_video=True, should_stop=lambda: state["on"])
     assert not any(os.scandir(tmp_path))
 
 

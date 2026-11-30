@@ -110,7 +110,8 @@ def tr_texts():
     if _TR is None:
         try:
             with open(os.path.join(ROOT, "static", "i18n", "tr.json"), encoding="utf-8") as f:
-                _TR = json.load(f)
+                raw = json.load(f)
+            _TR = {k: v for sect in raw.values() if isinstance(sect, dict) for k, v in sect.items()}
         except (OSError, ValueError):
             _TR = {}
     return _TR
