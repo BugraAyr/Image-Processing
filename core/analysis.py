@@ -466,9 +466,13 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     def _ball_meta(binfo):
         if not binfo:
             return None
+        # source-pixel geometry: the browser projects it through the current panel crop (overlay xf_*)
         return {"detected": True, "n_tracked": binfo["n_tracked"],
-                "release_frame": binfo["release_frame"], "release_angle_deg": binfo["release_angle_deg"],
-                "fit_r2": binfo["fit_r2"]}
+                "release_frame": binfo["release_frame"], "end_frame": binfo["end_frame"],
+                "release_angle_deg": binfo["release_angle_deg"], "fit_r2": binfo["fit_r2"],
+                "launch": binfo["launch"], "r": binfo["r"], "view": binfo["view"],
+                "track": [[int(f), v[0], v[1]] for f, v in sorted(binfo["track"].items())],
+                "arc": binfo["arc"]}
 
     report = {
         "id": rid, "created": time.time(), "move": move_id, "source": source,

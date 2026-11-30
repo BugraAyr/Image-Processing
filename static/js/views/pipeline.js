@@ -398,7 +398,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
         });
       });
       if (meta?.release_angle_deg != null) {
-        label(g, `↗ ${num(meta.release_angle_deg, 1)}°  (R²=${num(meta.fit_r2, 2)})`,
+        label(g, `${meta.launch?.[0] < 0 ? '↖' : '↗'} ${num(meta.release_angle_deg, 1)}°  (R²=${num(meta.fit_r2, 2)})`,
           f.x + f.w - 8 * dpr, f.y + f.h - 14 * dpr, { scale: dpr, size: 11, align: 'right', color: C.ok });
       }
     };
