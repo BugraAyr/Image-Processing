@@ -8,7 +8,9 @@ import threading
 from collections import OrderedDict
 
 import cv2
+import numpy as np
 
+from core.ball import inspect_ball_frame
 from core.features import FEATURES, MIN_CONF, compute_features
 from core.io_utils import open_video
 from core.pose_detector import KP, PoseDetector, letterbox
@@ -66,12 +68,29 @@ class Inspector:
             pts = [KP[p] for p in f["points"]]
             feats.append({"id": f["id"], "value": None if vals[n] != vals[n] else round(float(vals[n]), 1),
                           "points": pts, "kind": f["kind"]})
+        ball_meta, _, _ = inspect_ball_frame(frame, k)
         return {"size": [w, h], "letterbox": lb, "trace": info, "min_conf": MIN_CONF,
                 "kpts": None if k is None else [[round(float(x), 1), round(float(y), 1), round(float(c), 3)]
                                                 for x, y, c in k],
-                "features": feats, "mirrored": bool(mirrored)}
+                "features": feats, "mirrored": bool(mirrored), "ball": ball_meta}
 
     @staticmethod
     def network_input(path, i):
         img, _ = letterbox(read_frame(path, i))
         return img
+
+    @staticmethod
+    def ball_mask(path, i, kind="hsv"):
+        """Render classical IP intermediate mask (HSV threshold or Morphological Open+Close) over dimmed frame."""
+        frame = read_frame(path, i)
+        _, hsv_mask, morph_mask = inspect_ball_frame(frame)
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        bg = cv2.cvtColor((gray.astype(np.float32) * 0.24).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+        if kind == "hsv":
+            bg[hsv_mask > 0] = (48, 123, 224)  # warm orange (#E07B30 in BGR)
+            return bg
+        # morph: show surviving pixels in emerald (#3FB57A), denoised pixels in faint red
+        removed = (hsv_mask > 0) & (morph_mask == 0)
+        bg[removed] = (74, 86, 170)
+        bg[morph_mask > 0] = (122, 181, 63)
+        return bg

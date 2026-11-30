@@ -88,9 +88,18 @@ def test_live_session_records_and_caches(tmp_path):
 def test_http_api(tmp_path, monkeypatch):
     import app as web
     monkeypatch.setattr(web, "RESULTS", str(tmp_path))
+    thumbs_dir = tmp_path / "thumbs"
+    thumbs_dir.mkdir()
+    monkeypatch.setattr(web, "THUMBS", str(thumbs_dir))
     c = web.app.test_client()
     moves = c.get("/api/moves").get_json()
     assert {m["id"] for m in moves} >= {"set-shot"}
+    ref_thumb = c.get("/api/moves/set-shot/thumb.jpg")
+    assert ref_thumb.status_code == 200 and ref_thumb.mimetype == "image/jpeg" and len(ref_thumb.data) > 500
+    att_thumb = c.get("/api/moves/set-shot/thumb.jpg?attempt=bundled:attempts/next-shot.mp4")
+    assert att_thumb.status_code == 200 and att_thumb.mimetype == "image/jpeg" and len(att_thumb.data) > 500
+    assert c.get("/api/moves/nope/thumb.jpg").status_code == 404
+    assert c.get("/api/moves/set-shot/thumb.jpg?attempt=bundled:../../app.py").status_code == 404
     cfg = c.get("/api/config").get_json()
     assert len(cfg["features"]) == 9 and set(cfg["tolerances"]) == {"easy", "normal", "hard"}
     mo = c.get("/api/moves/set-shot/motion").get_json()

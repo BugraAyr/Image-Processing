@@ -56,4 +56,5 @@ export function applyStatic(root = document) {
     if (el.hasAttribute('data-fx')) el.innerHTML = fx(el.dataset.t, undefined, el.dataset.n ? `<span class="n">${el.dataset.n}</span>` : ''); else el.textContent = t(el.dataset.t);
   });
   root.querySelectorAll('[data-t-title]').forEach((el) => { el.title = t(el.dataset.tTitle); });
+  root.querySelectorAll('[data-t-label]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.tLabel)); });
 }

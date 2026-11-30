@@ -8,7 +8,7 @@ import { go, toast } from '../main.js';
 import { C, FONT, PAIRS, angleArc, fit, leanMark, sizeCanvas, skeleton, label } from '../draw.js';
 import { Plot, legend } from '../chart.js';
 
-const STAGES = 8;
+const STAGES = 9;
 
 export async function mount(root, [rid, stageArg, frameArg], signal) {
   rid = rid || store.result;
@@ -24,13 +24,13 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   const cfg = await getConfig();
   if (stale()) return {};
   const fps = R.user.fps, N = R.user.frames;
-  const worst = R.events.length ? [...R.events].sort((a, b) => b.err - a.err)[0].peak_i : R.reps[0]?.start_i ?? 0;
+  const worst = R.events.length ? R.events.toSorted((a, b) => b.err - a.err)[0].peak_i : R.reps[0]?.start_i ?? 0;
   let stage = Math.min(STAGES, Math.max(1, +stageArg || 1));
   let fi = Number.isFinite(+frameArg) && frameArg !== undefined ? Math.max(0, Math.min(N - 1, +frameArg)) : worst;
   let who = 'user', selJoint = R.events[0]?.id || R.joints[0]?.id || 'right_knee';
   const cache = new Map(), imgs = new Map();
-  let insp = null, loadingFor = null, dtwHeatmap = null, showLinear = true;
-  let smoothWin = 0.1, simStrict = R.strictness || 'normal';
+  let insp = null, loadingFor = null, dtwHeatmap = null, showLinear = true, dtwBox = null;
+  let smoothWin = 0.1, simStrict = R.strictness || 'normal', ballView = 'grid';
 
   el.innerHTML = `
     <nav class="panel steps-nav" id="nav"></nav>
@@ -43,10 +43,10 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
       <div class="seg who" id="who"><button data-v="user"></button><button data-v="reference"></button></div>
       <div class="scrub"><canvas id="scrub"></canvas></div>
       <div class="grp">
-        <button class="icon-btn" data-d="-1" title="←">‹</button>
-        <button class="icon-btn" data-d="1" title="→">›</button>
-        <button class="btn" id="worstBtn"></button>
-        <button class="btn" id="savePngBtn"></button>
+        <button type="button" class="icon-btn" data-d="-1" title="←" aria-label="${t('key.arrows')} (←)">‹</button>
+        <button type="button" class="icon-btn" data-d="1" title="→" aria-label="${t('key.arrows')} (→)">›</button>
+        <button type="button" class="btn" id="worstBtn"></button>
+        <button type="button" class="btn" id="savePngBtn"></button>
       </div>
     </div>`;
   const $ = (s) => el.querySelector(s);
@@ -99,7 +99,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   // ------------------------------------------------------------ chrome
   // The chain reads left to right across the top: what happens to one image, to the signal over time,
   // then the comparison. Group labels sit over their stages; the line fills up to the current stage.
-  const GROUPS = [['image', [1, 2, 3, 4]], ['signal', [5, 6]], ['compare', [7, 8]]];
+  const GROUPS = [['image', [1, 2, 3, 4]], ['signal', [5, 6]], ['compare', [7, 8]], ['classical', [9]]];
   function paintChrome() {
     $('#nav').setAttribute('aria-label', t('pipe.title'));
     el.querySelectorAll('#who button').forEach((b) => {
@@ -107,10 +107,10 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
       b.setAttribute('aria-pressed', String(b.dataset.v === who));
     });
     $('#nav').innerHTML = `<ol class="stepper">${GROUPS.map(([g, ids]) => `<li class="grp-h" aria-hidden="true" style="grid-column:${ids[0]} / span ${ids.length}">${fx('pipe.group.' + g)}</li>`).join('')}${GROUPS.flatMap(([, ids]) => ids).map((k) => `
-      <li class="st ${k < stage ? 'done' : ''} ${k === 8 ? 'end' : ''}" style="grid-column:${k}"><button data-s="${k}" ${stage === k ? 'aria-current="step"' : ''}><span class="n">${k}</span><span class="nm">${t('pipe.s' + k)}</span></button></li>`).join('')}${
+      <li class="st ${k < stage ? 'done' : ''} ${k === STAGES ? 'end' : ''}" style="grid-column:${k}"><button data-s="${k}" ${stage === k ? 'aria-current="step"' : ''}><span class="n">${k}</span><span class="nm">${t('pipe.s' + k)}</span></button></li>`).join('')}${
       // an invisible row holding every language's label in bold: columns keep one width in all languages,
       // the visible label sits flush with its line
-      [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `<li class="sizer" aria-hidden="true" style="grid-column:${k}"><span class="n">${k}</span><span class="nm">${LANGS.map((l) => `<span>${tIn(l, 'pipe.s' + k)}</span>`).join('')}</span></li>`).join('')}</ol>`;
+      Array.from({ length: STAGES }, (_, idx) => idx + 1).map((k) => `<li class="sizer" aria-hidden="true" style="grid-column:${k}"><span class="n">${k}</span><span class="nm">${LANGS.map((l) => `<span>${tIn(l, 'pipe.s' + k)}</span>`).join('')}</span></li>`).join('')}</ol>`;
     el.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => setStage(+b.dataset.s)));
     $('#flabel').textContent = `${t('pipe.frame')} ${int(frameIdx())}, ${num(frameIdx() / srcFps(), 2)} s`;
     $('#worstBtn').innerHTML = fx('pipe.worst');
@@ -133,7 +133,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     const tr = insp?.trace;
     const desc = {
       1: t('pipe.d1', { w, h }), 2: t('pipe.d2', { size: 640 }), 3: t('pipe.d3'), 4: t('pipe.d4', { thr: num(0.35, 2) }),
-      5: t('pipe.d5'), 6: t('pipe.d6'), 7: t('pipe.d7'), 8: t('pipe.d8'),
+      5: t('pipe.d5'), 6: t('pipe.d6'), 7: t('pipe.d7'), 8: t('pipe.d8'), 9: t('pipe.d9'),
     }[stage];
     let body = '';
     if (stage === 1) {
@@ -148,7 +148,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
         [t('pipe.k.first_pass'), tr ? `${num(tr.ms.first_pass, 1)} ms` : '–']]) + `<p class="note">${t('pipe.measured')}</p>`;
     } else if (stage === 3 && insp) {
       body = `<div class="math">s = 10 · area + conf̄ − 3 · d</div>` + (tr?.candidates?.length ? `
-        <table class="data"><thead><tr><th>#</th><th class="n">${t('pipe.col.area')}</th><th class="n">${t('pipe.col.conf')}</th><th class="n">${t('pipe.col.dist')}</th><th class="n">${t('pipe.col.score')}</th></tr></thead>
+        <table class="data"><thead><tr><th scope="col">#</th><th scope="col" class="n">${t('pipe.col.area')}</th><th scope="col" class="n">${t('pipe.col.conf')}</th><th scope="col" class="n">${t('pipe.col.dist')}</th><th scope="col" class="n">${t('pipe.col.score')}</th></tr></thead>
         <tbody>${tr.candidates.map((c, k) => `<tr${k === tr.chosen ? ' class="sel"' : ''}><td>${k + 1}${k === tr.chosen ? ` (${t('pipe.chosen')})` : ''}</td>
           <td class="n">${num(c.area, 3)}</td><td class="n">${num(c.mean_conf, 2)}</td><td class="n">${num(c.dist, 3)}</td><td class="n">${num(c.score, 3)}</td></tr>`).join('')}</tbody></table>` : `<p class="note">${t('pipe.no_person')}</p>`)
         + kv([[t('pipe.k.candidates'), tr?.candidates?.length ?? 0], [t('pipe.k.first_pass'), tr ? `${num(tr.ms.first_pass, 1)} ms` : '–']]);
@@ -165,7 +165,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
         [t('pipe.k.swap'), tr?.swap_fixed ? t('pipe.applied') : t('pipe.not_needed')], [t('pipe.k.total'), tr ? `${num(tr.ms.total, 1)} ms` : '–']]);
     } else if (stage === 5 && insp) {
       body = `<div class="math">θ = arccos( BA · BC / |BA| |BC| )</div>
-        <table class="data"><thead><tr><th>${t('pipe.k.joint')}</th><th class="n">θ</th></tr></thead>
+        <table class="data"><thead><tr><th scope="col">${t('pipe.k.joint')}</th><th scope="col" class="n">θ</th></tr></thead>
         <tbody>${insp.features.map((f) => `<tr><td>${joint(f.id)}</td><td class="n">${f.value == null ? '–' : num(f.value, 1) + '°'}</td></tr>`).join('')}</tbody></table>`;
     } else if (stage === 6) {
       const s = R.series.find((x) => x.id === selJoint);
@@ -201,15 +201,44 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
       body = `<div class="pipe-ctrl"><span class="k">${t('settings.strictness')}</span><div class="seg">${['easy', 'normal', 'hard'].map((lvl) => `<button type="button" data-strict="${lvl}" aria-pressed="${lvl === simStrict}">${t('strict.' + lvl)}</button>`).join('')}</div></div>`
         + `<div class="math">s<sub>j</sub> = clip( 1 − (|Δ<sub>j</sub>| − ${tol.ok}) / (${tol.zero} − ${tol.ok}), 0, 1 )<br>
         S = 100 · ( 1 − √( Σ w<sub>j</sub>(1 − s<sub>j</sub>)² / Σ w<sub>j</sub> ) )</div>
-        <table class="data"><thead><tr><th>${t('pipe.k.joint')}</th><th class="n you">${t('pipe.col.user')}</th><th class="n ref">${t('pipe.col.ref')}</th><th class="n">${t('pipe.col.delta')}</th><th class="n">s</th><th class="n">w</th></tr></thead>
+        <table class="data"><thead><tr><th scope="col">${t('pipe.k.joint')}</th><th scope="col" class="n you">${t('pipe.col.user')}</th><th scope="col" class="n ref">${t('pipe.col.ref')}</th><th scope="col" class="n">${t('pipe.col.delta')}</th><th scope="col" class="n">s</th><th scope="col" class="n">w</th></tr></thead>
         <tbody>${sc.rows.map((r) => `<tr><td>${joint(r.id)}</td><td class="n you">${num(r.u, 0)}°</td><td class="n ref">${num(r.r, 0)}°</td><td class="n">${num(r.d, 1)}</td><td class="n">${num(r.s, 2)}</td><td class="n">${num(r.w, 1)}</td></tr>`).join('')}</tbody></table>`
         + kv([[t('pipe.k.frame_score'), sc.score == null ? '–' : num(sc.score, 1)], [t('pipe.k.overall'), num(R.scores.overall, 1)]]);
+    } else if (stage === 9) {
+      const bm = insp?.ball;
+      const meta = who === 'user' ? R.ball?.user : R.ball?.ref;
+      const cands = bm?.candidates || [];
+      const drop = bm && bm.hsv_pixels > 0 ? Math.round((1 - bm.morph_pixels / bm.hsv_pixels) * 100) : null;
+      body = `<div class="pipe-ctrl"><div class="seg">${['grid', 'hsv', 'morph', 'contours'].map((v) =>
+        `<button type="button" data-bview="${v}" aria-pressed="${v === ballView}">${t('pipe.ball.' + v)}</button>`).join('')}</div></div>`
+        + (meta?.release_frame != null ? `<div><button type="button" class="btn small" id="jumpReleaseBtn">${t('pipe.ball.jump_release')} (#${int(meta.release_frame)})</button></div>` : '')
+        + `<div class="math">C = 4πA / P² ≥ 0.36 · Fill = A / πr² ≥ 0.40<br>y(t) = a·t² + b·t + c · θ = atan2(−b, |v<sub>x</sub>|)</div>`
+        + kv([
+          bm && [t('pipe.k.hsv_px'), `${int(bm.hsv_pixels)} → ${int(bm.morph_pixels)}${drop != null ? ` (${drop >= 0 ? '−' : '+'}${Math.abs(drop)}%)` : ''}`],
+          bm && [t('pipe.k.r_band'), `${num(bm.r_min, 0)}–${num(bm.r_max, 0)} px`],
+          meta?.release_angle_deg != null && [t('pipe.k.release_angle'), `${num(meta.release_angle_deg, 1)}°`],
+          meta?.fit_r2 != null && [t('pipe.k.fit_r2'), num(meta.fit_r2, 3)],
+          meta?.n_tracked != null && [t('pipe.k.ball_tracked'), int(meta.n_tracked)],
+        ])
+        + (cands.length ? `<table class="data"><thead><tr><th scope="col">#</th><th scope="col" class="n">${t('pipe.col.radius')}</th><th scope="col" class="n">${t('pipe.col.circ')}</th><th scope="col" class="n">${t('pipe.col.fill')}</th><th scope="col" class="n">${t('pipe.col.score')}</th></tr></thead>
+          <tbody>${cands.map((c, k) => `<tr${k === 0 ? ' class="sel"' : ''}><td>${k + 1}</td><td class="n">${num(c.r, 1)}</td><td class="n">${num(c.circularity, 2)}</td><td class="n">${num(c.fill, 2)}</td><td class="n">${num(c.score, 2)}</td></tr>`).join('')}</tbody></table>`
+          : `<p class="note">${t('pipe.ball.no_cands')}</p>`);
     }
-    n.innerHTML = `<h2>${stage}. ${t('pipe.s' + stage)}</h2><p>${desc}</p>${body}`;
+    n.innerHTML = `<h2>${stage}. ${t('pipe.s' + stage)}</h2><div class="method-tag">${t('pipe.m' + stage)}</div><p>${desc}</p>${body}`;
     n.querySelectorAll('[data-j]').forEach((b) => b.addEventListener('click', () => { selJoint = b.dataset.j; paintAll(); }));
     n.querySelector('[data-lin-toggle]')?.addEventListener('click', () => { showLinear = !showLinear; paintAll(); });
     n.querySelector('#winSlider')?.addEventListener('input', (e) => { smoothWin = +e.target.value; paintAll(); });
     n.querySelectorAll('[data-strict]').forEach((b) => b.addEventListener('click', () => { simStrict = b.dataset.strict; paintAll(); }));
+    n.querySelectorAll('[data-bview]').forEach((b) => b.addEventListener('click', () => { ballView = b.dataset.bview; paintAll(); }));
+    n.querySelector('#jumpReleaseBtn')?.addEventListener('click', () => {
+      const meta = who === 'user' ? R.ball?.user : R.ball?.ref;
+      if (meta?.release_frame == null) return;
+      if (who === 'user') return setFrame(meta.release_frame);
+      // For reference, jump to the user frame matched closest to the reference release frame
+      let bestI = 0, bestD = 1e9;
+      R.frames.ref_i.forEach((ri, idx) => { const d = Math.abs(ri - meta.release_frame); if (d < bestD) { bestD = d; bestI = idx; } });
+      setFrame(bestI);
+    });
   }
 
   function smoothedSeries(s) {
@@ -248,8 +277,9 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
   // ------------------------------------------------------------ figures
   function paintFigure() {
     const canvas = $('#fig');
-    const light = stage >= 6;
+    const light = stage >= 6 && stage <= 8;
     $('#figWrap').className = `canvas-wrap ${light ? 'light' : 'dark'}`;
+    canvas.style.cursor = stage === 7 ? 'crosshair' : '';
     const { g, w, h, dpr } = sizeCanvas(canvas);
     g.fillStyle = light ? '#FFFFFF' : C.plate; g.fillRect(0, 0, w, h);
     const i = frameIdx();
@@ -343,6 +373,67 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
       dtwFigure(g, w, h, dpr);
     } else if (stage === 8) {
       similarityFigure(canvas);
+    } else if (stage === 9) {
+      ballFigure(g, w, h, dpr, i, sw, sh);
+    }
+  }
+
+  function ballFigure(g, w, h, dpr, i, sw, sh) {
+    const orig = image('frame', i);
+    const hsvIm = image('ball-mask/hsv', i);
+    const morphIm = image('ball-mask/morph', i);
+    const cands = insp?.ball?.candidates || [];
+    const meta = who === 'user' ? R.ball?.user : R.ball?.ref;
+    const drawContours = (f) => {
+      cands.forEach((c, k) => {
+        const [cx, cy] = f.map(c.x, c.y);
+        const cr = Math.max(6 * dpr, c.r * f.s);
+        g.save();
+        g.strokeStyle = k === 0 ? C.ok : C.warn;
+        g.lineWidth = (k === 0 ? 3 : 1.8) * dpr;
+        g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.stroke();
+        g.restore();
+        label(g, `#${k + 1} C=${num(c.circularity, 2)}`, cx, cy - cr - 10 * dpr, {
+          scale: dpr, size: 10.5, color: k === 0 ? C.ok : C.warn,
+        });
+      });
+      if (meta?.release_angle_deg != null) {
+        label(g, `↗ ${num(meta.release_angle_deg, 1)}°  (R²=${num(meta.fit_r2, 2)})`,
+          f.x + f.w - 8 * dpr, f.y + f.h - 14 * dpr, { scale: dpr, size: 11, align: 'right', color: C.ok });
+      }
+    };
+    const pad = 16 * dpr;
+    if (ballView !== 'grid') {
+      const src = ballView === 'hsv' ? hsvIm : ballView === 'morph' ? morphIm : orig;
+      const f = fit(g, src, 0, 0, sw, sh, pad, pad, w - 2 * pad, h - 2 * pad);
+      if (ballView === 'contours') {
+        g.fillStyle = 'rgba(16,20,23,.45)'; g.fillRect(f.x, f.y, f.w, f.h);
+        drawContours(f);
+      }
+      const capKey = ballView === 'hsv' ? 'pipe.ball.p2' : ballView === 'morph' ? 'pipe.ball.p3' : 'pipe.ball.p4';
+      label(g, t(capKey), f.x + 8 * dpr, f.y + 14 * dpr, { scale: dpr, size: 11.5, align: 'left' });
+      return;
+    }
+    const gap = 10 * dpr;
+    const cw = (w - 2 * pad - gap) / 2, ch = (h - 2 * pad - gap) / 2;
+    const cells = [
+      [pad, pad, orig, t('pipe.ball.p1'), 'orig'],
+      [pad + cw + gap, pad, hsvIm, t('pipe.ball.p2'), 'hsv'],
+      [pad, pad + ch + gap, morphIm, t('pipe.ball.p3'), 'morph'],
+      [pad + cw + gap, pad + ch + gap, orig, t('pipe.ball.p4'), 'contours'],
+    ];
+    for (const [cx, cy, src, title, kind] of cells) {
+      g.fillStyle = '#0B0E11'; g.fillRect(cx, cy, cw, ch);
+      const f = fit(g, src, 0, 0, sw, sh, cx, cy, cw, ch);
+      if (kind === 'contours') {
+        g.fillStyle = 'rgba(16,20,23,.48)'; g.fillRect(f.x, f.y, f.w, f.h);
+        drawContours(f);
+      } else if (kind === 'orig' && insp?.kpts) {
+        const q = insp.kpts.map((p) => [...f.map(p[0], p[1]), p[2]]);
+        skeleton(g, q, { color: who === 'user' ? C.you : C.ref, width: 2, joints: false, alpha: 0.7, scale: dpr * 0.85 });
+      }
+      g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = dpr; g.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
+      label(g, title, cx + 8 * dpr, cy + 14 * dpr, { scale: dpr, size: 10.5, align: 'left' });
     }
   }
 
@@ -381,6 +472,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     const pad = { l: 64 * dpr, r: 24 * dpr, t: 30 * dpr, b: 48 * dpr };
     const cell = Math.min((w - pad.l - pad.r) / d.cols, (h - pad.t - pad.b) / d.rows);
     const W = cell * d.cols, H = cell * d.rows, x0 = pad.l + (w - pad.l - pad.r - W) / 2, y0 = pad.t;
+    dtwBox = { x0, y0, W, H, cell, d, dpr };
     if (!dtwHeatmap) {
       const off = document.createElement('canvas'); off.width = d.cols; off.height = d.rows;
       const og = off.getContext('2d'), img = og.createImageData(d.cols, d.rows);
@@ -474,10 +566,24 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
 
   // ------------------------------------------------------------ events
   const scrub = $('#scrub');
-  let dragging = false;
-  scrub.addEventListener('pointerdown', (e) => { dragging = true; scrub.setPointerCapture(e.pointerId); fi = paintScrub.inv(e.offsetX); paintAll(); });
-  scrub.addEventListener('pointermove', (e) => { if (dragging) { fi = Math.max(0, Math.min(N - 1, paintScrub.inv(e.offsetX))); paintAll(); } });
-  scrub.addEventListener('pointerup', () => { dragging = false; setFrame(fi); });
+  let activePointerId = null;
+  const scrubAt = (e) => { fi = Math.max(0, Math.min(N - 1, paintScrub.inv(e.offsetX))); paintAll(); };
+  const endScrub = (e, commit) => {
+    if (activePointerId !== e.pointerId) return;
+    if (scrub.hasPointerCapture(e.pointerId)) scrub.releasePointerCapture(e.pointerId);
+    activePointerId = null;
+    if (commit) setFrame(fi);
+  };
+  scrub.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button > 0 || activePointerId !== null) return;
+    activePointerId = e.pointerId;
+    scrub.setPointerCapture(e.pointerId);
+    scrubAt(e);
+  });
+  scrub.addEventListener('pointermove', (e) => { if (activePointerId === e.pointerId) scrubAt(e); });
+  scrub.addEventListener('pointerup', (e) => endScrub(e, true));
+  scrub.addEventListener('pointercancel', (e) => endScrub(e, false));
+  scrub.addEventListener('lostpointercapture', (e) => endScrub(e, true));
   el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => setFrame(fi + +b.dataset.d)));
   $('#worstBtn').addEventListener('click', () => setFrame(worst));
   $('#savePngBtn').addEventListener('click', () => {
@@ -487,6 +593,14 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     a.click();
   });
   el.querySelectorAll('#who button').forEach((b) => b.addEventListener('click', () => { who = b.dataset.v; inspect(); paintAll(); }));
+  $('#fig').addEventListener('click', (e) => {
+    if (stage !== 7 || !dtwBox) return;
+    const { x0, y0, W, H, cell, d, dpr } = dtwBox;
+    const px = e.offsetX * dpr, py = e.offsetY * dpr;
+    if (px < x0 || px > x0 + W || py < y0 || py > y0 + H) return;
+    const u = Math.round(d.user_start + ((py - y0) / cell - 0.5) * d.user_step);
+    setFrame(Math.max(0, Math.min(N - 1, u)));
+  });
   const onResize = () => paintAll();
   window.addEventListener('resize', onResize);
 

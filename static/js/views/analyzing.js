@@ -7,27 +7,25 @@ import { earcon } from '../audio.js';
 const STAGES = ['detect_ref', 'detect_user', 'align', 'compare', 'render'];
 
 export function runJob(host, jobId) {
-  const el = document.createElement('div');
+  const el = document.createElement('dialog');
   el.className = 'analyzing';
+  el.setAttribute('aria-labelledby', 'analyzingTitle');
   el.innerHTML = `
-    <div class="analyzing-card" role="dialog" aria-modal="true">
-      <div class="panel-h"><h2>${t('analyzing.title')}</h2></div>
-      <ol class="stage-list">${STAGES.map((s) => `
-        <li data-stage="${s}" data-state="pending" title="${t('stage.desc.' + s)}">
-          <span class="ic"></span><span class="nm">${t('stage.' + s)}</span><span class="st"></span>
-          <div class="pr"><i style="width:0"></i></div>
-        </li>`).join('')}
-      </ol>
-      <div class="foot"><button class="btn" data-act="cancel">${t('analyzing.cancel')}</button></div>
-    </div>`;
+    <div class="panel-h"><h2 id="analyzingTitle">${t('analyzing.title')}</h2></div>
+    <ol class="stage-list">${STAGES.map((s) => `
+      <li data-stage="${s}" data-state="pending" title="${t('stage.desc.' + s)}">
+        <span class="ic" aria-hidden="true"></span><span class="nm">${t('stage.' + s)}</span><span class="st"></span>
+        <progress class="pr" max="1" value="0" aria-label="${t('stage.' + s)}"></progress>
+      </li>`).join('')}
+    </ol>
+    <div class="foot"><button type="button" class="btn" data-act="cancel" autofocus>${t('analyzing.cancel')}</button></div>`;
   host.appendChild(el);
+  el.showModal();
   const ctrl = new AbortController();
   const cancelBtn = el.querySelector('[data-act=cancel]');
   const doCancel = () => { post(`/api/jobs/${jobId}/cancel`); ctrl.abort(); };
   cancelBtn.addEventListener('click', doCancel);
-  cancelBtn.focus();
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); doCancel(); } };
-  window.addEventListener('keydown', onKey, true);
+  el.addEventListener('cancel', (e) => { e.preventDefault(); doCancel(); });
 
   const info = {};
   const paint = (j) => {
@@ -37,7 +35,7 @@ export function runJob(host, jobId) {
       const state = j.stage === 'done' || k < cur ? 'done' : k === cur ? 'active' : 'pending';
       li.dataset.state = state;
       const p = state === 'done' ? 1 : state === 'active' ? j.progress : 0;
-      li.querySelector('.pr i').style.width = `${Math.round(p * 100)}%`;
+      li.querySelector('progress.pr').value = Math.max(0, Math.min(1, p));
       if (k === cur && j.info) info[s] = j.info;
       const inf = info[s];
       let st = '';
@@ -53,5 +51,5 @@ export function runJob(host, jobId) {
       if (e.key !== 'cancelled') toast(`${t('analyzing.failed')}: ${errorText(e)}`, 7000);
       return null;
     })
-    .finally(() => { window.removeEventListener('keydown', onKey, true); el.remove(); });
+    .finally(() => { if (el.open) el.close(); el.remove(); });
 }

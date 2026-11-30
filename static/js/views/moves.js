@@ -9,14 +9,20 @@ import { C, anchorPoint, fit, frameClock, pts, ring, sizeCanvas, skeleton } from
 
 const local = (o) => (o && typeof o === 'object' ? o[i18n.lang] || o.en : o);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const safeUrl = (u) => {
+  try {
+    const parsed = new URL(String(u), location.origin);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;
+  } catch { return null; }
+};
 
 export async function mount(root, [mid], signal) {
   const el = document.createElement('section');
   el.className = 'view view-moves';
   root.appendChild(el);
-  let moves = [], motion = null, motionFor = null, video = null, clock = null, raf = 0, history = [], readyTimer = 0;
+  let moves = [], motion = null, motionFor = null, video = null, nextVideo = null, clock = null, raf = 0, history = [], readyTimer = 0;
   const stale = () => signal?.aborted || !el.isConnected;
-  const cleanup = () => { clearTimeout(readyTimer); cancelAnimationFrame(raf); video?.pause(); video = null; };
+  const cleanup = () => { clearTimeout(readyTimer); cancelAnimationFrame(raf); video?.pause(); nextVideo?.pause(); video = null; nextVideo = null; };
   signal?.addEventListener('abort', cleanup, { once: true });
 
   const isPending = (m) => m.available && !m.ready && !m.error;
@@ -47,12 +53,26 @@ export async function mount(root, [mid], signal) {
     if (m?.ready && motionFor !== id) {
       const mo = await get(`/api/moves/${id}/motion`);
       if (stale() || store.move !== id) return;
-      motion = mo;
-      motionFor = id;
-      video?.pause();
-      video = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: `/media/moves/${id}/${encodeURIComponent(m.reference || 'reference.mp4')}` });
-      clock = frameClock(video, motion.fps);
-      video.play().catch(() => {});
+      nextVideo?.pause();
+      const cand = Object.assign(document.createElement('video'), {
+        muted: true, loop: true, playsInline: true, preload: 'auto',
+        src: `/media/moves/${id}/${encodeURIComponent(m.reference || 'reference.mp4')}`,
+      });
+      nextVideo = cand;
+      const activate = () => {
+        if (stale() || nextVideo !== cand || store.move !== id) { cand.pause(); return; }
+        video?.pause();
+        video = cand;
+        nextVideo = null;
+        motion = mo;
+        motionFor = id;
+        clock = frameClock(video, motion.fps);
+        const box = el.querySelector('.move-video');
+        if (box) box.style.aspectRatio = `${motion.crop[2]} / ${motion.crop[3]}`;
+      };
+      if (cand.readyState >= 2) activate();
+      else cand.addEventListener('loadeddata', activate, { once: true });
+      cand.play().catch(() => {});
       render();
     }
     const hist = await get(`/api/results?move=${encodeURIComponent(id)}`).catch(() => []);
@@ -63,10 +83,10 @@ export async function mount(root, [mid], signal) {
   const current = () => moves.find((m) => m.id === store.move);
 
   const ICON = {
-    dist: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h16M5 7l-3 3 3 3M15 7l3 3-3 3"/></svg>',
-    body: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="3.6" r="1.8"/><path d="M10 6.5v6M10 8l-4 2.5M10 8l4 2.5M10 12.5l-3 5.5M10 12.5l3 5.5"/><path d="M1.5 1.5v3M1.5 1.5h3M18.5 1.5v3M18.5 1.5h-3M1.5 18.5v-3M1.5 18.5h3M18.5 18.5v-3M18.5 18.5h-3"/></svg>',
-    reps: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2.5l2.5 2.5L14 7.5"/><path d="M3.5 9.5V8a3 3 0 013-3h10"/><path d="M6 17.5L3.5 15 6 12.5"/><path d="M16.5 10.5V12a3 3 0 01-3 3h-10"/></svg>',
-    plus: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 4v12M4 10h12"/></svg>',
+    dist: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h16M5 7l-3 3 3 3M15 7l3 3-3 3"/></svg>',
+    body: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="3.6" r="1.8"/><path d="M10 6.5v6M10 8l-4 2.5M10 8l4 2.5M10 12.5l-3 5.5M10 12.5l3 5.5"/><path d="M1.5 1.5v3M1.5 1.5h3M18.5 1.5v3M18.5 1.5h-3M1.5 18.5v-3M1.5 18.5h3M18.5 18.5v-3M18.5 18.5h-3"/></svg>',
+    reps: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2.5l2.5 2.5L14 7.5"/><path d="M3.5 9.5V8a3 3 0 013-3h10"/><path d="M6 17.5L3.5 15 6 12.5"/><path d="M16.5 10.5V12a3 3 0 01-3 3h-10"/></svg>',
+    plus: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 4v12M4 10h12"/></svg>',
   };
   const media = (mid, a) => (a.kind === 'upload' ? `/media/uploads/${mid}/${encodeURIComponent(a.name)}` : `/media/moves/${mid}/${a.id.slice('bundled:'.length)}`);
   // the reference box takes the shape of the clip's subject crop: no letterbox bars
@@ -82,6 +102,7 @@ export async function mount(root, [mid], signal) {
   function render() {
     const m = current();
     if (!m) return;
+    const keepCanvas = el.querySelector('.move-video canvas');
     const status = (x) => (x.error ? t('moves.failed') : x.available ? t('moves.preparing') : t('moves.missing_short'));
     const time = (s) => new Date(s * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     const off = m.ready ? '' : 'disabled';
@@ -92,7 +113,7 @@ export async function mount(root, [mid], signal) {
         </div>
         <ul>${moves.map((x) => `
           <li><button data-id="${x.id}" aria-pressed="${x.id === m.id}">
-            <span class="th">${x.ready ? `<video muted playsinline preload="metadata" src="/media/moves/${x.id}/${encodeURIComponent(x.reference || 'reference.mp4')}#t=1"></video>` : ''}</span>
+            <span class="th">${x.ready ? `<img loading="lazy" alt="" src="/api/moves/${x.id}/thumb.jpg">` : ''}</span>
             <span class="tx"><span class="nm">${esc(local(x.name))}</span>
               <span class="mt">${x.ready ? `${num(x.duration, 1)} s, ${t(x.attempts.length === 1 ? 'moves.n_attempts_one' : 'moves.n_attempts', { n: x.attempts.length })}` : status(x)}</span></span>
           </button></li>`).join('')}
@@ -104,7 +125,7 @@ export async function mount(root, [mid], signal) {
             <div class="msg">${m.ready ? '' : status(m)}</div>
             <div class="move-video-foot">
               ${m.ready ? `<span>${t('moves.meta', { dur: num(m.duration, 1), frames: int(m.frames), fps: num(m.fps, 0) })}</span>` : ''}
-              ${m.credit?.text ? `<span class="credit">${esc(local(m.credit.text))}${m.credit.url ? `, <a href="${m.credit.url}" target="_blank" rel="noopener">${t('moves.license')}</a>` : ''}</span>` : ''}
+              ${m.credit?.text ? `<span class="credit">${esc(local(m.credit.text))}${safeUrl(m.credit.url) ? `, <a href="${esc(safeUrl(m.credit.url))}" target="_blank" rel="noopener">${t('moves.license')}</a>` : ''}</span>` : ''}
             </div></div>
         </figure>
         <div class="move-side">
@@ -125,8 +146,8 @@ export async function mount(root, [mid], signal) {
             <div class="sec-row"><h2 class="sec-h">${t('moves.attempts')}</h2>
               <label class="btn small up ${m.ready ? '' : 'off'}">${ICON.plus}<span id="upState">${fx('moves.upload')}</span><input type="file" accept="video/*" id="upInput" ${off}></label></div>
             <ul class="attempts">${m.attempts.map((a) => `
-              <li><button class="att" data-analyze="${a.id}" ${off} title="${esc(local(a.note) || '')}">
-                <span class="thumb"><video muted loop playsinline preload="metadata" src="${media(m.id, a)}#t=1.2"></video><span class="go">${fx('moves.analyze')}</span></span>
+              <li><button class="att" data-analyze="${a.id}" data-src="${esc(media(m.id, a))}" ${off} title="${esc(local(a.note) || '')}">
+                <span class="thumb"><img loading="lazy" alt="" src="/api/moves/${m.id}/thumb.jpg?attempt=${encodeURIComponent(a.id)}"><span class="go">${fx('moves.analyze')}</span></span>
                 <span class="cap"><span>${attemptName(a)}</span></span>
               </button></li>`).join('')}
             </ul>
@@ -145,14 +166,32 @@ export async function mount(root, [mid], signal) {
           </section>` : ''}
         </div>
       </div>`;
+    if (keepCanvas) el.querySelector('.move-video canvas')?.replaceWith(keepCanvas);
 
     el.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => select(b.dataset.id)));
     el.querySelector('[data-act=live]')?.addEventListener('click', () => go('perform', m.id));
     el.querySelectorAll('[data-analyze]').forEach((b) => {
       b.addEventListener('click', () => analyze(m.id, b.dataset.analyze));
-      const v = b.querySelector('video');   // the clip plays while pointed at: the footage tells what differs
-      b.addEventListener('pointerenter', () => v.play().catch(() => {}));
-      b.addEventListener('pointerleave', () => { v.pause(); v.currentTime = 1.2; });
+      let preview = null;
+      // lazily mount a hover preview <video> over the cached <img> thumbnail so idle cards use zero decoders
+      b.addEventListener('pointerenter', (e) => {
+        if (e.pointerType !== 'mouse' || preview) return;
+        const thumb = b.querySelector('.thumb');
+        const v = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: b.dataset.src });
+        v.style.opacity = '0';
+        v.addEventListener('loadeddata', () => { v.style.opacity = '1'; }, { once: true });
+        thumb.insertBefore(v, thumb.querySelector('.go'));
+        preview = v;
+        v.play().catch(() => {});
+      });
+      b.addEventListener('pointerleave', () => {
+        if (!preview) return;
+        preview.pause();
+        preview.removeAttribute('src');
+        preview.load();
+        preview.remove();
+        preview = null;
+      });
     });
     el.querySelectorAll('[data-result]').forEach((b) => b.addEventListener('click', () => { set({ result: b.dataset.result }); go('results', b.dataset.result); }));
     el.querySelectorAll('[data-del-result]').forEach((b) => b.addEventListener('click', async () => {
@@ -205,7 +244,7 @@ export async function mount(root, [mid], signal) {
   function frame() {
     raf = requestAnimationFrame(frame);
     const canvas = el.querySelector('.move-video canvas');
-    if (!canvas || !motion || motionFor !== store.move || !video || video.readyState < 2) return;
+    if (!canvas || !motion || !video || video.readyState < 2) return;
     const { g, w, h, dpr } = sizeCanvas(canvas);
     g.fillStyle = C.plate; g.fillRect(0, 0, w, h);
     const [cx, cy, cw, ch] = motion.crop;

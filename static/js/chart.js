@@ -130,7 +130,7 @@ export function legend(p, items) {
   const { g, box, dpr } = p;
   p.font(11, 560);
   let x = box.x + box.w;
-  for (const it of [...items].reverse()) {
+  for (const it of items.toReversed()) {
     const w = g.measureText(it.label).width;
     x -= w;
     g.fillStyle = p.t.text; g.textAlign = 'left'; g.textBaseline = 'middle';

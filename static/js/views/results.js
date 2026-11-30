@@ -12,13 +12,13 @@ import { verdictClass } from './moves.js';
 const swap = (id) => id.replace('left', '#').replace('right', 'left').replace('#', 'right');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ICON = {
-  play: '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M6 4l10 6-10 6z"/></svg>',
-  pause: '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/></svg>',
-  back: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5l-5 5 5 5"/></svg>',
-  fwd: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5l5 5-5 5"/></svg>',
-  prev: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4v12M15 5l-6 5 6 5"/></svg>',
-  eye: '<svg class="lead" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 10S4.5 4.5 10 4.5 18.5 10 18.5 10 15.5 15.5 10 15.5 1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/></svg>',
-  next: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 4v12M5 5l6 5-6 5"/></svg>',
+  play: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M6 4l10 6-10 6z"/></svg>',
+  pause: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"/></svg>',
+  back: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5l-5 5 5 5"/></svg>',
+  fwd: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5l5 5-5 5"/></svg>',
+  prev: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4v12M15 5l-6 5 6 5"/></svg>',
+  eye: '<svg aria-hidden="true" class="lead" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 10S4.5 4.5 10 4.5 18.5 10 18.5 10 15.5 15.5 10 15.5 1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/></svg>',
+  next: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 4v12M5 5l6 5-6 5"/></svg>',
 };
 
 export async function mount(root, [rid], signal) {
@@ -202,20 +202,21 @@ export async function mount(root, [rid], signal) {
       </div>
       ${snapUrl ? `<img src="${snapUrl}" alt="Aligned comparison snapshot">` : ''}
       ${(R.key_moments || []).length ? `<h2>${t('results.key_moments')}</h2><div class="grid">${R.key_moments.map((km) => `<div class="card"><img style="margin:0 0 6px;aspect-ratio:3/4;object-fit:cover" src="${location.origin}/api/results/${rid}/frame/user/${km.user_i}.jpg"><small>${t('km.' + km.key)} (${num(km.user_i / fps, 1)} s)</small><b>${km.score == null ? '–' : num(km.score, 0)}</b></div>`).join('')}</div>` : ''}
-      ${(R.biomechanics || []).length ? `<h2>${t('results.biomechanics')}</h2><table><thead><tr><th>Metric</th><th class="n">${t('legend.you')}</th><th class="n">${t('legend.ref')}</th></tr></thead><tbody>
+      ${(R.biomechanics || []).length ? `<h2>${t('results.biomechanics')}</h2><table><thead><tr><th scope="col">Metric</th><th scope="col" class="n">${t('legend.you')}</th><th scope="col" class="n">${t('legend.ref')}</th></tr></thead><tbody>
         ${R.biomechanics.map((b) => `<tr><td>${t('bio.' + b.key)}</td><td class="n">${b.user == null ? '–' : b.user + b.unit}</td><td class="n">${b.ref == null ? '–' : b.ref + b.unit}</td></tr>`).join('')}</tbody></table>` : ''}
-      <h2>${t('results.joints')}</h2><table><thead><tr><th>${t('results.col_joint')}</th><th class="n">${t('results.col_mean')}</th><th class="n">${t('results.col_score')}</th></tr></thead><tbody>
+      <h2>${t('results.joints')}</h2><table><thead><tr><th scope="col">${t('results.col_joint')}</th><th scope="col" class="n">${t('results.col_mean')}</th><th scope="col" class="n">${t('results.col_score')}</th></tr></thead><tbody>
         ${R.joints.map((j) => `<tr><td>${joint(j.id)}</td><td class="n">${num(j.mean_error, 1)}°</td><td class="n">${num(j.score, 1)}</td></tr>`).join('')}</tbody></table>
       ${R.events.length ? `<h2>${t('results.events')}</h2><ol>${R.events.map((e) => `<li><b>${cueText(e.id, e.dir)}</b> (${num(e.peak_i / fps, 1)} s — ${joint(e.id)}: ${int(e.user)}° / ${int(e.ref)}°)</li>`).join('')}</ol>` : ''}
       </body></html>`;
-    const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); }
-    else {
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    const w = window.open(url, '_blank', 'noopener');
+    if (!w) {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      a.href = url;
       a.download = `hareketkocu-${rid}.html`;
       a.click();
     }
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
   const tempoMeta = (ratio) => {
     if (ratio == null) return null;
@@ -232,7 +233,7 @@ export async function mount(root, [rid], signal) {
     const moveName = move ? (move.name[i18n.lang] || move.name.en) : '';
     const source = sourceLabel(R.source, R.user.path);
     const tolOk = R.tolerance.ok, tolZero = R.tolerance.zero;
-    const jrows = [...R.joints].sort((x, y) => y.mean_error - x.mean_error);
+    const jrows = R.joints.toSorted((x, y) => y.mean_error - x.mean_error);
     const meter = (key, v, txt, cmpKey) => `<div class="sub"><span class="k" title="${t(key)}">${t(key)}</span><div class="val"><b>${txt}</b>${cmpKey ? `<span class="delta" data-cmp="${cmpKey}" hidden></span>` : ''}</div><span class="meter"><i style="width:${Math.max(0, Math.min(100, v))}%"></i>${cmpKey ? `<span class="prev-mk" data-cmp-mk="${cmpKey}" hidden></span>` : ''}</span></div>`;
     const cmpOpts = siblings.slice(0, 15).map((h) => {
       const when = new Date(h.created * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -244,7 +245,8 @@ export async function mount(root, [rid], signal) {
       return `<option value="${h.id}" ${h.id === cmpId ? 'selected' : ''}>${esc(`${prefix}${num(h.scores.overall, 0)} · ${when} · ${src}`)}</option>`;
     }).join('');
     const keep = vid;   // the video element survives a re-render (language switch): no reload, no flash
-    el.innerHTML = `
+    const wasPlaying = keep ? !keep.paused && !keep.ended : false;
+    const html = `
       <section class="panel summary">
         <div class="overall">
           <div class="top"><div class="big">${num(s.overall, 1)}<small>/ 100</small></div><span class="badge ${verdictClass(s.verdict)}">${fx('verdict.short.' + s.verdict)}</span><span class="delta" data-cmp="overall" hidden></span></div>
@@ -273,7 +275,7 @@ export async function mount(root, [rid], signal) {
       </section>
       <div class="player">
         <div class="stage-box"><div class="video stage" id="stage">
-          <video id="vid" muted playsinline preload="auto" src="/media/results/${R.video}"></video>
+          ${keep ? '<span id="vid"></span>' : `<video id="vid" muted playsinline preload="auto" src="/media/results/${R.video}"></video>`}
           <canvas id="ov"></canvas>
           <div class="divider"></div>
           <span class="tag"><span class="swatch ref"></span>${t('legend.ref')}</span>
@@ -281,19 +283,19 @@ export async function mount(root, [rid], signal) {
           <div class="callout" id="callout" hidden></div>
         </div></div>
         <!-- playback toolbar, right under the video it drives -->
-        <div class="panel transport" role="toolbar">
-          <button class="icon-btn play" data-act="play" title="${t('results.play')} (Space)">${ICON.play}</button>
+        <div class="panel transport" role="toolbar" aria-label="${t('results.play')}">
+          <button type="button" class="icon-btn play" data-act="play" title="${t('results.play')} (Space)" aria-label="${t('results.play')}">${ICON.play}</button>
           <div class="bgroup">
-            <button class="icon-btn" data-act="back" title="${t('key.arrows')} (←)">${ICON.back}</button>
-            <button class="icon-btn" data-act="fwd" title="${t('key.arrows')} (→)">${ICON.fwd}</button>
+            <button type="button" class="icon-btn" data-act="back" title="${t('key.arrows')} (←)" aria-label="${t('key.arrows')} (←)">${ICON.back}</button>
+            <button type="button" class="icon-btn" data-act="fwd" title="${t('key.arrows')} (→)" aria-label="${t('key.arrows')} (→)">${ICON.fwd}</button>
           </div>
           <div class="bgroup">
-            <button class="icon-btn" data-act="prev" title="${t('results.prev')} (P)">${ICON.prev}</button>
-            <button class="icon-btn" data-act="next" title="${t('results.next')} (N)">${ICON.next}</button>
+            <button type="button" class="icon-btn" data-act="prev" title="${t('results.prev')} (P)" aria-label="${t('results.prev')}">${ICON.prev}</button>
+            <button type="button" class="icon-btn" data-act="next" title="${t('results.next')} (N)" aria-label="${t('results.next')}">${ICON.next}</button>
           </div>
-          <div class="seg" id="speed" title="${t('results.speed')}">${[0.25, 0.5, 1].map((v) => `<button data-v="${v}">${num(v, v === 1 ? 0 : 2)}×</button>`).join('')}</div>
+          <div class="seg" id="speed" title="${t('results.speed')}">${[0.25, 0.5, 1].map((v) => `<button type="button" data-v="${v}">${num(v, v === 1 ? 0 : 2)}×</button>`).join('')}</div>
           <span class="spacer"></span>
-          <div class="seg layers" role="group" aria-label="${t('results.layers')}" title="${t('results.layers')}">${ICON.eye}${['skeleton', 'angles', 'ghost'].map((l) => `<button data-layer="${l}" aria-pressed="${!!store.layers[l]}">${fx('layer.' + l)}</button>`).join('')}</div>
+          <div class="seg layers" role="group" aria-label="${t('results.layers')}" title="${t('results.layers')}">${ICON.eye}${['skeleton', 'angles', 'ghost'].map((l) => `<button type="button" data-layer="${l}" aria-pressed="${!!store.layers[l]}">${fx('layer.' + l)}</button>`).join('')}</div>
         </div>
       </div>
       <aside class="result-side">
@@ -309,11 +311,11 @@ export async function mount(root, [rid], signal) {
           <div class="chart-wrap"><canvas id="tl"></canvas><div class="tip" id="tip" hidden></div></div>
         </section>
         ${hasBreakdown ? `
-        <div class="seg fill side-tabs" role="tablist">
-          <button type="button" role="tab" data-stab="details" aria-pressed="${sideTab === 'details'}">${fx('results.tab_details')}</button>
-          <button type="button" role="tab" data-stab="breakdown" aria-pressed="${sideTab === 'breakdown'}">${fx('results.tab_breakdown')}</button>
+        <div class="seg fill side-tabs" role="tablist" focusgroup="tablist nomemory" aria-label="${t('steps.results')}">
+          <button type="button" role="tab" id="tab-details" data-stab="details" aria-selected="${sideTab === 'details'}" tabindex="${sideTab === 'details' ? 0 : -1}" ${sideTab === 'details' ? 'focusgroupstart' : ''}>${fx('results.tab_details')}</button>
+          <button type="button" role="tab" id="tab-breakdown" data-stab="breakdown" aria-selected="${sideTab === 'breakdown'}" tabindex="${sideTab === 'breakdown' ? 0 : -1}" ${sideTab === 'breakdown' ? 'focusgroupstart' : ''}>${fx('results.tab_breakdown')}</button>
         </div>` : ''}
-        <section class="panel" data-tab="details" ${hasBreakdown && sideTab !== 'details' ? 'hidden' : ''}>
+        <section class="panel" data-tab="details" ${hasBreakdown ? 'role="tabpanel" aria-labelledby="tab-details"' : ''} ${hasBreakdown && sideTab !== 'details' ? 'hidden' : ''}>
           <div class="panel-h"><h2>${t('results.events')}</h2>
             <button class="btn small" data-act="guide" ${R.events.length ? '' : 'disabled'}></button></div>
           ${R.events.length ? `<ol class="events">${R.events.map((e, k) => `
@@ -393,7 +395,24 @@ export async function mount(root, [rid], signal) {
           }).join('')}</ul>
         </section>` : ''}
       </aside>`;
-    if (keep) $('#vid').replaceWith(keep);
+    if (keep && 'moveBefore' in Element.prototype && keep.isConnected) {
+      const oldNodes = [...el.childNodes];
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      const slot = tmp.querySelector('#vid');
+      el.append(...tmp.childNodes);
+      if (slot) {
+        slot.parentNode.moveBefore(keep, slot);
+        slot.remove();
+      }
+      oldNodes.forEach((n) => n.remove());
+    } else {
+      el.innerHTML = html;
+      if (keep) {
+        $('#vid').replaceWith(keep);
+        if (wasPlaying) keep.play().catch(() => {});
+      }
+    }
     cur = -1;
     tlCache.key = '';
     fit.disconnect(); fit.observe($('.stage-box'));
@@ -435,6 +454,21 @@ export async function mount(root, [rid], signal) {
       cur = -1;
     }));
     el.querySelectorAll('[data-stab]').forEach((b) => b.addEventListener('click', () => setSideTab(b.dataset.stab)));
+    el.querySelector('.side-tabs')?.addEventListener('keydown', (e) => {
+      const tabs = [...el.querySelectorAll('.side-tabs [role="tab"]')];
+      const idx = tabs.indexOf(e.target);
+      if (idx < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next >= 0) {
+        e.preventDefault();
+        tabs[next].focus();
+        setSideTab(tabs[next].dataset.stab);
+      }
+    });
     el.querySelectorAll('.events li').forEach((li) => li.querySelector('button').addEventListener('click', () => { stopGuide(); showEvent(+li.dataset.k); }));
     el.querySelectorAll('[data-rep]').forEach((b) => b.addEventListener('click', () => {
       stopGuide();
@@ -456,7 +490,7 @@ export async function mount(root, [rid], signal) {
     tl.addEventListener('mousemove', (e) => {
       const i = Math.max(0, Math.min(N - 1, Math.round(tlPlot.inv(e.offsetX) * fps)));
       const tip = $('#tip'); tip.hidden = false;
-      tip.style.left = `${e.offsetX}px`; tip.style.top = `${e.offsetY}px`;
+      tip.style.transform = `translate3d(${e.offsetX}px, ${e.offsetY}px, 0) translate(-50%, calc(-100% - 10px))`;
       const sc = R.frames.score[i];
       tip.textContent = `${num(i / fps, 2)} s, ${sc == null ? '–' : num(sc, 1)}`;
     });
@@ -476,7 +510,12 @@ export async function mount(root, [rid], signal) {
   function setSideTab(tab) {
     if (!hasBreakdown || sideTab === tab) return;
     sideTab = tab;
-    el.querySelectorAll('[data-stab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stab === tab)));
+    el.querySelectorAll('[data-stab]').forEach((b) => {
+      const sel = b.dataset.stab === tab;
+      b.setAttribute('aria-selected', String(sel));
+      b.tabIndex = sel ? 0 : -1;
+      b.toggleAttribute('focusgroupstart', sel);
+    });
     el.querySelectorAll('.result-side [data-tab]').forEach((p) => { p.hidden = p.dataset.tab !== tab; });
   }
   function showEvent(k) {
@@ -492,7 +531,7 @@ export async function mount(root, [rid], signal) {
     stopGuide();
     if (!R.events.length) return;
     const f = frameOf();
-    const k = d > 0 ? R.events.findIndex((e) => e.peak_i > f + 1) : R.events.map((e) => e.peak_i < f - 1).lastIndexOf(true);
+    const k = d > 0 ? R.events.findIndex((e) => e.peak_i > f + 1) : R.events.findLastIndex((e) => e.peak_i < f - 1);
     showEvent(k >= 0 ? k : (d > 0 ? 0 : R.events.length - 1));
   }
   function jumpPhase(k) {

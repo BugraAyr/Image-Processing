@@ -42,6 +42,7 @@ async function route() {
 }
 
 function paintRail() {
+  if (activeName) document.title = `${t('steps.' + activeName)} — HareketKoçu`;
   document.querySelectorAll('.tabs button').forEach((b) => {
     const s = b.dataset.step;
     b.toggleAttribute('aria-current', s === activeName);
@@ -59,11 +60,121 @@ function paintRail() {
   btn.querySelector('.w2').style.opacity = store.sound === 'voice' ? 1 : 0;
 }
 
+let supportsDisplayTransition;
+function canTransitionDisplay() {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) return false;
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransition;
+}
+function supportsTopLayerExit() {
+  return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+}
+
+const supportsPopover = Object.hasOwn(HTMLElement.prototype, 'popover');
+function isToastOpen(el) {
+  return supportsPopover ? el.matches(':popover-open') : !el.hidden;
+}
+
+async function hideToast(el) {
+  if (!isToastOpen(el)) return;
+  if (supportsPopover) {
+    if (!supportsTopLayerExit()) {
+      el.setAttribute('data-closing', '');
+      const anims = el.getAnimations();
+      if (anims.length > 0) {
+        await Promise.race([
+          Promise.allSettled(anims.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 400)),
+        ]);
+      }
+      if (!el.hasAttribute('data-closing')) return;
+      el.removeAttribute('data-closing');
+    }
+    if (el.matches(':popover-open')) el.hidePopover();
+    return;
+  }
+  if (canTransitionDisplay()) {
+    el.hidden = true;
+    return;
+  }
+  el.setAttribute('data-closing', '');
+  const anims = el.getAnimations();
+  if (anims.length > 0) {
+    await Promise.race([
+      Promise.allSettled(anims.map((a) => a.finished)),
+      new Promise((r) => setTimeout(r, 400)),
+    ]);
+  }
+  if (el.hasAttribute('data-closing')) {
+    el.removeAttribute('data-closing');
+    el.hidden = true;
+  }
+}
+
+async function closeTopLayer(dialog) {
+  if (!dialog.open) return;
+  if (!supportsTopLayerExit()) {
+    dialog.setAttribute('data-closing', '');
+    const anims = dialog.getAnimations({ subtree: true });
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+    }
+    if (!dialog.hasAttribute('data-closing')) return;
+    dialog.removeAttribute('data-closing');
+  }
+  dialog.close();
+}
+
+const toastState = { timer: 0, remaining: 0, startedAt: 0, hovered: false, focused: false };
+function pauseToast() {
+  if (!toastState.timer) return;
+  clearTimeout(toastState.timer);
+  toastState.timer = 0;
+  toastState.remaining = Math.max(0, toastState.remaining - (Date.now() - toastState.startedAt));
+}
+function resumeToast() {
+  const el = document.getElementById('toast');
+  if (!el || !isToastOpen(el) || el.hasAttribute('data-closing') || document.hidden || toastState.hovered || toastState.focused || toastState.timer) return;
+  if (toastState.remaining <= 0) { hideToast(el); return; }
+  toastState.startedAt = Date.now();
+  toastState.timer = setTimeout(() => {
+    toastState.timer = 0;
+    toastState.remaining = 0;
+    hideToast(el);
+  }, toastState.remaining);
+}
+
 export function toast(msg, ms = 4200) {
   const el = document.getElementById('toast');
-  el.textContent = msg; el.hidden = false;
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => { el.hidden = true; }, ms);
+  const txt = document.getElementById('toastText');
+  el.removeAttribute('data-closing');
+  if (txt) txt.textContent = msg;
+  else el.textContent = msg;
+  if (supportsPopover) {
+    if (!el.matches(':popover-open')) el.showPopover();
+  } else {
+    el.hidden = false;
+  }
+  if (typeof document.ariaNotify === 'function') {
+    document.ariaNotify(msg);
+  } else {
+    const live = document.getElementById('liveStatus');
+    if (live) { live.textContent = ''; queueMicrotask(() => { live.textContent = msg; }); }
+  }
+  clearTimeout(toastState.timer);
+  toastState.timer = 0;
+  toastState.remaining = ms;
+  resumeToast();
 }
 
 async function setLang(lang) {
@@ -103,9 +214,30 @@ async function listCameras() {
 function bindSettings() {
   const segBind = (id, key, cast = (v) => v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.addEventListener('click', () => { set({ [key]: cast(b.dataset.v) }); paintSettings(); }));
   segBind('strictSeg', 'strictness'); segBind('repsSeg', 'reps', Number); segBind('speedSeg', 'speed', Number);
-  document.getElementById('toneToggle').addEventListener('change', (e) => { set({ tone: e.target.checked }); if (!store.tone) toneStop(); paintSettings(); });
+  const toneEl = document.getElementById('toneToggle');
+  if (!('switch' in HTMLInputElement.prototype)) {
+    toneEl.setAttribute('role', 'switch');
+    toneEl.classList.add('switch-fallback');
+  }
+  toneEl.addEventListener('change', (e) => { set({ tone: e.target.checked }); if (!store.tone) toneStop(); paintSettings(); });
   document.getElementById('cameraSel').addEventListener('change', (e) => set({ camera: e.target.value }));
-  document.getElementById('settingsBtn').addEventListener('click', async () => { await paintSettings(); listCameras(); dlg.showModal(); });
+  document.getElementById('settingsBtn').addEventListener('click', async () => { await paintSettings(); listCameras(); dlg.removeAttribute('data-closing'); dlg.showModal(); });
+  dlg.addEventListener('cancel', (e) => {
+    if (!supportsTopLayerExit()) { e.preventDefault(); closeTopLayer(dlg); }
+  });
+  dlg.querySelector('.close')?.addEventListener('click', (e) => {
+    if (!supportsTopLayerExit()) { e.preventDefault(); closeTopLayer(dlg); }
+  });
+  // Light-dismiss fallback for browsers without <dialog closedby="any"> (e.g. Safari)
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e) => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dlg.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+    dlg.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) closeTopLayer(dlg); });
+  }
 }
 
 // ---------------------------------------------------------------- keyboard
@@ -141,6 +273,15 @@ async function boot() {
   }));
   window.addEventListener('hashchange', route);
   window.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', () => (document.hidden ? pauseToast() : resumeToast()));
+  const toastEl = document.getElementById('toast');
+  if (!supportsPopover) toastEl.hidden = true;
+  toastEl.addEventListener('pointerenter', () => { toastState.hovered = true; pauseToast(); });
+  toastEl.addEventListener('pointerleave', () => { toastState.hovered = false; resumeToast(); });
+  toastEl.addEventListener('focusin', () => { toastState.focused = true; pauseToast(); });
+  toastEl.addEventListener('focusout', () => { toastState.focused = false; resumeToast(); });
+  toastEl.addEventListener('toggle', (e) => { if (e.newState === 'closed') { clearTimeout(toastState.timer); toastState.timer = 0; toastState.remaining = 0; } });
+  toastEl.querySelector('.toast-close')?.addEventListener('click', () => { if (!supportsPopover) hideToast(toastEl); });
   ['pointerdown', 'keydown'].forEach((ev) => window.addEventListener(ev, unlock, { once: true }));
   onChange(() => paintRail());
   route();

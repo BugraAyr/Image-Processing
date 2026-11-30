@@ -8,6 +8,7 @@ Environment variables
     HOST=127.0.0.1      only this computer; HOST=0.0.0.0 exposes it to the network
     NO_BROWSER=1        do not open a browser tab on start
 """
+import hashlib
 import json
 import os
 import re
@@ -37,12 +38,23 @@ UPLOADS = os.path.join(BASE, "uploads")
 RECORDINGS = os.path.join(BASE, "recordings")
 RESULTS = os.path.join(BASE, "results")
 CACHE = os.path.join(BASE, "cache")
-for d in (UPLOADS, RECORDINGS, RESULTS, CACHE):
+THUMBS = os.path.join(CACHE, "thumbs")
+for d in (UPLOADS, RECORDINGS, RESULTS, CACHE, THUMBS):
     os.makedirs(d, exist_ok=True)
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024
 app.json.ensure_ascii = False
+
+
+@app.after_request
+def _security_headers(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+    return resp
 
 library = MoveLibrary(MOVES, CACHE)
 inspector = Inspector()
@@ -162,6 +174,53 @@ def api_move_motion(mid):
     if not os.path.exists(library.reference_path(mid)):
         raise UserError("reference_missing", 404)
     return jsonify(library.motion_payload(mid))
+
+
+def _video_thumb(video_path, sec=1.0, max_w=360):
+    if not os.path.isfile(video_path):
+        raise UserError("reference_missing", 404)
+    st = os.stat(video_path)
+    key = hashlib.sha1(f"{os.path.abspath(video_path)}|{st.st_mtime_ns}|{st.st_size}|{sec}|{max_w}".encode()).hexdigest()[:16] + ".jpg"
+    out = os.path.join(THUMBS, key)
+    if not os.path.isfile(out):
+        cap = cv2.VideoCapture(video_path)
+        try:
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+            n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            idx = int(sec * fps)
+            if n > 0 and idx >= n:
+                idx = n // 3
+            if idx > 0:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ok, img = cap.read()
+            if not ok or img is None:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ok, img = cap.read()
+        finally:
+            cap.release()
+        if not ok or img is None:
+            abort(404)
+        h, w = img.shape[:2]
+        if w > max_w:
+            img = cv2.resize(img, (max_w, max(1, round(h * max_w / w))), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        if not ok:
+            abort(500)
+        tmp = f"{out}.{uuid.uuid4().hex[:6]}.tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(buf.tobytes())
+        os.replace(tmp, out)
+    return send_from_directory(THUMBS, key, conditional=True, max_age=86400)
+
+
+@app.route("/api/moves/<mid>/thumb.jpg")
+def api_move_thumb(mid):
+    _move(mid)
+    attempt = request.args.get("attempt")
+    if attempt:
+        path, _ = _attempt_path(mid, attempt)
+        return _video_thumb(path, sec=1.2)
+    return _video_thumb(library.reference_path(mid), sec=1.0)
 
 
 @app.route("/api/moves/custom", methods=["POST"])
@@ -366,6 +425,14 @@ def api_network_input(rid, who, i):
     if who not in ("user", "reference"):
         abort(404)
     return _jpeg(Inspector.network_input(os.path.join(BASE, r[who]["path"]), i))
+
+
+@app.route("/api/results/<rid>/ball-mask/<kind>/<who>/<int:i>.jpg")
+def api_ball_mask(rid, kind, who, i):
+    r = _report(rid)
+    if who not in ("user", "reference") or kind not in ("hsv", "morph"):
+        abort(404)
+    return _jpeg(Inspector.ball_mask(os.path.join(BASE, r[who]["path"]), i, kind=kind))
 
 
 def _jpeg(img):

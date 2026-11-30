@@ -360,3 +360,50 @@ def track_basketball(video_path, motion, seg=None):
         "fit_r2": arc_info["fit_r2"],
         "arc": arc_info["arc"],
     }
+
+
+def inspect_ball_frame(frame, kpts=None):
+    """
+    Run the classical IP basketball pipeline on one frame and return intermediate outputs
+    for the "How it works" inspector:
+      - hsv_mask:   raw HSV orange/leather threshold mask (uint8 0/255)
+      - morph_mask: mask after elliptical OPEN (3x3) + CLOSE (7x7) (uint8 0/255)
+      - meta:       {hsv_lo, hsv_hi, hsv_pixels, morph_pixels, r_min, r_max, torso, candidates}
+    """
+    h, w = frame.shape[:2]
+    torso = None
+    head_excl = None
+    if kpts is not None:
+        k = np.asarray(kpts, dtype=np.float32)
+        if k.shape[0] >= 13 and all(k[idx, 2] >= MIN_CONF for idx in (_LS, _RS, _LH, _RH)):
+            sh = (k[_LS, :2] + k[_RS, :2]) / 2.0
+            hp = (k[_LH, :2] + k[_RH, :2]) / 2.0
+            t_len = float(np.linalg.norm(sh - hp))
+            if t_len > 10.0:
+                torso = t_len
+                head_excl = _head_circle(k, torso)
+    eff_torso = torso if torso is not None else float(0.22 * h)
+    r_min = max(7.0, 0.12 * eff_torso)
+    r_max = max(r_min + 8.0, 0.42 * eff_torso)
+
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    hsv_mask = cv2.inRange(hsv, _HSV_LO, _HSV_HI)
+    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    morph_mask = cv2.morphologyEx(hsv_mask, cv2.MORPH_OPEN, k_open)
+    morph_mask = cv2.morphologyEx(morph_mask, cv2.MORPH_CLOSE, k_close)
+
+    cands = detect_ball_candidates(frame, r_min, r_max, head_excl=head_excl)
+    cands.sort(key=lambda c: c["score"], reverse=True)
+    meta = {
+        "hsv_lo": [int(v) for v in _HSV_LO],
+        "hsv_hi": [int(v) for v in _HSV_HI],
+        "hsv_pixels": int(np.count_nonzero(hsv_mask)),
+        "morph_pixels": int(np.count_nonzero(morph_mask)),
+        "total_pixels": int(h * w),
+        "r_min": round(float(r_min), 1),
+        "r_max": round(float(r_max), 1),
+        "torso": round(float(torso), 1) if torso is not None else None,
+        "candidates": cands[:6],
+    }
+    return meta, hsv_mask, morph_mask
