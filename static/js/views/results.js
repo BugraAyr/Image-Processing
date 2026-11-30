@@ -274,7 +274,7 @@ export async function mount(root, [rid], signal) {
         </div>
       </section>
       <div class="player">
-        <div class="stage-box"><div class="video stage" id="stage">
+        <div class="stage-box"><div class="video stage${blendOn ? ' blend' : ''}" id="stage">
           ${keep ? '<span id="vid"></span>' : `<video id="vid" muted playsinline preload="auto" src="/media/results/${R.video}"></video>`}
           <canvas id="ov"></canvas>
           <div class="divider"></div>
@@ -295,8 +295,11 @@ export async function mount(root, [rid], signal) {
           </div>
           <div class="seg" id="speed" title="${t('results.speed')}">${[0.25, 0.5, 1].map((v) => `<button type="button" data-v="${v}">${num(v, v === 1 ? 0 : 2)}×</button>`).join('')}</div>
           <span class="spacer"></span>
+          ${R.blend?.video ? `<div class="seg" id="vmode" role="group" aria-label="${t('results.view')}">${['side', 'blend'].map((m) => `<button type="button" data-view="${m}" aria-pressed="${(m === 'blend') === blendOn}">${t('results.view_' + m)}</button>`).join('')}</div>` : ''}
           <div class="seg layers" role="group" aria-label="${t('results.layers')}" title="${t('results.layers')}">${ICON.eye}${['skeleton', 'angles', 'ghost'].map((l) => `<button type="button" data-layer="${l}" aria-pressed="${!!store.layers[l]}">${fx('layer.' + l)}</button>`).join('')}</div>
         </div>
+        ${R.blend && !R.blend.video ? `<p class="blend-err" role="alert">${t('results.blend_failed')}${R.blend.error ? ` (${esc(R.blend.error)})` : ''}</p>` : ''}
+        ${R.blend?.video && R.blend.align && R.blend.align.none ? `<p class="blend-err" role="status">${t('results.blend_noalign')}</p>` : ''}
       </div>
       <aside class="result-side">
         ${R.viewpoint?.mismatch ? `
@@ -427,7 +430,7 @@ export async function mount(root, [rid], signal) {
   });
 
   const $ = (s) => el.querySelector(s);
-  let vid, clock;
+  let vid, clock, blendOn = false;
   function bind(first) {
     if (first) {
       vid = $('#vid');
@@ -435,6 +438,7 @@ export async function mount(root, [rid], signal) {
       vid.playbackRate = speed;
       vid.addEventListener('play', paintPlay); vid.addEventListener('pause', paintPlay);
     }
+    el.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
     el.querySelector('[data-act=play]').addEventListener('click', toggle);
     el.querySelector('[data-act=back]').addEventListener('click', () => step(-1));
     el.querySelector('[data-act=fwd]').addEventListener('click', () => step(1));
@@ -501,6 +505,20 @@ export async function mount(root, [rid], signal) {
   // ------------------------------------------------------------ transport
   let speed = 0.5;
   const frameOf = () => Math.max(0, Math.min(N - 1, clock()));
+  // side-by-side <-> semi-transparent overlay: same <video> element, new source, same playback position
+  function setView(mode) {
+    const want = mode === 'blend';
+    if (want === blendOn || !R.blend?.video) return;
+    const pos = vid.currentTime, resume = !vid.paused && !vid.ended;
+    vid.pause();
+    blendOn = want;
+    vid.src = `/media/results/${blendOn ? R.blend.video : R.video}`;
+    vid.addEventListener('loadedmetadata', () => { vid.currentTime = pos; if (resume) vid.play().catch(() => {}); cur = -1; }, { once: true });
+    vid.addEventListener('error', () => { toast(t('results.blend_failed')); }, { once: true });
+    $('#stage').classList.toggle('blend', blendOn);
+    el.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.view === 'blend') === blendOn)));
+    cur = -1;
+  }
   function seekFrame(i) { vid.pause(); vid.currentTime = (Math.max(0, Math.min(N - 1, i)) + 0.5) / fps; }
   function step(d) { stopGuide(); seekFrame(frameOf() + d); }
   function toggle() { stopGuide(); if (vid.paused) { if (vid.ended || frameOf() >= N - 1) vid.currentTime = 0; vid.play(); } else vid.pause(); }
@@ -640,6 +658,7 @@ export async function mount(root, [rid], signal) {
     const canvas = $('#ov');
     const { g, w, h, dpr } = sizeCanvas(canvas);
     g.clearRect(0, 0, w, h);
+    if (blendOn) { $('#callout').hidden = true; return; }   // the overlay video has skeletons and the cue burned in
     if (!ov) return;
     const [pw, ph] = ov.panel;
     // the <video> is letterboxed inside the box (object-fit: contain); map onto the same rectangle

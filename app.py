@@ -10,6 +10,7 @@ Environment variables
 """
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -152,6 +153,14 @@ def media_upload(mid, name):
 @app.route("/media/results/<rid>/aligned.mp4")
 def media_result(rid):
     return send_from_directory(_result_dir(rid), "aligned.mp4", conditional=True, max_age=0)
+
+
+@app.route("/media/results/<rid>/overlay.mp4")
+def media_result_overlay(rid):
+    d = _result_dir(rid)
+    if not os.path.isfile(os.path.join(d, "overlay.mp4")):
+        raise UserError("unknown_result", 404)
+    return send_from_directory(d, "overlay.mp4", conditional=True, max_age=0)
 
 
 # ====================================================================== config & moves
@@ -481,6 +490,8 @@ def api_live_frame():
         t = float(request.args.get("t", 0))
         rep = int(request.args.get("rep", 1))
     except (TypeError, ValueError):
+        raise UserError("bad_request")
+    if not math.isfinite(t):
         raise UserError("bad_request")
     try:
         return jsonify(s.process(request.get_data(), t, request.args.get("active") == "1", rep))

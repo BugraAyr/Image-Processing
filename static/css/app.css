@@ -833,3 +833,7 @@ input[type="checkbox"][switch] { accent-color: var(--accent); margin: 0; flex: n
   .summary { grid-template-columns: 1fr; gap: 1rem; }
   .subscores { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* overlay (semi-transparent) view: the video carries its own skeletons, legend and cue */
+.stage.blend > canvas, .stage.blend .tag, .stage.blend .divider { display: none; }
+.blend-err { margin: .4rem 0 0; padding: .4rem .7rem; border-radius: var(--radius); font-size: .85rem; background: rgba(214, 69, 65, .12); color: inherit; border: 1px solid rgba(214, 69, 65, .45); }

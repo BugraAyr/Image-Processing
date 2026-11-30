@@ -65,6 +65,11 @@ The analysis writes a language-neutral report (`results/<id>/report.json`) and a
 side-by-side video of raw pixels (`core/aligned.py`). The browser draws every overlay as vectors
 from the stored keypoints, so changing the language or the layers never re-renders anything.
 
+A second video, `overlay.mp4` (`core/overlay.py`), blends the user's frame 50/50 onto the DTW-matched reference
+frame after a shoulder+hip similarity alignment (reference skeleton blue, yours orange, wrong joints red,
+Turkish cue burned in). It is the **Overlay (transparent)** tab of the results screen; if it cannot be
+rendered the analysis still succeeds and the report's `blend.error` says why.
+
 ## Sound
 
 Feedback is designed to work without speech: countdown ticks, a correction pulse panned to the side
