@@ -30,7 +30,7 @@ for camera permission there. Everything runs offline once installed.
 
 ## Presenting
 
-See **[docs/DEMO.md](docs/DEMO.md)**: a 6-minute run sheet with a backup plan. The keyboard drives everything:
+See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. The keyboard drives everything:
 
 | Key | |
 |---|---|
@@ -39,7 +39,7 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 6-minute run sheet with a backup plan. T
 | `Enter` | finish the live attempt and analyze |
 | `←` `→` | one frame (with `Shift`: ten) |
 | `N` `P` | next / previous moment of difference |
-| `G` | guided replay: stops at every difference and says the correction |
+| `G` | guided replay: stops at the 3 largest differences and says the correction |
 | `L` | Turkish ⇄ English |
 | `M` | sound: voice + tones → tones only → off |
 | `F` | full screen |

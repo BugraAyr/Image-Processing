@@ -1,40 +1,76 @@
-# Presenting HareketKoçu (≤ 10 minutes)
+# Presenting HareketKoçu (about 5 minutes)
 
-A run sheet for the class presentation. Rehearse it once with the same laptop, the projector
-resolution and the room's lighting if possible.
+A run sheet for the class presentation. The demo tells one story: **camera → joint angles → DTW →
+score**. Everything else is kept back for questions. Rehearse it twice with a stopwatch, on the same
+laptop and at the projector resolution if possible.
 
 ## Before the slot
 
-1. Run `.venv/bin/python scripts/preflight.py` (optionally `--camera`) to confirm models are downloaded, reference caches are warm, and voice clips are present.
-2. Start the app (`baslat.bat` / `baslat.command`) **10 minutes early**, and once at home on the presentation laptop with internet so the pose models download and the references are analysed and cached.
-3. Open Settings: choose the camera, **2 repetitions**, speed **1×**, strictness **Normal**.
-4. Do one live attempt yourself. This grants camera permission and warms up the model, and the
-   result appears under "Recent analyses" as a backup (use `×` on any row to clean up test runs).
-5. Press `F` for full screen. Put the laptop so the camera sees a person **2.5–3 m** away, full body,
-   with the light in front of them (not a window behind).
-6. Sound: connect to the room speakers; `M` cycles voice + tones → tones only → off.
+1. Run `.venv/bin/python scripts/preflight.py --camera`. It checks the models, the reference caches,
+   the voice clips and the webcam. If it warns about many saved runs, delete the test runs with `×`
+   under "Recent analyses" so the backup is easy to find.
+2. Start the app (`baslat.bat` / `baslat.command`) before your turn. The first start on a new laptop
+   needs internet and a few minutes, so do it once at home beforehand.
+3. Open Settings and check: **1 repetition**, speed **1×**, strictness **Normal**, the right camera.
+4. Do one live attempt yourself. This grants camera permission, warms up the model and leaves a
+   result under "Recent analyses" as a backup.
+5. Choose **Set shot**, press `F` for full screen and stay on the Movement screen.
+6. Position: the **performer is a group member** who already knows the movement. They stand
+   **2.5–3 m** from the camera, full body visible, with the light in front of them (not a window
+   behind). Mark the spot on the floor.
+7. Sound: connect to the room speakers. `M` cycles voice + tones → tones only → off.
+8. Decide who presents which part. Changing speakers between parts costs nothing; finding the next
+   screen does, so the presenter at the laptop stays the same.
 
-## The run (about 8–10 minutes)
+## The run
 
 | Time | Screen | Say / do |
 |---|---|---|
-| 0:00 | **1 Movement** | "We compare a basketball movement with a reference using only a camera." Choose **Set shot** (front view, best for the laptop camera). Point out **+ New ref** in the sidebar to show any custom basketball clip can be dropped in as a reference. |
-| 0:45 | `Space` → **2 Perform** | A volunteer (or you) stands in frame. The cue line coaches the framing ("step back, feet not visible"). Toggle **Reference ghost** on the camera plate to show the aligned reference skeleton overlaid directly on you. |
-| 1:15 | `Space` | 3-2-1 countdown. Point out the live similarity, the four deciding joints (dot inside the green band = within tolerance) and stereo-panned audio corrections. |
-| 2:15 | (automatic) | After 2 repetitions the analysis runs; the five stages show frame counts and ms per frame. |
-| 2:45 | **3 Results** | Score and the formula behind it. Press `G` for the guided replay: it stops at every moment of difference, says the correction, and draws the blue dashed target limb. Flip the right sidebar to **Form, phases & reps** to show: (1) **Shooting form** biomechanics (knee load, release elbow, release height, vertical lift), (2) per-phase tempo ratios, and (3) **Compare with previous** (if a volunteer does a 2nd attempt after coaching, show the exact score delta & biggest joint improvement!). Optionally click **Export report** for a printable summary. |
-| 4:30 | `4` **How it works** | Walk stages 1→8 with `↓`: network input, candidate boxes and selection score, keypoint confidences (including 1st- vs. 2nd-pass crop refinement confidence), angle arcs, raw vs. cleaned signal (with jitter reduction %), Stage 7 **DTW cost matrix + Linear diagonal toggle** (showing exact DTW error reduction %), and Stage 8 tolerance curve. Any figure exports with **Save PNG**. |
-| 7:00 | **Slides / Ablations** | Show the reproducible benchmark plots from `scripts/evaluate.py` (`eval_report/`): distance invariance (`wide-camera` ≈ 99), speed-warp + idle-padding ablation (Subsequence DTW vs. Linear), smoothing jitter reduction (-31% to -49%), and 2-pass crop refinement. |
-| 8:30 | `L` / Q&A | Switch to English and back to show bilingual UI if helpful, then take questions. |
+| 0:00 | **1 Movement** (Set shot) | "We compare a basketball shot with a reference video, using only a camera. The system tells you where your form differs, by how many degrees, and how to fix it." |
+| 0:20 | `Space` → **2 Perform** | The performer is already on the mark. While they shoot, point at the live similarity score and the four deciding joints (a dot inside the green band is within tolerance). |
+| 0:50 | (automatic) | The analysis runs in a few seconds and opens the results. **If live has not worked by 0:50, switch to the backup below. Do not retry.** |
+| 1:00 | **3 Results** | Read the score and the formula under it (pose × range of motion + timing). Press `G`: the guided replay stops at the **3 largest differences**, says the correction and draws the target limb. Press `G` again to stop early. |
+| 2:00 | `4` **How it works** | "Behind this score is a classical image-processing chain." Click through the stage bar once (input → network input → detection → keypoints), then stop on three stages: |
+| 2:20 | Stage **5** Joint angles | "We compare angles, not pixel positions. Angles stay the same when you are taller, further away or somewhere else in the frame." |
+| 2:50 | Stage **6** Signal cleaning | Raw vs. cleaned signal: smoothing without lag, impossible jumps rejected. Read the **Jitter reduction** %. |
+| 3:20 | Stage **7** Time alignment | The DTW cost matrix: "People shoot faster or slower. DTW pairs each of your frames with the matching moment of the reference." Press **Linear diagonal** to show the straight match, and read the **DTW error reduction**. |
+| 4:00 | Stage **8** Scoring | One sentence: every joint has a tolerance curve; the frame scores add up to the number you saw. |
+| 4:20 | Closing | Name the limitation: 2D keypoints from one camera, so the reference and the attempt must be filmed from the same side. "Thank you, we're happy to take questions." |
 
-## If something goes wrong
+About 4:30 if nothing goes wrong. The spare time is there for the live attempt.
+
+## Backup: no live attempt
+
+Use this when the camera fails, the room is too dark or too small, or live is not working by 0:50.
+
+1. `1`, **Set shot**, then **Analyze** next to **"Same shot, filmed from further away"** under
+   Recorded attempts. It scores ≈ 99: distance does not matter. This replaces the live attempt;
+   continue at 1:00 with this result.
+2. Or open the result of your own warm-up attempt under "Recent analyses".
+
+Analysis of a recorded attempt takes about 2 seconds, so the backup costs no extra time.
 
 | Problem | Do this |
 |---|---|
-| Camera not found / blocked | `1`, **Set shot**, then **Analyze** under Recorded attempts. A strong story in three clicks: "Same shot, filmed from further away" scores ≈ 99 (distance does not matter), "Same player, next shot" ≈ 90, "Another player, from behind" ≈ 35. Then **Jump shot**: the group's own clips, ≈ 70. |
-| Room too dark / too small for full body | Use the recorded attempts as above; the story is identical from step 3 on. |
-| No sound | Everything is also on screen; tones-only mode needs no speech. |
-| Slow laptop | Live works from ~8 frames/s. Close other apps; the frame rate is shown under the camera plate. |
+| No sound | Everything is also on screen. Tones-only mode needs no speech. |
+| Slow laptop | Live works from ~8 frames/s. Close other apps; the frame rate is shown under the camera image. |
+| The guided replay is too long or says nothing | Press `G` to stop, then use `N` / `P` to step to one or two moments yourself. |
+
+## Kept back for questions
+
+Have these ready, but do not show them unless asked:
+
+- **More recorded attempts** (Set shot): "Same player, next shot" ≈ 90, "Another player, from behind"
+  ≈ 35. **Jump shot**: the group's own clips, ≈ 70 (filmed from different angles).
+- **Results → Form, phases & reps**: shooting-form biomechanics (knee load, release elbow, release
+  height, vertical lift), per-phase tempo, and **Compare with previous** attempt.
+- **Stage 9 Ball & arc**: classical ball detection (HSV mask → morphology → contours) and the
+  parabolic release arc.
+- **Benchmarks** from `scripts/evaluate.py` in `eval_report/`: distance invariance, speed-warp and
+  idle-padding ablation (subsequence DTW vs. linear), smoothing jitter reduction (−31% to −49%), and
+  2-pass crop refinement.
+- **+ New ref**: any basketball clip can become a reference. **Export report**: a printable summary.
+- `L` switches between Turkish and English.
 
 ## Good to know for questions
 
@@ -44,4 +80,8 @@ resolution and the room's lighting if possible.
   of the reference (stage 7). Subsequence DTW also finds repetitions and ignores idle time.
 - What limits accuracy? 2D keypoints from one camera: a different viewing angle changes the
   projected angles. That is why the reference and the attempt should be filmed from the same side
-  (see FILMING.md); the group's jump shot (reference and attempt filmed from different angles) and "Another player, from behind" demonstrate the effect.
+  (see FILMING.md). The group's jump shot (reference and attempt filmed from different angles) and
+  "Another player, from behind" show the effect.
+- Why YOLOv8 for detection if the course is about image processing? The network finds the person
+  and the keypoints; everything after that (angles, filtering, alignment, scoring, and the ball
+  detection in stage 9) is classical signal and image processing.

@@ -9,6 +9,7 @@ import { C, angleArc, angleOf, correction, frameClock, ghost, leanMark, pts, siz
 import { Plot } from '../chart.js';
 import { verdictClass } from './moves.js';
 
+const GUIDE_MAX = 3; // moments visited by the guided replay
 const swap = (id) => id.replace('left', '#').replace('right', 'left').replace('#', 'right');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ICON = {
@@ -592,14 +593,18 @@ export async function mount(root, [rid], signal) {
     seekFrame(lo);
   }
 
-  // Guided replay: approach each moment slowly, stop on it, say the correction.
+  // Guided replay: approach each moment slowly, stop on it, say the correction. Only the
+  // GUIDE_MAX largest differences are visited (in time order), so it fits a short presentation
+  // slot; the full list stays clickable and N / P still step through every moment.
   async function startGuide() {
     if (!R.events.length) return;
     setSideTab('details');
     const token = (guide = { stop: false });
     paintGuide();
+    const tour = guideTour();
     await say('replay.start');
-    for (let k = 0; k < R.events.length && !token.stop; k++) {
+    for (const k of tour) {
+      if (token.stop) break;
       const e = R.events[k];
       eventIdx = k;
       el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === k)));
@@ -614,9 +619,15 @@ export async function mount(root, [rid], signal) {
       await say(`cue.${e.id}.${e.dir}`);
       await new Promise((r) => setTimeout(r, store.sound === 'voice' ? 900 : 2200));
     }
-    if (!token.stop) say('replay.end');
+    // "that's all of them" would be untrue when the tour skipped smaller moments
+    if (!token.stop && tour.length === R.events.length) say('replay.end');
     vid.playbackRate = speed;
     if (guide === token) stopGuide(true);
+  }
+  function guideTour() {
+    const rank = R.events.map((e, k) => ({ k, bad: e.severity === 'bad' ? 1 : 0, err: e.err || 0 }))
+      .sort((a, b) => b.bad - a.bad || b.err - a.err);
+    return rank.slice(0, GUIDE_MAX).map((r) => r.k).sort((a, b) => a - b);
   }
   function stopGuide(done = false) {
     if (!guide) return;
