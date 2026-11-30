@@ -32,7 +32,8 @@ from core.comparator import (MIRROR_PARTNER, compare_frame, diagonal_cost, dtw_a
                              user_to_ref_map, _cost_matrix)
 from core.features import FEATURES, sequence_features, spans
 from core.io_utils import atomic_write_text
-from core.motion import extract_motion
+from core.motion import Cancelled, extract_motion
+from core.overlay import render_overlay
 from core.pose_detector import PoseDetector
 
 PHASES = ["start", "prep", "main", "finish"]
@@ -261,6 +262,27 @@ def _series(ref, uf, uraw, frames, u2r, mirrored, weights):
                     "user": arr(uf[:, k]), "user_raw": arr(uraw[:, k]),
                     "ref": [None if fr["outside"] else _f(ref.features[int(u2r[fr["i"]])][k]) for fr in frames]})
     return out
+
+
+def _render_blend(ref, user, frames, events, u2r, mirrored, rdir, rid, progress_cb, should_stop):
+    """
+    The semi-transparent overlay video is an extra: if it fails the analysis still succeeds, the
+    half-written file is removed and the error is stored in the report ({"video": None, "error": ...})
+    so the browser can show it. Only cancellation propagates.
+    """
+    path = os.path.join(rdir, "overlay.mp4")
+    try:
+        meta = render_overlay(ref, user, frames, events, u2r, mirrored, path, progress_cb=progress_cb,
+                              should_stop=should_stop)
+        return {"video": f"{rid}/overlay.mp4", "error": None, **meta}
+    except Cancelled:
+        raise
+    except Exception as e:  # noqa: BLE001
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return {"video": None, "error": f"{type(e).__name__}: {e}"[:200]}
 
 
 def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_cb=None, mirror="auto",
@@ -495,16 +517,18 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         "series": _series(ref, uf, uraw, frames, u2r, mirrored, weights),
         "unreliable": _reliability(umask, user.fps, mirrored),
         "dtw": _dtw_figure(uf, ref.features[a:b + 1], ua, ub, a, reps, weights),
-        "timings": timings, "video": None, "overlay": None,
+        "timings": timings, "video": None, "overlay": None, "blend": None,
     }
 
     try:
         if render_video:
             t = time.time()
             report["overlay"] = render_aligned(ref, user, u2r, os.path.join(rdir, "aligned.mp4"),
-                                               progress_cb=lambda p: prog("render", p), should_stop=should_stop,
+                                               progress_cb=lambda p: prog("render", p * 0.6), should_stop=should_stop,
                                                ball_ref=ball_ref, ball_user=ball_user)
             report["video"] = f"{rid}/aligned.mp4"
+            report["blend"] = _render_blend(ref, user, frames, events, u2r, mirrored, rdir, rid,
+                                            lambda p: prog("render", 0.6 + 0.4 * p), should_stop)
             timings["render"] = round(time.time() - t, 2)
         timings["total"] = round(time.time() - t0, 2)
         atomic_write_text(os.path.join(rdir, "report.json"),
