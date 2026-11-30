@@ -127,6 +127,10 @@ python -m pytest -q
 real clips: self-comparison, score ordering, the live session and its recording cache, the HTTP
 API, and that the score recomputed in the "Scoring" view matches the server's.
 
+## Course report
+
+Rebuild the PDF report (`docs/HareketKocu_Rapor.pdf`, Turkish): `python tools/build_report.py` (needs `pip install reportlab`).
+
 ## Credits and licenses
 
 - Pose model: [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0)
