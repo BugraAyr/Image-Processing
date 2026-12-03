@@ -129,7 +129,6 @@ def pelvis_track(motion, max_gap=None):
     for c in range(2):
         P[:, c] = np.interp(idx, idx[ok], P[ok, c])
     st = np.where(ok, ALIGN_OK, ALIGN_ESTIMATE).astype(np.int8)
-    valid = idx[ok]
     i = 0
     while i < T:                                   # runs of missing frames
         if ok[i]:
@@ -205,6 +204,7 @@ LABELS = {
            "reflected": "reference reflected (user mirrors it)",
            "estimate": "position estimated (hips not visible)",
            "absent": "user not visible: no reference drawn",
+           "absent.ref": "reference not visible: nothing drawn",
            "no_align": "NO SPATIAL ALIGNMENT", "plot": "DTW path", "plot.x": "user frame", "plot.y": "ref frame"},
     "tr": {"ref": "Referans", "user": "Kullanıcı", "bad": "kırmızı: tolerans dışı",
            "pair": "Ref k{j}  =  Kullanıcı k{i}",
@@ -214,6 +214,7 @@ LABELS = {
            "reflected": "referans aynalandı (kullanıcı ayna görüntüsü)",
            "estimate": "konum tahmini (kalçalar görünmüyor)",
            "absent": "kullanıcı görünmüyor: referans çizilmedi",
+           "absent.ref": "referans görünmüyor: çizilmedi",
            "no_align": "UZAYSAL HİZALAMA YOK", "plot": "DTW yolu", "plot.x": "kullanıcı karesi", "plot.y": "ref karesi"},
 }
 
@@ -407,6 +408,8 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             astat = np.array([max(ust[i], rst[jmap[i]]) for i in range(n)], np.int8)
     else:
         astat = np.full(n, ALIGN_NONE, np.int8)
+    # which side is missing when a frame is ABSENT (the label names it)
+    user_absent = (ust == ALIGN_ABSENT) if spatial == "pelvis" else np.zeros(n, bool)
     # the reflection is part of the spatial transform: without one (fallback to "none") nothing is reflected
     reflect = bool(mirrored) and spatial == "pelvis" and bool((astat != ALIGN_NONE).any())
 
@@ -489,7 +492,7 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
                 items.append((L["no_align"], (14, y), 15, (90, 90, 255)))
                 y += 20
             elif astat[i] == ALIGN_ABSENT:
-                items.append((L["absent"], (14, y), 13, C_WARN))
+                items.append((L["absent"] if user_absent[i] else L["absent.ref"], (14, y), 13, C_WARN))
                 y += 20
             elif astat[i] == ALIGN_ESTIMATE:
                 items.append((L["estimate"], (14, y), 13, C_WARN))

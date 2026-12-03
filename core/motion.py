@@ -134,6 +134,9 @@ def refine_live_fn(video_path, kpts, active, fps, detector=None, progress_cb=Non
             prev = want[i]
     finally:
         cap.release()
+    if progress_cb:
+        progress_cb(1.0, {"frame": done, "total": total,
+                          "ms_per_frame": round(1000 * t_det / max(done, 1), 1), "cached": False})
     return kpts
 
 
