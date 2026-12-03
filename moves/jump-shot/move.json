@@ -1,18 +1,63 @@
 {
   "order": 1,
-  "name": {"tr": "Sıçrayarak şut", "en": "Jump shot"},
+  "name": {
+    "tr": "Sıçrayarak şut",
+    "en": "Jump shot"
+  },
   "summary": {
     "tr": "Dizler bükülür, sıçrarken kollar yukarı uzanır, top bileğin hareketiyle bırakılır. Topsuz da yapılabilir.",
     "en": "Knees bend, the arms extend upwards during the jump and the ball leaves with a flick of the wrist. Works without a ball too."
   },
-  "key_joints": ["right_elbow", "right_shoulder", "left_knee", "right_knee"],
+  "key_joints": [
+    "right_elbow",
+    "right_shoulder",
+    "left_knee",
+    "right_knee"
+  ],
   "focus": "full",
   "mirror": "auto",
   "reference": "reference.mp4",
   "attempts": [
-    {"file": "attempts/teammate-take.mp4",
-     "label": {"tr": "Takım arkadaşı, sahada", "en": "Teammate, on court"},
-     "note": {"tr": "Grubun çekimi (test.mp4), referanstan farklı açıdan", "en": "Group footage (test.mp4), filmed from a different angle than the reference"}}
+    {
+      "file": "attempts/teammate-take.mp4",
+      "label": {
+        "tr": "Takım arkadaşı, sahada",
+        "en": "Teammate, on court"
+      },
+      "note": {
+        "tr": "Grubun çekimi (test.mp4), referanstan farklı açıdan",
+        "en": "Group footage (test.mp4), filmed from a different angle than the reference"
+      }
+    },
+    {
+      "file": "attempts/synthetic-slow-pause.mp4",
+      "label": {
+        "tr": "Sentetik: yavaş, duraklamalı",
+        "en": "Synthetic: slower, with a pause"
+      },
+      "note": {
+        "tr": "Referansın zaman bükülmüş kopyası: çöküş yarı hızda, set noktasında 0,6 s bekleme, takip 1,5×. Doğru eşleşme biliniyor (tools/make_cases.py).",
+        "en": "Time-warped copy of the reference: the dip at half speed, a 0.6 s hold at the set point, the follow-through at 1.5×. The right match is known (tools/make_cases.py)."
+      }
+    },
+    {
+      "file": "attempts/synthetic-small-offcentre.mp4",
+      "label": {
+        "tr": "Sentetik: küçük, kenarda",
+        "en": "Synthetic: smaller, off-centre"
+      },
+      "note": {
+        "tr": "Referansın 0,6× küçültülüp sağ alta kaydırılmış kopyası. Doğru ölçek ve kayma biliniyor.",
+        "en": "Copy of the reference shrunk to 0.6× and moved to the lower right. The true scale and shift are known."
+      }
+    }
   ],
-  "credit": {"text": {"tr": "proje grubunun çekimi (orijinal.mp4)", "en": "recorded by the project group (orijinal.mp4)"}, "url": null, "license": null}
+  "credit": {
+    "text": {
+      "tr": "proje grubunun çekimi (orijinal.mp4)",
+      "en": "recorded by the project group (orijinal.mp4)"
+    },
+    "url": null,
+    "license": null
+  }
 }

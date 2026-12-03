@@ -76,7 +76,7 @@ differs. Both alignment stages are visible on every frame:
 | Stage | Method | Shown as |
 |---|---|---|
 | Temporal | DTW on the joint-angle sequences (above); user frame *i* shows reference frame `u2r[i]` | `Ref f75 = User f66` label and a small plot of the DTW path against equal frame numbers |
-| Spatial | the reference pose is moved into the user's image: `p = s·F·(p_ref − pelvis_ref) + pelvis_user`. Pelvis = midpoint of the hips (per frame); `s` = median user torso length / median reference torso length (one value per clip); `F` = horizontal reflection only when the user mirrors the reference, else identity. **No rotation**: both cameras are level, and a fitted rotation would cancel the torso lean being compared. Limbs are never moved one by one. | `Space: pelvis-centred, torso scale ×1.20` |
+| Spatial | the reference pose is moved into the user's image: `p = s·F·(p_ref − pelvis_ref) + pelvis_user`. Pelvis = midpoint of the hips (per frame); `s` = median of user torso length / reference torso length over the DTW-matched frame pairs, so both are measured in the same pose (one value per clip); `F` = horizontal reflection only when the user mirrors the reference, else identity. **No rotation**: both cameras are level, and a fitted rotation would cancel the torso lean being compared. Limbs are never moved one by one. | `Space: pelvis-centred, torso scale ×1.20` |
 
 Hips below confidence 0.35 are interpolated from the neighbouring frames and the frame is marked
 "position estimated"; with no usable pelvis at all the video says "NO SPATIAL ALIGNMENT".
@@ -94,6 +94,26 @@ python main.py analyze jump-shot moves/jump-shot/attempts/teammate-take.mp4 --ov
 Labels in the overlay videos are burned in, in the interface language at the time of the analysis
 (command line: `--lang`, default English). If a render fails, the analysis still succeeds and
 `blends.<variant>.error` in the report says why.
+
+### Checking the alignment against a known answer
+
+`tools/make_cases.py` makes two edited copies of the jump-shot reference for which the right
+alignment is known, and `scripts/alignment_check.py` measures both stages against it
+(`eval_report/alignment.md`, plus all four overlay videos of each case):
+
+```bash
+python tools/make_cases.py          # moves/jump-shot/attempts/synthetic-*.mp4 + ground truth .json
+python scripts/alignment_check.py   # -> eval_report/alignment.md, alignment.json
+```
+
+| Case | Measure | Without alignment | With alignment |
+|---|---|---|---|
+| Slower, with a 0.6 s pause (182 vs 147 frames) | frames from the true reference frame, mean (max) | 14.7 (45), equal frame numbers | 0.32 (2), DTW |
+| Shrunk to 0.6× and moved to the lower right | drawn reference joint to user joint, in torso lengths | 4.77 | 0.061 (scale found 0.598) |
+
+The aligned error equals the detector noise floor (same person, true timing): 0.045 and 0.060 torso
+lengths. Both clips are synthetic (the reference person against themself) and are labelled so in the
+app; they test the alignment, not the coaching.
 
 ## Sound
 
@@ -140,6 +160,17 @@ templates/index.html  page shell
 tools/                fetch_moves.py, voice_studio.py (+ Colab notebook), build_voice.py
 tests/                python -m pytest -q
 ```
+
+## Tested environment
+
+macOS 27 on Apple Silicon (MPS), Python 3.14.10, opencv-python 5.1.0, ultralytics 8.4.219
+(YOLOv8m-pose / YOLOv8n-pose weights, downloaded on first start), torch 2.15.0, numpy 2.5.5,
+Flask 3.1.3, imageio-ffmpeg 0.8.1, Pillow 13.0.0. `requirements.txt` gives minimum versions so the
+project also installs on Windows and older Python (3.10+).
+
+Key parameters: keypoint confidence threshold 0.35 (below it a joint is not drawn or compared;
+short gaps are interpolated), DTW Sakoe-Chiba band 60% of the longer sequence, overlay output 720 px
+high, reference skeleton opacity 0.55.
 
 ## Tests
 
