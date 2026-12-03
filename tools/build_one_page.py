@@ -93,8 +93,8 @@ doc = [
     '<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Image Processing Term Project</w:t></w:r></w:p>',
     '<w:p><w:pPr><w:pStyle w:val="Subtitle"/></w:pPr><w:r><w:t>One Page Report</w:t></w:r></w:p>',
     para([("Project topic:", "b"), (" a reference and a user basketball jump shot (approved in place of yoga).", "")]),
-    para([("Student name: ", "b"), ("________________________  ", ""), ("Student ID: ", "b"),
-          ("______________  ", ""), ("Date: ", "b"), ("3 December 2026", "")]),
+    para([("Students: ", "b"), ("Eren Terakye (152120231068), Buğra Ayrancı (", ""),
+          ("[Student ID]", "hl"), (")  ", ""), ("Date: ", "b"), ("3 December 2026", "")]),
     heading("1 Project Aim"),
     para("A user’s jump shot is compared with a jump shot our group recorded, both filmed from the same side. "
          "One output video shows the user’s frames with the reference skeleton (blue) moved into the user’s "
