@@ -15,6 +15,7 @@ from core.io_utils import atomic_save_npz, open_video
 from core.pose_detector import PoseDetector
 
 CACHE_VERSION = 7
+REFINE_MARGIN_SEC = 0.3   # re-detected around each live repetition as well
 
 
 class Cancelled(Exception):
@@ -79,18 +80,71 @@ def cache_path(video_path, cache_dir, quality="accurate"):
     return os.path.join(cache_dir, f"{stem}_{h}.npz")
 
 
-def save_motion_cache(video_path, kpts, fps, w, h, cache_dir, quality="accurate"):
-    """Store keypoints that were computed elsewhere (e.g. during a live session) as the video's cache."""
+def save_motion_cache(video_path, kpts, fps, w, h, cache_dir, quality="accurate", active=None):
+    """Store keypoints that were computed elsewhere (e.g. during a live session) as the video's cache.
+    `active`: per frame, inside a repetition (live recordings), for refine_live."""
     os.makedirs(cache_dir, exist_ok=True)
-    atomic_save_npz(cache_path(video_path, cache_dir, quality), kpts=np.asarray(kpts, np.float32), fps=fps, w=w, h=h)
+    extra = {} if active is None else {"active": np.asarray(active, bool)}
+    atomic_save_npz(cache_path(video_path, cache_dir, quality), kpts=np.asarray(kpts, np.float32), fps=fps, w=w, h=h,
+                    **extra)
+
+
+def refine_live_fn(video_path, kpts, active, fps, detector=None, progress_cb=None, should_stop=None):
+    """
+    Re-detects the frames of a live recording that matter (the repetitions, ±REFINE_MARGIN_SEC) with
+    the accurate model; the other frames keep the fast live keypoints. The live model is fast enough
+    for the camera but less precise; the accurate one (~10 fps on a laptop CPU) is not fast enough live,
+    so it runs here, once, on the part of the recording that is compared.
+    """
+    kpts = np.array(kpts, np.float32, copy=True)
+    T = len(kpts)
+    want = np.ones(T, bool) if active is None else np.asarray(active, bool)[:T]
+    m = int(round(REFINE_MARGIN_SEC * fps))
+    if m and want.any():
+        idx = np.where(want)[0]
+        for i in idx:
+            want[max(0, i - m):i + m + 1] = True
+    total = int(want.sum())
+    if total == 0:
+        return kpts
+    det = detector() if callable(detector) else (detector or PoseDetector(quality="accurate"))
+    cap = open_video(video_path)
+    done, t_det, prev = 0, 0.0, False
+    try:
+        for i in range(T):
+            if should_stop and should_stop():
+                raise Cancelled()
+            if want[i]:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                if not prev:
+                    det.reset_tracking()          # each window starts without a stale track
+                t0 = time.perf_counter()
+                k = det.detect(frame)
+                t_det += time.perf_counter() - t0
+                kpts[i] = k if k is not None else 0.0
+                done += 1
+                if progress_cb and done % 3 == 0:
+                    progress_cb(min(0.999, done / total), {"frame": done, "total": total,
+                                                          "ms_per_frame": round(1000 * t_det / done, 1),
+                                                          "cached": False})
+            elif not cap.grab():
+                break
+            prev = want[i]
+    finally:
+        cap.release()
+    return kpts
 
 
 def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=None, use_cache=True,
-                   should_stop=None):
+                   should_stop=None, refine_live=False):
     """
     Runs pose detection on every frame.
     progress_cb(fraction, info) with info = {frame, total, ms_per_frame, cached};
     should_stop() returning True cancels.
+    refine_live: a live recording that only has the fast live keypoints gets its repetition frames
+    re-detected with the accurate model (once; the result is cached as the accurate cache).
     """
     if not os.path.exists(video_path):
         raise FileNotFoundError(video_path)
@@ -102,17 +156,28 @@ def extract_motion(video_path, detector=None, cache_dir="cache", progress_cb=Non
     hit = cpath if os.path.exists(cpath) else live_path if os.path.exists(live_path) else None
     if use_cache and hit:
         cpath_used = hit
+        loaded = None
         try:
             with np.load(cpath_used) as d:
-                m = Motion(video_path, d["kpts"], float(d["fps"]), int(d["w"]), int(d["h"]))
-            if progress_cb:
-                progress_cb(1.0, {"frame": len(m), "total": len(m), "ms_per_frame": None, "cached": True})
-            return m
+                loaded = (d["kpts"], float(d["fps"]), int(d["w"]), int(d["h"]),
+                          d["active"] if "active" in d.files else None)
+            m = Motion(video_path, *loaded[:4])
         except Exception:
+            loaded = None
             try:  # corrupt / half-written cache: recompute
                 os.remove(cpath_used)
             except OSError:
                 pass
+        if loaded is not None:
+            if refine_live and quality == "accurate" and cpath_used == live_path and cpath != live_path:
+                # outside the try: a cancel here must not delete the live keypoints
+                kp, fps0, w0, h0, active = loaded
+                kp = refine_live_fn(video_path, kp, active, fps0, detector, progress_cb, should_stop)
+                atomic_save_npz(cpath, kpts=kp, fps=fps0, w=w0, h=h0)
+                return Motion(video_path, kp, fps0, w0, h0)
+            if progress_cb:
+                progress_cb(1.0, {"frame": len(m), "total": len(m), "ms_per_frame": None, "cached": True})
+            return m
 
     cap = open_video(video_path)
     if not cap.isOpened():

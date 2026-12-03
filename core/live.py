@@ -10,9 +10,10 @@ frame it POSTs a JPEG plus the reference playback time; this module:
      [t - lag, t + lead] allows for reaction delay — in both normal and mirrored orientation
   4. returns score, per-joint status and a debounced correction cue
 
-The session keeps every received frame with its raw keypoints. When it ends they are written as
-a video plus a ready keypoint cache, so the detailed (offline) analysis of the attempt starts
-immediately without a second detection pass.
+The session keeps every received frame with its raw keypoints and whether it was inside a
+repetition. When it ends they are written as a video plus a keypoint cache of the fast live model;
+the detailed analysis then re-detects only the repetition frames with the accurate model
+(core/motion.py, refine_live), so a live attempt is measured as precisely as a recorded video.
 """
 import os
 import threading
@@ -96,7 +97,7 @@ class LiveSession:
         self.shown, self.shown_level, self.shown_since = None, None, 0.0
         self.cue_seq, self.last_cue = 0, 0.0
         self.rep_scores, self.rep_issues = {}, {}
-        self.frames, self.t0 = [], None   # recording: (t, jpeg bytes, raw kpts)
+        self.frames, self.t0 = [], None   # recording: (t, jpeg bytes, raw kpts, inside a repetition)
         self.size = None
         self.ms = _EMA(0.2)
         self.started = time.time()
@@ -123,7 +124,7 @@ class LiveSession:
         if active and self.t0 is None:
             self.t0 = now
         if self.t0 is not None and now - self.t0 < MAX_RECORD_SEC:
-            self.frames.append((now - self.t0, jpeg, raw))
+            self.frames.append((now - self.t0, jpeg, raw, bool(active)))
         kpts = self.smoother(raw, now)
 
         ref = self.ref
@@ -221,15 +222,17 @@ class LiveSession:
         w, h = size
         w2, h2 = w - w % 2, h - h % 2
         writer = video_writer(path, w2, h2, fps)
-        kp = []
+        kp, act = [], []
         try:
-            for _, jpeg, raw in frames:
+            for _, jpeg, raw, active in frames:
                 fr = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
                 if fr.shape[1] != w or fr.shape[0] != h:
                     fr = cv2.resize(fr, (w, h))
                 writer.send(np.ascontiguousarray(fr[:h2, :w2]))
                 kp.append(raw if raw is not None else np.zeros((17, 3), np.float32))
+                act.append(active)
         finally:
             writer.close()
-        save_motion_cache(path, np.stack(kp), fps, w2, h2, cache_dir, quality)
+        # the repetition frames are re-detected with the accurate model when the attempt is analyzed
+        save_motion_cache(path, np.stack(kp), fps, w2, h2, cache_dir, quality, active=np.array(act, bool))
         return path

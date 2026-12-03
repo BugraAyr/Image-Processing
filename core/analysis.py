@@ -330,7 +330,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     timings["detect_ref"] = round(time.time() - t, 2)
     t = time.time()
     user = extract_motion(user_path, det, cache_dir, lambda p, i: prog("detect_user", p, i),
-                          should_stop=should_stop)
+                          should_stop=should_stop, refine_live=True)
     timings["detect_user"] = round(time.time() - t, 2)
     if int(ref.detected.sum()) < 8:
         raise ValueError("no_person_ref")

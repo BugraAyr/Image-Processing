@@ -59,8 +59,12 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 | 8 Scoring | tolerance curve per joint, weighted RMS per frame; pose × range of motion + timing | `core/comparator.py`, `core/analysis.py` |
 
 Live mode (`core/live.py`) runs stages 1–5 and 8 per camera frame, with a One Euro filter
-(`core/filters.py`) and a reaction-delay window instead of DTW. It keeps the frames and their
-keypoints, so the detailed analysis after a live attempt needs no second detection pass.
+(`core/filters.py`) and a reaction-delay window instead of DTW, using the fast model (YOLOv8n,
+~40 fps on a laptop CPU). It records the frames, their keypoints and which frames were inside a
+repetition. When the attempt is analyzed, those repetition frames (±0.3 s) are detected again with
+the accurate model (YOLOv8m, ~10 fps on a laptop CPU: too slow for live, fine once afterwards), so a
+live attempt is measured as precisely as a recorded video. This adds about 2–3 s per second of
+repetition before the result opens; the progress is shown on the analysis screen.
 
 The analysis writes a language-neutral report (`results/<id>/report.json`) and an aligned
 side-by-side video of raw pixels (`core/aligned.py`). The browser draws every overlay as vectors

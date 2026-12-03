@@ -53,7 +53,9 @@ About 4:40 if nothing goes wrong.
 - **Each alignment on its own:** `python main.py analyze jump-shot <video> --overlays all` also
   writes `overlay_time_only.mp4` and `overlay_space_only.mp4`; `eval_report/alignment.md` gives the
   joint error for all four combinations.
-- **Live camera** (`2` Perform): a live attempt is analyzed exactly like a recorded one.
+- **Live camera** (`2` Perform): a live attempt is analyzed exactly like a recorded one. After
+  `Enter` the repetition is detected again with the accurate model, so the result opens after about
+  10–15 s for one repetition (speed 1×); the progress bar shows it. Say so while it runs.
 - **Scoring and coaching** (Results side panel, guided replay `G`), **Stage 9 ball and arc**, sound.
 - **Benchmarks** in `eval_report/` from `scripts/evaluate.py`: distance invariance, speed-warp ablation,
   smoothing jitter reduction.

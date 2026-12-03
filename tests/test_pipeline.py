@@ -133,3 +133,48 @@ def test_report_has_no_nan_when_the_reference_loses_the_player(tmp_path):
     json.dumps(r, allow_nan=False)
     with open(os.path.join(tmp_path, r["id"], "report.json"), encoding="utf-8") as fh:
         assert "NaN" not in fh.read()
+
+
+@need
+def test_live_recording_repetitions_are_redetected_with_the_accurate_model(tmp_path):
+    from core.live import LiveSession
+    from core.motion import REFINE_MARGIN_SEC, Cancelled, cache_path, extract_motion
+    from core.pose_detector import PoseDetector
+    ref = extract_motion(REF, None, CACHE)
+    s = LiveSession(ref)
+    cap = cv2.VideoCapture(GOOD)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    frames = []
+    while len(frames) < 90:
+        ok, fr = cap.read()
+        if not ok:
+            break
+        frames.append(cv2.resize(fr, (640, 360)))
+    cap.release()
+    n = len(frames)
+    for i, fr in enumerate(frames):                      # only the middle third is a repetition
+        s.process(cv2.imencode(".jpg", fr)[1].tobytes(), ref_t=i / fps, active=n // 3 <= i < 2 * n // 3, rep=1)
+    path = s.save_recording(str(tmp_path / "rec.mp4"), str(tmp_path))
+    fast = np.load(cache_path(path, str(tmp_path), "fast"))
+    # the recording starts with the repetition (first active frame) and keeps the idle frames after it
+    assert list(fast["active"]) == [True] * (2 * n // 3 - n // 3) + [False] * (n - 2 * n // 3)
+
+    # a cancel during the re-detection leaves the live keypoints in place
+    with pytest.raises(Cancelled):
+        extract_motion(path, PoseDetector(quality="accurate"), str(tmp_path), refine_live=True, should_stop=lambda: True)
+    assert os.path.exists(cache_path(path, str(tmp_path), "fast"))
+
+    seen = {}
+    m = extract_motion(path, PoseDetector(quality="accurate"), str(tmp_path), refine_live=True,
+                       progress_cb=lambda p, info: seen.update(info))
+    rec_fps = float(fast["fps"])
+    act = fast["active"]
+    margin = int(round(REFINE_MARGIN_SEC * rec_fps))
+    lo, hi = np.where(act)[0][[0, -1]]
+    expect = min(len(act), hi + margin + 1) - max(0, lo - margin)
+    assert seen["total"] == expect < len(act)              # only the repetition (+ margin) was re-detected
+    assert len(m) == len(act)
+    assert os.path.exists(cache_path(path, str(tmp_path), "accurate"))
+    outside = np.zeros(len(act), bool)
+    outside[hi + margin + 1:] = True                       # idle frames after the repetition: live keypoints kept
+    assert np.array_equal(m.kpts_raw[outside], fast["kpts"][outside] * m.detected[outside][:, None, None])
