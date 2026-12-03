@@ -40,6 +40,7 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 | `←` `→` | one frame (with `Shift`: ten) |
 | `N` `P` | next / previous moment of difference |
 | `G` | guided replay: stops at the 3 largest differences and says the correction |
+| `V` | video view: side by side → aligned overlay → unaligned overlay |
 | `L` | Turkish ⇄ English |
 | `M` | sound: voice + tones → tones only → off |
 | `F` | full screen |
@@ -65,10 +66,34 @@ The analysis writes a language-neutral report (`results/<id>/report.json`) and a
 side-by-side video of raw pixels (`core/aligned.py`). The browser draws every overlay as vectors
 from the stored keypoints, so changing the language or the layers never re-renders anything.
 
-A second video, `overlay.mp4` (`core/overlay.py`), blends the user's frame 50/50 onto the DTW-matched reference
-frame after a shoulder+hip similarity alignment (reference skeleton blue, yours orange, wrong joints red,
-Turkish cue burned in). It is the **Overlay (transparent)** tab of the results screen; if it cannot be
-rendered the analysis still succeeds and the report's `blend.error` says why.
+### Overlay: the reference drawn on your video
+
+`core/overlay.py` renders the comparison the course brief asks for: one video, the user's own
+frames, with the reference skeleton (translucent blue) and the user's skeleton (orange) on top. Joints
+out of tolerance are red, and a red line joins the reference and user position of the limb end that
+differs. Both alignment stages are visible on every frame:
+
+| Stage | Method | Shown as |
+|---|---|---|
+| Temporal | DTW on the joint-angle sequences (above); user frame *i* shows reference frame `u2r[i]` | `Ref f75 = User f66` label and a small plot of the DTW path against equal frame numbers |
+| Spatial | the reference pose is moved into the user's image: `p = s·F·(p_ref − pelvis_ref) + pelvis_user`. Pelvis = midpoint of the hips (per frame); `s` = median user torso length / median reference torso length (one value per clip); `F` = horizontal reflection only when the user mirrors the reference, else identity. **No rotation**: both cameras are level, and a fitted rotation would cancel the torso lean being compared. Limbs are never moved one by one. | `Space: pelvis-centred, torso scale ×1.20` |
+
+Hips below confidence 0.35 are interpolated from the neighbouring frames and the frame is marked
+"position estimated"; with no usable pelvis at all the video says "NO SPATIAL ALIGNMENT".
+
+The analysis renders two versions: **aligned** (`overlay.mp4`) and **unaligned** (`overlay_raw.mp4`:
+equal frame numbers, reference at its own image position), so the contribution of the alignment is
+visible. The results screen switches between side by side, aligned and unaligned (`V`). The command
+line can also render each stage on its own:
+
+```bash
+python main.py analyze jump-shot moves/jump-shot/attempts/teammate-take.mp4 --overlays all --lang en
+# -> results/<id>/overlay.mp4, overlay_raw.mp4, overlay_time_only.mp4, overlay_space_only.mp4
+```
+
+Labels in the overlay videos are burned in, in the interface language at the time of the analysis
+(command line: `--lang`, default English). If a render fails, the analysis still succeeds and
+`blends.<variant>.error` in the report says why.
 
 ## Sound
 

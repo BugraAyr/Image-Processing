@@ -1,5 +1,6 @@
 """
-Overlay (semi-transparent) video: alignment maths, analysis report field, failure isolation, HTTP.
+Overlay video: alignment maths (reference -> user coordinates, temporal maps), analysis report
+fields, failure isolation, HTTP.
 """
 import os
 import sys
@@ -11,7 +12,8 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from core.overlay import ALIGN_ESTIMATE, ALIGN_NONE, ALIGN_OK, align_sequence, estimate_similarity, warp_points  # noqa: E402
+from core.overlay import (ALIGN_ESTIMATE, ALIGN_NONE, ALIGN_OK, clip_scale, pelvis, pelvis_track,  # noqa: E402
+                          ref_to_user, temporal_map, torso_length)
 from core.pose_detector import KP  # noqa: E402
 
 REF = os.path.join(ROOT, "moves", "jump-shot", "reference.mp4")
@@ -28,49 +30,76 @@ def _body(seed=0):
     return k
 
 
-def _sim(s, deg, tx, ty):
-    th = np.deg2rad(deg)
-    return np.array([[s * np.cos(th), -s * np.sin(th), tx], [s * np.sin(th), s * np.cos(th), ty]])
+class _Motion:
+    def __init__(self, kpts):
+        self.kpts = np.asarray(kpts, np.float32)
+        self.detected = self.kpts[:, :, 2].max(axis=1) > 0
+
+    def __len__(self):
+        return len(self.kpts)
+
+    def kp(self, i):
+        return self.kpts[i] if self.detected[i] else None
 
 
-def test_similarity_recovers_known_transform_even_with_one_outlier():
-    T = _sim(1.3, 20, 40, -25)
-    user = _body()
-    ref = user.copy()
-    ref[:, :2] = user[:, :2] @ T[:, :2].T + T[:, 2]
-    M = estimate_similarity(user, ref)
-    assert M is not None and np.allclose(M, T, atol=1e-3)
-    assert np.allclose(warp_points(user, M)[:, :2], ref[:, :2], atol=1e-2)
-    ref2 = ref.copy()
-    ref2[KP["LEFT_HIP"], :2] += 120                      # one anchor is wrong: LMEDS must ignore it
-    M2 = estimate_similarity(user, ref2)
-    assert M2 is not None and np.allclose(M2, T, atol=0.05)
+def test_ref_to_user_is_one_whole_body_scale_and_shift_without_rotation():
+    ref = _body()
+    pr, pu, s = pelvis(ref), np.array([300.0, 500.0]), 1.4
+    out = ref_to_user(ref, pr, pu, s)
+    assert np.allclose(pelvis(out), pu)                                  # pelvis lands on the user's pelvis
+    assert np.allclose(out[:, :2] - pu, s * (ref[:, :2] - pr))           # every joint: same scale, no rotation
+    assert np.allclose(out[:, 2], ref[:, 2])
+    # a bent reference arm stays bent: the limb is not moved on its own
+    bent = ref.copy()
+    bent[KP["RIGHT_WRIST"], :2] += (40, -30)
+    d = ref_to_user(bent, pr, pu, s)[KP["RIGHT_WRIST"], :2] - out[KP["RIGHT_WRIST"], :2]
+    assert np.allclose(d, s * np.array([40, -30]))
 
 
-def test_cue_message_is_turkish_with_joint_name():
+def test_reflection_flips_x_about_the_pelvis_and_swaps_labels():
+    ref = _body(3)
+    pr = pelvis(ref)
+    out = ref_to_user(ref, pr, pr, 1.0, reflect=True)
+    lw, rw = KP["LEFT_WRIST"], KP["RIGHT_WRIST"]
+    # the reference's right wrist, reflected, is now stored as the left wrist (it faces the user's left)
+    assert np.isclose(out[lw, 0], 2 * pr[0] - ref[rw, 0]) and np.isclose(out[lw, 1], ref[rw, 1])
+    assert np.allclose(pelvis(out), pr)
+
+
+def test_clip_scale_is_the_ratio_of_median_torso_lengths():
+    ref = _body(1)
+    user = ref.copy()
+    user[:, :2] *= 0.5
+    R, U = _Motion([ref] * 5), _Motion([user] * 4 + [np.zeros((17, 3))])
+    assert np.isclose(clip_scale(R, U), 0.5)
+    assert np.isclose(torso_length(user), 0.5 * torso_length(ref))
+    low = ref.copy()
+    low[KP["LEFT_SHOULDER"], 2] = 0.1
+    assert torso_length(low) is None and clip_scale(R, _Motion([low] * 3)) is None
+
+
+def test_pelvis_track_interpolates_gaps_and_flags_them():
+    a, b = _body(1), _body(1)
+    b[:, :2] += 30
+    hidden = a.copy()
+    hidden[KP["LEFT_HIP"], 2] = 0.1
+    P, st = pelvis_track(_Motion([a, hidden, b]))
+    assert list(st) == [ALIGN_OK, ALIGN_ESTIMATE, ALIGN_OK]
+    assert np.allclose(P[1], (pelvis(a) + pelvis(b)) / 2)
+    P, st = pelvis_track(_Motion([hidden, hidden]))
+    assert list(st) == [ALIGN_NONE, ALIGN_NONE]
+
+
+def test_temporal_maps():
+    u2r = np.array([0, 0, 1, 3, 5, 6])
+    assert list(temporal_map(u2r, 6, 7, "dtw")) == [0, 0, 1, 3, 5, 6]
+    assert list(temporal_map(u2r, 6, 4, "index")) == [0, 1, 2, 3, 3, 3]
+
+
+def test_cue_message_follows_language():
     from core.overlay import cue_message
     assert cue_message({"id": "right_knee", "dir": "low"}) == "Sağ diz: Sağ dizini biraz düzleştir"
-
-
-def test_similarity_needs_reliable_anchors():
-    user, ref = _body(1), _body(2)
-    assert estimate_similarity(None, ref) is None
-    low = user.copy()
-    low[:, 2] = 0.1
-    assert estimate_similarity(low, ref) is None
-    one = user.copy()
-    one[[KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"], KP["LEFT_HIP"]], 2] = 0.1   # only 1 anchor left
-    assert estimate_similarity(one, ref) is None
-
-
-def test_align_sequence_fills_gaps_with_last_valid_and_flags_them():
-    T = _sim(1.0, 0, 10, 5)
-    mats = [None, T, T, None, None, T]
-    out, st = align_sequence(mats)
-    assert list(st) == [ALIGN_ESTIMATE, ALIGN_OK, ALIGN_OK, ALIGN_ESTIMATE, ALIGN_ESTIMATE, ALIGN_OK]
-    assert all(np.allclose(m, T, atol=1e-6) for m in out)
-    out, st = align_sequence([None, None])
-    assert out == [None, None] and list(st) == [ALIGN_NONE, ALIGN_NONE]
+    assert cue_message({"id": "right_knee", "dir": "low"}, "en") == "Right knee: Straighten your right knee a little"
 
 
 @pytest.fixture(scope="module")
@@ -79,23 +108,32 @@ def blend_result(tmp_path_factory):
         pytest.skip("run tools/fetch_moves.py")
     from core.analysis import analyze
     out = tmp_path_factory.mktemp("results")
-    return analyze(REF, ATT, str(out), CACHE, render_video=True, move_id="jump-shot"), out
+    return analyze(REF, ATT, str(out), CACHE, render_video=True, move_id="jump-shot", overlay_lang="en",
+                   overlays=("aligned", "raw", "time_only", "space_only")), out
 
 
 @need
-def test_report_has_blend_field_and_video(blend_result):
+def test_report_has_every_overlay_variant(blend_result):
     r, out = blend_result
-    b = r["blend"]
-    assert b["error"] is None and b["video"] == f"{r['id']}/overlay.mp4"
-    path = os.path.join(out, r["id"], "overlay.mp4")
-    assert os.path.getsize(path) > 10_000
-    cap = cv2.VideoCapture(path)
-    try:
-        assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == b["frames"] == r["user"]["frames"]
-    finally:
-        cap.release()
-    a = b["align"]
-    assert a["measured"] + a["estimated"] + a["none"] == b["frames"]
+    assert r["blend"] == r["blends"]["aligned"]
+    modes = {k: (b["temporal"], b["spatial"]) for k, b in r["blends"].items()}
+    assert modes == {"aligned": ("dtw", "pelvis"), "raw": ("index", "none"),
+                     "time_only": ("dtw", "none"), "space_only": ("index", "pelvis")}
+    for name, b in r["blends"].items():
+        assert b["error"] is None and b["video"].startswith(r["id"] + "/"), name
+        path = os.path.join(out, b["video"])
+        assert os.path.getsize(path) > 10_000
+        cap = cv2.VideoCapture(path)
+        try:
+            assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == b["frames"] == r["user"]["frames"]
+        finally:
+            cap.release()
+        a = b["align"]
+        assert a["measured"] + a["estimated"] + a["none"] == b["frames"]
+        assert b["rotation"] is None and b["lang"] == "en"
+    al = r["blends"]["aligned"]
+    assert 0.3 < al["scale"] < 3 and al["align"]["measured"] > al["frames"] // 2
+    assert r["blends"]["raw"]["scale"] is None and r["blends"]["raw"]["align"]["none"] == al["frames"]
 
 
 @need
@@ -111,6 +149,10 @@ def test_delete_removes_overlay_and_http_smoke(blend_result, monkeypatch, tmp_pa
     m = c.get(f"/media/results/{r['id']}/overlay.mp4", headers={"Range": "bytes=0-99"})
     assert m.status_code in (200, 206) and m.mimetype == "video/mp4"
     m.close()                                            # Windows: the open file handle would block the delete
+    m = c.get(f"/media/results/{r['id']}/overlay_raw.mp4", headers={"Range": "bytes=0-99"})
+    assert m.status_code in (200, 206)
+    m.close()
+    assert c.get(f"/media/results/{r['id']}/report.mp4").status_code == 404
     assert (work / r["id"] / "overlay.mp4").exists()
     assert c.delete(f"/api/results/{r['id']}").status_code == 200
     assert not (work / r["id"]).exists()
@@ -123,11 +165,14 @@ def test_overlay_failure_does_not_fail_analysis_and_removes_partial_file(tmp_pat
 
     def boom(ref, user, frames, events, u2r, mirrored, path, **kw):
         open(path, "wb").write(b"half")
-        raise RuntimeError("kaboom")
+        if kw.get("spatial") == "pelvis":
+            raise RuntimeError("kaboom")
+        return {"frames": 0}
     monkeypatch.setattr(an, "render_overlay", boom)
     r = an.analyze(REF, ATT, str(tmp_path), CACHE, render_video=True, move_id="jump-shot")
     assert r["video"] and r["blend"]["video"] is None and "kaboom" in r["blend"]["error"]
     assert not os.path.exists(os.path.join(tmp_path, r["id"], "overlay.mp4"))
+    assert r["blends"]["raw"]["video"] == f"{r['id']}/overlay_raw.mp4"   # one failed variant does not stop the next
     assert os.path.exists(os.path.join(tmp_path, r["id"], "aligned.mp4"))
 
 

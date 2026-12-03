@@ -10,7 +10,9 @@ Pipeline
   4. Comparison         per-frame, per-joint angle difference -> similarity -> weighted RMS score
   5. Scores             pose accuracy, range of motion, timing -> overall score
   6. Output             report JSON + an aligned side-by-side video (raw pixels; the browser
-                        draws all overlays from the keypoints stored in the report)
+                        draws all overlays from the keypoints stored in the report) + the overlay
+                        videos (core/overlay.py): the reference skeleton drawn on the user's video
+                        with both alignments, and without them ("raw") for comparison
 
 The report is language-neutral: joints are ids, corrections are "<id>.<low|high>", phases and
 verdicts are keys. The browser localizes everything.
@@ -33,7 +35,7 @@ from core.comparator import (MIRROR_PARTNER, compare_frame, diagonal_cost, dtw_a
 from core.features import FEATURES, sequence_features, spans
 from core.io_utils import atomic_write_text
 from core.motion import Cancelled, extract_motion
-from core.overlay import render_overlay
+from core.overlay import VARIANT_FILES, VARIANTS, render_overlay
 from core.pose_detector import PoseDetector
 
 PHASES = ["start", "prep", "main", "finish"]
@@ -264,30 +266,37 @@ def _series(ref, uf, uraw, frames, u2r, mirrored, weights):
     return out
 
 
-def _render_blend(ref, user, frames, events, u2r, mirrored, rdir, rid, progress_cb, should_stop):
+def _render_blends(ref, user, frames, events, u2r, mirrored, rdir, rid, progress_cb, should_stop, variants, lang):
     """
-    The semi-transparent overlay video is an extra: if it fails the analysis still succeeds, the
-    half-written file is removed and the error is stored in the report ({"video": None, "error": ...})
-    so the browser can show it. Only cancellation propagates.
+    The overlay videos (core/overlay.py) are extras: if one fails the analysis still succeeds, its
+    half-written file is removed and the error is stored ({"video": None, "error": ...}) so the
+    browser can show it. Only cancellation propagates. Returns {variant: meta}.
     """
-    path = os.path.join(rdir, "overlay.mp4")
-    try:
-        meta = render_overlay(ref, user, frames, events, u2r, mirrored, path, progress_cb=progress_cb,
-                              should_stop=should_stop)
-        return {"video": f"{rid}/overlay.mp4", "error": None, **meta}
-    except Cancelled:
-        raise
-    except Exception as e:  # noqa: BLE001
+    out = {}
+    for k, name in enumerate(variants):
+        temporal, spatial = VARIANTS[name]
+        fname = VARIANT_FILES[name]
+        path = os.path.join(rdir, fname)
         try:
-            os.remove(path)
-        except OSError:
-            pass
-        return {"video": None, "error": f"{type(e).__name__}: {e}"[:200]}
+            meta = render_overlay(ref, user, frames, events, u2r, mirrored, path, should_stop=should_stop,
+                                  progress_cb=lambda p, k=k: progress_cb((k + p) / len(variants)),
+                                  temporal=temporal, spatial=spatial, lang=lang)
+            out[name] = {"video": f"{rid}/{fname}", "error": None, **meta}
+        except Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            out[name] = {"video": None, "error": f"{type(e).__name__}: {e}"[:200], "temporal": temporal,
+                         "spatial": spatial}
+    return out
 
 
 def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_cb=None, mirror="auto",
             strictness="normal", focus="full", should_stop=None, move_id=None, source="video", render_video=True,
-            detector=None, ref_motion=None):
+            detector=None, ref_motion=None, overlay_lang="tr", overlays=("aligned", "raw")):
     """
     progress_cb(stage_key, fraction, info) — stage keys: detect_ref, detect_user, align, compare, render, done
     """
@@ -521,7 +530,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         "series": _series(ref, uf, uraw, frames, u2r, mirrored, weights),
         "unreliable": _reliability(umask, user.fps, mirrored),
         "dtw": _dtw_figure(uf, ref.features[a:b + 1], ua, ub, a, reps, weights),
-        "timings": timings, "video": None, "overlay": None, "blend": None,
+        "timings": timings, "video": None, "overlay": None, "blend": None, "blends": {},
     }
 
     try:
@@ -531,8 +540,10 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
                                                progress_cb=lambda p: prog("render", p * 0.6), should_stop=should_stop,
                                                ball_ref=ball_ref, ball_user=ball_user)
             report["video"] = f"{rid}/aligned.mp4"
-            report["blend"] = _render_blend(ref, user, frames, events, u2r, mirrored, rdir, rid,
-                                            lambda p: prog("render", 0.6 + 0.4 * p), should_stop)
+            report["blends"] = _render_blends(ref, user, frames, events, u2r, mirrored, rdir, rid,
+                                              lambda p: prog("render", 0.6 + 0.4 * p), should_stop,
+                                              [v for v in overlays if v in VARIANTS], overlay_lang)
+            report["blend"] = report["blends"].get("aligned")
             timings["render"] = round(time.time() - t, 2)
         timings["total"] = round(time.time() - t0, 2)
         atomic_write_text(os.path.join(rdir, "report.json"),

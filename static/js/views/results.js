@@ -336,7 +336,7 @@ export async function mount(root, [rid], signal) {
           </div>
           <div class="seg" id="speed" title="${t('results.speed')}">${[0.25, 0.5, 1].map((v) => `<button type="button" data-v="${v}">${num(v, v === 1 ? 0 : 2)}×</button>`).join('')}</div>
           <span class="spacer"></span>
-          ${R.blend?.video ? `<div class="seg" id="vmode" role="group" aria-label="${t('results.view')}">${['side', 'blend'].map((m) => `<button type="button" data-view="${m}" aria-pressed="${(m === 'blend') === blendOn}">${t('results.view_' + m)}</button>`).join('')}</div>` : ''}
+          ${views().length > 1 ? `<div class="seg" id="vmode" role="group" aria-label="${t('results.view')}" title="${t('results.view')} (V)">${views().map((m) => `<button type="button" data-view="${m}" aria-pressed="${m === view}">${fx('results.view_' + m)}</button>`).join('')}</div>` : ''}
           <div class="seg layers" role="group" aria-label="${t('results.layers')}" title="${t('results.layers')}">${ICON.eye}${['skeleton', 'angles', 'ghost', ...(hasBall ? ['ball'] : [])].map((l) => `<button type="button" data-layer="${l}" aria-pressed="${!!store.layers[l]}">${fx('layer.' + l)}</button>`).join('')}</div>
         </div>
         ${R.blend && !R.blend.video ? `<p class="blend-err" role="alert">${t('results.blend_failed')}${R.blend.error ? ` (${esc(R.blend.error)})` : ''}</p>` : ''}
@@ -476,7 +476,10 @@ export async function mount(root, [rid], signal) {
   });
 
   const $ = (s) => el.querySelector(s);
-  let vid, clock, blendOn = false;
+  // video view: side-by-side panels, or the overlay video with both alignments ('blend') or none ('raw')
+  let vid, clock, view = 'side', blendOn = false;
+  const VIEW_SRC = { side: () => R.video, blend: () => R.blend?.video, raw: () => R.blends?.raw?.video };
+  const views = () => Object.keys(VIEW_SRC).filter((m) => VIEW_SRC[m]());
   function bind(first) {
     if (first) {
       vid = $('#vid');
@@ -551,18 +554,18 @@ export async function mount(root, [rid], signal) {
   // ------------------------------------------------------------ transport
   let speed = 0.5;
   const frameOf = () => Math.max(0, Math.min(N - 1, clock()));
-  // side-by-side <-> semi-transparent overlay: same <video> element, new source, same playback position
+  // side-by-side <-> overlay (aligned / unaligned): same <video> element, new source, same playback position
   function setView(mode) {
-    const want = mode === 'blend';
-    if (want === blendOn || !R.blend?.video) return;
+    if (mode === view || !VIEW_SRC[mode]?.()) return;
     const pos = vid.currentTime, resume = !vid.paused && !vid.ended;
     vid.pause();
-    blendOn = want;
-    vid.src = `/media/results/${blendOn ? R.blend.video : R.video}`;
+    view = mode;
+    blendOn = view !== 'side';
+    vid.src = `/media/results/${VIEW_SRC[view]()}`;
     vid.addEventListener('loadedmetadata', () => { vid.currentTime = pos; if (resume) vid.play().catch(() => {}); cur = -1; }, { once: true });
     vid.addEventListener('error', () => { toast(t('results.blend_failed')); }, { once: true });
     $('#stage').classList.toggle('blend', blendOn);
-    el.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.view === 'blend') === blendOn)));
+    el.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
     cur = -1;
   }
   function seekFrame(i) { vid.pause(); vid.currentTime = (Math.max(0, Math.min(N - 1, i)) + 0.5) / fps; }
@@ -849,6 +852,7 @@ export async function mount(root, [rid], signal) {
       else if (k.toLowerCase() === 'n') jumpEvent(1);
       else if (k.toLowerCase() === 'p') jumpEvent(-1);
       else if (k.toLowerCase() === 'g') (guide ? stopGuide() : startGuide());
+      else if (k.toLowerCase() === 'v') { const vs = views(); if (vs.length > 1) setView(vs[(vs.indexOf(view) + 1) % vs.length]); }
     },
   };
 }

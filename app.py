@@ -29,6 +29,7 @@ from core.features import feature_meta
 from core.io_utils import atomic_write_text
 from core.live import LiveSession
 from core.motion import Cancelled
+from core.overlay import VARIANT_FILES
 from core.moves import VIDEO_EXT, MoveLibrary
 from core.pipeline import Inspector, read_frame
 from core.pose_detector import MODEL_NAMES, PoseDetector, pick_device
@@ -155,12 +156,15 @@ def media_result(rid):
     return send_from_directory(_result_dir(rid), "aligned.mp4", conditional=True, max_age=0)
 
 
-@app.route("/media/results/<rid>/overlay.mp4")
-def media_result_overlay(rid):
-    d = _result_dir(rid)
-    if not os.path.isfile(os.path.join(d, "overlay.mp4")):
+@app.route("/media/results/<rid>/<name>.mp4")
+def media_result_overlay(rid, name):
+    fname = f"{name}.mp4"
+    if fname not in VARIANT_FILES.values():
         raise UserError("unknown_result", 404)
-    return send_from_directory(d, "overlay.mp4", conditional=True, max_age=0)
+    d = _result_dir(rid)
+    if not os.path.isfile(os.path.join(d, fname)):
+        raise UserError("unknown_result", 404)
+    return send_from_directory(d, fname, conditional=True, max_age=0)
 
 
 # ====================================================================== config & moves
@@ -334,9 +338,10 @@ def _run_job(job_id, mid, user_path, source, opts):
             jobs[job_id].update(status="error", error=str(e).split(":")[0] if ":" in str(e) else str(e))
 
 
-def _start_job(mid, user_path, source, strictness):
+def _start_job(mid, user_path, source, strictness, lang=None):
     move = _move(mid)
     opts = {"strictness": strictness if strictness in TOLERANCES else "normal",
+            "overlay_lang": lang if lang in ("tr", "en") else "tr",
             "focus": move.get("focus", "full"), "mirror": move.get("mirror", "auto")}
     job_id = uuid.uuid4().hex[:10]
     with jobs_lock:
@@ -354,7 +359,7 @@ def api_analyze():
     mid = data.get("move")
     _move(mid)
     path, source = _attempt_path(mid, data.get("attempt"))
-    return jsonify({"job": _start_job(mid, path, source, data.get("strictness"))})
+    return jsonify({"job": _start_job(mid, path, source, data.get("strictness"), data.get("lang"))})
 
 
 @app.route("/api/jobs/<job_id>")
@@ -514,7 +519,7 @@ def api_live_stop():
         path = s.save_recording(os.path.join(RECORDINGS, name), CACHE)
         if path:
             out["recording"] = "recording:" + name
-            out["job"] = _start_job(mid, path, "live", strict)
+            out["job"] = _start_job(mid, path, "live", strict, data.get("lang"))
     return jsonify(out)
 
 

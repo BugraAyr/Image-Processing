@@ -1,16 +1,33 @@
 """
-Overlay ("on top of each other") video: the user's frame is warped onto the DTW-matched reference
-frame and blended 50/50 with cv2.addWeighted, so form differences show as ghosting.
+Overlay video: the reference movement drawn on top of the user's own video.
 
-Alignment: a similarity transform (scale + rotation + translation) user -> reference is fitted to
-the shoulder and hip keypoints (cv2.estimateAffinePartial2D, LMEDS). Frames without enough reliable
-anchors reuse the last valid transform (marked "alignment: estimate"); with no transform at all the
-frame is only fitted to the canvas and marked "NO ALIGNMENT", so a misaligned blend never looks
-correct. The parameter track is smoothed forward and backward (exponential, zero lag).
+Two alignment stages, each of which can be switched off to show what it contributes:
 
-Skeletons: reference blue, user orange, joints judged "bad" in the comparison red, plus the Turkish
-correction cue of the current event. The video has exactly one frame per user frame, so its timeline
-equals the side-by-side video's timeline.
+Temporal  "dtw"    user frame i shows reference frame u2r[i], the DTW match of the joint-angle
+                   sequences (core/comparator.py), so the same phase is compared at any speed.
+          "index"  reference frame i next to user frame i (equal frame numbers): the naive baseline.
+
+Spatial   "pelvis" the reference pose is brought INTO the user's image coordinates with one
+                   whole-body transform per frame:
+                       p_user = s * F * (p_ref - pelvis_ref[j]) + pelvis_user[i]
+                   pelvis = midpoint of the two hips (translation, per frame, so both people's
+                   jumps line up); s = median user torso length / median reference torso length
+                   over each whole clip (one scale for the clip, so a stretched arm stays visible);
+                   F = horizontal reflection only when the analysis found that the user mirrors the
+                   reference (other shooting hand or facing the other way), otherwise identity.
+                   No rotation: both cameras are level, and a rotation fitted to the torso would
+                   cancel exactly the torso lean we want to compare. Limbs are never moved one by one.
+          "none"   the reference skeleton at its own image position (only resized to the frame).
+
+Missing or low-confidence hips (confidence < MIN_CONF) are interpolated from neighbouring frames and
+the frame is marked "position estimated"; with no usable pelvis at all the spatial stage falls back to
+"none" and the video says so, so a misaligned overlay never looks correct.
+
+Drawing: the user's frame (slightly dimmed), the reference skeleton as a wide translucent blue band
+(cv2.addWeighted), the user's skeleton in orange on top. Joints the DTW comparison judged out of
+tolerance are red (amber: borderline), and a red line joins the reference and user position of the
+limb end that differs. Every frame carries the frame correspondence ("Ref f42 = User f57") and a small
+plot of the DTW path against the equal-frame diagonal.
 """
 import json
 import os
@@ -18,103 +35,165 @@ import os
 import cv2
 import numpy as np
 
-from core.aligned import video_writer
+from core.aligned import _cut, compute_crops, panel_size, video_writer
 from core.features import FEATURES, MIN_CONF, mirror_keypoints
 from core.io_utils import open_video
 from core.motion import Cancelled
 from core.pose_detector import KP, SKELETON_PAIRS
 
-ANCHORS = [KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"], KP["LEFT_HIP"], KP["RIGHT_HIP"]]
 C_USER = (0, 140, 255)     # orange (BGR)
-C_REF = (230, 180, 40)     # blue (BGR)
+C_REF = (235, 160, 40)     # blue (BGR)
 C_BAD = (60, 60, 235)      # red (BGR)
 C_WARN = (0, 200, 255)     # amber (BGR)
+C_TEXT = (240, 240, 240)
+C_DIM = (170, 170, 170)
 OUT_MAX_H = 720
-ALPHA = 0.5
+CROP_ASPECT = 0.75         # output width / height: a person-following crop of the user video
+CROP_PAD = 1.7             # crop height / height of the drawn bodies (user + reference)
+REF_ALPHA = 0.55           # opacity of the reference skeleton band
+DIM = 0.82                 # user frame brightness under the skeletons
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 ALIGN_OK, ALIGN_ESTIMATE, ALIGN_NONE = 0, 1, 2
+TEMPORAL = ("dtw", "index")
+SPATIAL = ("pelvis", "none")
+# the renderings the analysis can produce: name -> (temporal, spatial)
+VARIANTS = {"aligned": ("dtw", "pelvis"), "raw": ("index", "none"),
+            "time_only": ("dtw", "none"), "space_only": ("index", "pelvis")}
+VARIANT_FILES = {"aligned": "overlay.mp4", "raw": "overlay_raw.mp4",
+                 "time_only": "overlay_time_only.mp4", "space_only": "overlay_space_only.mp4"}
+
+L_HIP, R_HIP, L_SH, R_SH = KP["LEFT_HIP"], KP["RIGHT_HIP"], KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"]
 
 
-def estimate_similarity(user_kpts, ref_kpts, min_conf=MIN_CONF):
-    """User -> reference similarity transform (2x3), or None without >= 2 reliable shared anchors."""
-    if user_kpts is None or ref_kpts is None:
+# ------------------------------------------------------------------ geometry
+def pelvis(k, min_conf=MIN_CONF):
+    """Midpoint of the hips, or None when either hip is unreliable."""
+    if k is None or k[L_HIP][2] < min_conf or k[R_HIP][2] < min_conf:
         return None
-    ok = [k for k in ANCHORS if user_kpts[k][2] >= min_conf and ref_kpts[k][2] >= min_conf]
-    if len(ok) < 2:
+    return (k[L_HIP][:2] + k[R_HIP][:2]) / 2.0
+
+
+def torso_length(k, min_conf=MIN_CONF):
+    """Distance mid-shoulder to mid-hip, or None. Stays readable from the side, unlike shoulder width."""
+    if k is None or min(k[i][2] for i in (L_HIP, R_HIP, L_SH, R_SH)) < min_conf:
         return None
-    src = np.array([user_kpts[k][:2] for k in ok], np.float32)
-    dst = np.array([ref_kpts[k][:2] for k in ok], np.float32)
-    if len(ok) == 2 and np.linalg.norm(src[0] - src[1]) < 1e-3:
+    d = float(np.linalg.norm((k[L_SH][:2] + k[R_SH][:2]) / 2.0 - (k[L_HIP][:2] + k[R_HIP][:2]) / 2.0))
+    return d if d > 1.0 else None
+
+
+def median_torso(motion):
+    v = [t for t in (torso_length(motion.kp(i)) for i in range(len(motion))) if t is not None]
+    return float(np.median(v)) if v else None
+
+
+def clip_scale(ref, user):
+    """One scale for the whole clip: median user torso / median reference torso (None if unmeasurable)."""
+    tu, tr = median_torso(user), median_torso(ref)
+    if not tu or not tr:
         return None
-    M, _ = cv2.estimateAffinePartial2D(src, dst, method=cv2.LMEDS)
-    if M is None or not np.all(np.isfinite(M)):
-        return None
-    if not 0.05 < float(np.hypot(M[0, 0], M[1, 0])) < 20:
-        return None
-    return M.astype(np.float64)
+    return tu / tr
 
 
-def _to_params(M):
-    return np.array([np.hypot(M[0, 0], M[1, 0]), np.arctan2(M[1, 0], M[0, 0]), M[0, 2], M[1, 2]])
+def pelvis_track(motion):
+    """(T,2) pelvis per frame with gaps interpolated, and status (0 measured, 1 estimated, 2 none)."""
+    T = len(motion)
+    P = np.full((T, 2), np.nan)
+    for i in range(T):
+        p = pelvis(motion.kp(i))
+        if p is not None:
+            P[i] = p
+    ok = ~np.isnan(P[:, 0])
+    if not ok.any():
+        return P, np.full(T, ALIGN_NONE, np.int8)
+    idx = np.arange(T)
+    for c in range(2):
+        P[:, c] = np.interp(idx, idx[ok], P[ok, c])
+    return P, np.where(ok, ALIGN_OK, ALIGN_ESTIMATE).astype(np.int8)
 
 
-def _to_matrix(p):
-    s, th, tx, ty = p
-    return np.array([[s * np.cos(th), -s * np.sin(th), tx], [s * np.sin(th), s * np.cos(th), ty]])
+def ref_to_user(ref_k, ref_pelvis, user_pelvis, s, reflect=False):
+    """Whole-body transform of reference keypoints into user image coordinates (see module doc)."""
+    k = np.array(ref_k, np.float64, copy=True)
+    d = k[:, :2] - np.asarray(ref_pelvis, np.float64)
+    if reflect:
+        d[:, 0] = -d[:, 0]
+    k[:, :2] = s * d + np.asarray(user_pelvis, np.float64)
+    # after a reflection the labels follow it, so index i faces the user's joint i (as the comparison did)
+    return mirror_keypoints(k) if reflect else k
 
 
-def align_sequence(mats, alpha=0.4):
-    """
-    mats: per frame a 2x3 matrix or None. Gaps take the previous valid transform (the first valid one
-    at the start), then forward-backward exponential smoothing of (scale, angle, tx, ty).
-    Returns (matrices, status); status 0 = measured, 1 = estimate (last valid), 2 = no alignment at all.
-    """
-    n = len(mats)
-    status = np.zeros(n, np.int8)
-    valid = [i for i, m in enumerate(mats) if m is not None]
-    if not valid:
-        return [None] * n, np.full(n, ALIGN_NONE, np.int8)
-    P = np.zeros((n, 4))
-    last = _to_params(mats[valid[0]])
-    for i in range(n):
-        if mats[i] is not None:
-            last = _to_params(mats[i])
-        else:
-            status[i] = ALIGN_ESTIMATE
-        P[i] = last
-
-    def ema(a):
-        out = a.copy()
-        for i in range(1, len(a)):
-            out[i] = alpha * a[i] + (1 - alpha) * out[i - 1]
-        return out
-    P = (ema(P) + ema(P[::-1])[::-1]) / 2
-    return [_to_matrix(p) for p in P], status
-
-
-def warp_points(kpts, M):
-    k = np.array(kpts, np.float64, copy=True)
-    k[:, :2] = k[:, :2] @ M[:, :2].T + M[:, 2]
+def raw_to_user(ref_k, ref_size, user_size):
+    """No spatial alignment: the reference skeleton at its own image position, resized to the frame."""
+    k = np.array(ref_k, np.float64, copy=True)
+    k[:, 0] *= user_size[0] / ref_size[0]
+    k[:, 1] *= user_size[1] / ref_size[1]
     return k
 
 
-# ------------------------------------------------------------------ text (Turkish, via PIL)
+def temporal_map(u2r, n_user, n_ref, mode):
+    if mode == "index":
+        return np.minimum(np.arange(n_user), n_ref - 1).astype(np.int32)
+    u2r = np.asarray(u2r, np.int32)
+    return np.array([int(u2r[min(i, len(u2r) - 1)]) for i in range(n_user)], np.int32)
+
+
+class _Bodies:
+    """User + drawn reference keypoints as one 'motion' for compute_crops (34 points per frame)."""
+
+    def __init__(self, user, ref_src):
+        z = np.zeros((17, 3), np.float32)
+        self.width, self.height, self.fps = user.width, user.height, user.fps
+        self.detected = np.array([user.detected[i] or ref_src[i] is not None for i in range(len(user))])
+        self.kpts = np.stack([np.vstack([user.kpts[i] if user.detected[i] else z,
+                                         z if ref_src[i] is None else ref_src[i]]) for i in range(len(user))])
+
+    def __len__(self):
+        return len(self.kpts)
+
+
+def follow_crops(user, ref_src):
+    """Smooth crop window per frame that follows both drawn bodies, fixed size (no pumping)."""
+    return compute_crops(_Bodies(user, ref_src), aspect=CROP_ASPECT, pad=CROP_PAD)
+
+
+# ------------------------------------------------------------------ text
 _FONTS = {}
-_TR = None
+_TEXTS = {}
+LABELS = {
+    "en": {"ref": "Reference", "user": "User", "bad": "red: out of tolerance",
+           "pair": "Ref f{j}  =  User f{i}",
+           "time.dtw": "Time: DTW match", "time.index": "Time: equal frame numbers (no alignment)",
+           "space.pelvis": "Space: pelvis-centred, torso scale ×{s}",
+           "space.none": "Space: none (reference at its own position)",
+           "reflected": "reference reflected (user mirrors it)",
+           "estimate": "position estimated (hips not visible)",
+           "no_align": "NO SPATIAL ALIGNMENT", "plot": "DTW path", "plot.x": "user frame", "plot.y": "ref"},
+    "tr": {"ref": "Referans", "user": "Kullanıcı", "bad": "kırmızı: tolerans dışı",
+           "pair": "Ref k{j}  =  Kullanıcı k{i}",
+           "time.dtw": "Zaman: DTW eşleşmesi", "time.index": "Zaman: aynı kare numarası (hizalama yok)",
+           "space.pelvis": "Konum: pelvis merkezli, gövde ölçeği ×{s}",
+           "space.none": "Konum: hizalama yok (referans kendi yerinde)",
+           "reflected": "referans aynalandı (kullanıcı ayna görüntüsü)",
+           "estimate": "konum tahmini (kalçalar görünmüyor)",
+           "no_align": "UZAYSAL HİZALAMA YOK", "plot": "DTW yolu", "plot.x": "kullanıcı karesi", "plot.y": "ref"},
+}
+
+
+def ui_texts(lang="tr"):
+    """UI strings of a language (cues, joint names) shared with the browser."""
+    if lang not in _TEXTS:
+        try:
+            with open(os.path.join(ROOT, "static", "i18n", f"{lang}.json"), encoding="utf-8") as f:
+                raw = json.load(f)
+            _TEXTS[lang] = {k: v for sect in raw.values() if isinstance(sect, dict) for k, v in sect.items()}
+        except (OSError, ValueError):
+            _TEXTS[lang] = {}
+    return _TEXTS[lang]
 
 
 def tr_texts():
-    """Turkish UI strings (cues, joint names) shared with the browser."""
-    global _TR
-    if _TR is None:
-        try:
-            with open(os.path.join(ROOT, "static", "i18n", "tr.json"), encoding="utf-8") as f:
-                raw = json.load(f)
-            _TR = {k: v for sect in raw.values() if isinstance(sect, dict) for k, v in sect.items()}
-        except (OSError, ValueError):
-            _TR = {}
-    return _TR
+    return ui_texts("tr")
 
 
 def _font(size):
@@ -159,11 +238,11 @@ def text_width(text, size):
         return len(text) * size * 0.6
 
 
-def cue_message(ev):
-    """Turkish message of an event, e.g. 'Sağ dirsek: Sağ dirseğini daha fazla bük'."""
-    tr = tr_texts()
-    name = tr.get(f"joint.{ev['id']}", ev["id"])
-    cue = tr.get(f"cue.{ev['id']}.{ev['dir']}")
+def cue_message(ev, lang="tr"):
+    """Message of an event, e.g. 'Sağ diz: Sağ dizini biraz düzleştir'."""
+    tx = ui_texts(lang)
+    name = tx.get(f"joint.{ev['id']}", ev["id"])
+    cue = tx.get(f"cue.{ev['id']}.{ev['dir']}")
     return f"{name}: {cue}" if cue else name
 
 
@@ -172,89 +251,154 @@ def _pt(k, i):
     return int(round(k[i][0])), int(round(k[i][1]))
 
 
-def draw_skeleton(img, k, color, bad_ids=(), thickness=3, min_conf=MIN_CONF):
-    """Skeleton in one colour; bones and joint of each id in `bad_ids` in red."""
-    red_bones, red_dots = set(), []
+def _feature_marks(ids):
+    """Bones and joints belonging to the given feature ids."""
+    bones, dots, ends = set(), [], []
     for f in FEATURES:
-        if f["id"] not in bad_ids:
+        if f["id"] not in ids:
             continue
         pts = [KP[p] for p in f["points"]]
         if f["kind"] == "angle":
-            red_bones |= {tuple(sorted((pts[0], pts[1]))), tuple(sorted((pts[1], pts[2])))}
-            red_dots.append(pts[1])
+            bones |= {tuple(sorted((pts[0], pts[1]))), tuple(sorted((pts[1], pts[2])))}
+            dots.append(pts[1])
+            ends.append(pts[2])            # the limb end that moves when the angle differs
         else:
-            red_bones |= {(5, 6), (11, 12), (5, 11), (6, 12)}
-            red_dots += [5, 6]
+            bones |= {(5, 6), (11, 12), (5, 11), (6, 12)}
+            dots += [5, 6]
+            ends += [5, 6]
+    return bones, dots, ends
+
+
+def draw_skeleton(img, k, color, bad_ids=(), warn_ids=(), thickness=3, min_conf=MIN_CONF):
+    """Skeleton in one colour; bones/joints of `bad_ids` red, of `warn_ids` amber."""
+    bad_b, bad_d, _ = _feature_marks(set(bad_ids))
+    warn_b, warn_d, _ = _feature_marks(set(warn_ids) - set(bad_ids))
     for a, b in SKELETON_PAIRS:
         if k[a][2] < min_conf or k[b][2] < min_conf:
             continue
-        col = C_BAD if tuple(sorted((a, b))) in red_bones else color
+        key = tuple(sorted((a, b)))
+        col = C_BAD if key in bad_b else C_WARN if key in warn_b else color
         cv2.line(img, _pt(k, a), _pt(k, b), col, thickness, cv2.LINE_AA)
     for i in range(5, 17):
         if k[i][2] >= min_conf:
             cv2.circle(img, _pt(k, i), thickness + 1, color, -1, cv2.LINE_AA)
-    for i in red_dots:
+    for ids, col in ((warn_d, C_WARN), (bad_d, C_BAD)):
+        for i in ids:
+            if k[i][2] >= min_conf:
+                cv2.circle(img, _pt(k, i), thickness + 6, col, 2, cv2.LINE_AA)
+                cv2.circle(img, _pt(k, i), thickness + 1, col, -1, cv2.LINE_AA)
+
+
+def draw_reference(canvas, k, thickness, min_conf=MIN_CONF, alpha=REF_ALPHA):
+    """Reference skeleton as a wide translucent band, blended with cv2.addWeighted."""
+    layer = canvas.copy()
+    for a, b in SKELETON_PAIRS:
+        if k[a][2] >= min_conf and k[b][2] >= min_conf:
+            cv2.line(layer, _pt(k, a), _pt(k, b), C_REF, thickness, cv2.LINE_AA)
+    for i in range(5, 17):
         if k[i][2] >= min_conf:
-            cv2.circle(img, _pt(k, i), thickness + 6, C_BAD, 2, cv2.LINE_AA)
-            cv2.circle(img, _pt(k, i), thickness + 1, C_BAD, -1, cv2.LINE_AA)
+            cv2.circle(layer, _pt(k, i), int(thickness * 0.75), C_REF, -1, cv2.LINE_AA)
+    mask = np.any(layer != canvas, axis=2)
+    blend = cv2.addWeighted(layer, alpha, canvas, 1 - alpha, 0)
+    canvas[mask] = blend[mask]
+
+
+def draw_offsets(canvas, rk, uk, ids, min_conf=MIN_CONF):
+    """Red line from the reference position to the user position of each differing limb end."""
+    _, _, ends = _feature_marks(set(ids))
+    for i in set(ends):
+        if rk[i][2] >= min_conf and uk[i][2] >= min_conf:
+            cv2.line(canvas, _pt(rk, i), _pt(uk, i), C_BAD, 2, cv2.LINE_AA)
+            cv2.circle(canvas, _pt(rk, i), 4, C_BAD, 1, cv2.LINE_AA)
 
 
 def _shade(img, x0, y0, x1, y1, alpha=0.6):
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(img.shape[1], x1), min(img.shape[0], y1)
     roi = img[y0:y1, x0:x1]
     cv2.addWeighted(np.zeros_like(roi), alpha, roi, 1 - alpha, 0, roi)
 
 
+class PathPlot:
+    """Small plot of the reference frame matched to each user frame: DTW path vs equal frame numbers."""
+
+    def __init__(self, dtw_map, n_ref, w, h, x0, y0):
+        self.w, self.h, self.x0, self.y0 = w, h, x0, y0
+        self.n_user, self.n_ref = len(dtw_map), max(1, n_ref)
+        self.dtw = self._poly(dtw_map)
+        self.diag = self._poly(np.minimum(np.arange(self.n_user), self.n_ref - 1))
+
+    def xy(self, i, j):
+        return (int(self.x0 + i / max(1, self.n_user - 1) * self.w),
+                int(self.y0 + self.h - min(j, self.n_ref - 1) / max(1, self.n_ref - 1) * self.h))
+
+    def _poly(self, m):
+        return np.array([self.xy(i, int(j)) for i, j in enumerate(m)], np.int32).reshape(-1, 1, 2)
+
+    def draw(self, img, i, j, mode):
+        x0, y0, w, h = self.x0, self.y0, self.w, self.h
+        _shade(img, x0 - 10, y0 - 26, x0 + w + 10, y0 + h + 22, 0.65)
+        cv2.rectangle(img, (x0, y0), (x0 + w, y0 + h), (110, 110, 110), 1, cv2.LINE_AA)
+        dtw_col, diag_col = (C_REF, (150, 150, 150)) if mode == "dtw" else ((140, 110, 60), (235, 235, 235))
+        cv2.polylines(img, [self.diag], False, diag_col, 1, cv2.LINE_AA)
+        cv2.polylines(img, [self.dtw], False, dtw_col, 2, cv2.LINE_AA)
+        px, py = self.xy(i, j)
+        cv2.line(img, (px, y0), (px, y0 + h), (90, 90, 90), 1)
+        cv2.circle(img, (px, py), 5, (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.circle(img, (px, py), 5, C_BAD if mode == "index" else C_REF, 2, cv2.LINE_AA)
+
+
 # ------------------------------------------------------------------ render
-def compute_alignment(ref, user, u2r, mirrored):
-    """Smoothed per-user-frame transforms (user px -> reference px) and their status codes."""
-    uw = int(user.width)
-    mats = []
-    for i in range(len(user)):
-        k = user.kp(i)
-        if k is not None and mirrored:
-            k = k.copy()
-            k[:, 0] = uw - 1 - k[:, 0]
-            k = mirror_keypoints(k)
-        mats.append(estimate_similarity(k, ref.kp(int(u2r[min(i, len(u2r) - 1)]))))
-    return align_sequence(mats)
-
-
 def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_cb=None, should_stop=None,
-                   alpha=ALPHA):
+                   temporal="dtw", spatial="pelvis", lang="tr"):
     """Writes the overlay video; returns its metadata dict. Raises Cancelled, or ValueError on bad input."""
-    rw, rh = int(ref.width), int(ref.height)
-    so = min(1.0, OUT_MAX_H / rh)
-    W, H = max(2, int(rw * so) // 2 * 2), max(2, int(rh * so) // 2 * 2)
-    S3 = np.array([[W / rw, 0, 0], [0, H / rh, 0], [0, 0, 1]], np.float64)
-    n, uw, fps = len(user), int(user.width), user.fps
-    mats, astat = compute_alignment(ref, user, u2r, mirrored)
+    if temporal not in TEMPORAL or spatial not in SPATIAL:
+        raise ValueError(f"bad_overlay_mode:{temporal}/{spatial}")
+    L = LABELS.get(lang, LABELS["en"])
+    uw, uh = int(user.width), int(user.height)
+    n, nr = len(user), len(ref)
+    jmap = temporal_map(u2r, n, nr, temporal)
+    dtw_map = temporal_map(u2r, n, nr, "dtw")
 
-    # reference frames at output size, JPEG-compressed in memory (visited in DTW order)
-    needed = {int(u2r[min(i, len(u2r) - 1)]) for i in range(n)}
-    ref_img = {}
-    cap = open_video(ref.video_path)
-    try:
-        j = 0
-        while j <= max(needed):
-            ok, fr = cap.read()
-            if not ok:
-                break
-            if j in needed:
-                ref_img[j] = cv2.imencode(".jpg", cv2.resize(fr, (W, H), interpolation=cv2.INTER_AREA),
-                                          [cv2.IMWRITE_JPEG_QUALITY, 92])[1]
-            j += 1
-    finally:
-        cap.release()
-    if not ref_img:
-        raise ValueError("cannot_open_video:reference")
+    scale = clip_scale(ref, user) if spatial == "pelvis" else None
+    if spatial == "pelvis":
+        up, ust = pelvis_track(user)
+        rp, rst = pelvis_track(ref)
+        if scale is None or (ust == ALIGN_NONE).all() or (rst == ALIGN_NONE).all():
+            astat = np.full(n, ALIGN_NONE, np.int8)
+        else:
+            astat = np.array([max(ust[i], rst[jmap[i]]) for i in range(n)], np.int8)
+    else:
+        astat = np.full(n, ALIGN_NONE, np.int8)
+    reflect = bool(mirrored) and spatial == "pelvis"
 
     bad_event = {}
-    for e in events:
-        if e.get("severity") == "bad":
-            for i in range(e["start_i"], e["end_i"] + 1):
-                bad_event.setdefault(i, e)
+    if temporal == "dtw":
+        for e in events:
+            if e.get("severity") == "bad":
+                for i in range(e["start_i"], e["end_i"] + 1):
+                    bad_event.setdefault(i, e)
 
-    writer = video_writer(out_path, W, H, fps)
+    # reference keypoints in user source pixels, for every frame (also needed for the crop)
+    ref_src = []
+    for i in range(n):
+        j = int(jmap[i])
+        rk = ref.kp(j)
+        if rk is not None:
+            rk = (ref_to_user(rk, rp[j], up[i], scale, reflect) if astat[i] != ALIGN_NONE
+                  else raw_to_user(rk, (ref.width, ref.height), (uw, uh)))
+        ref_src.append(rk)
+    crops = follow_crops(user, ref_src)
+    W, H = panel_size(OUT_MAX_H, CROP_ASPECT)
+
+    th_user = max(2, int(round(H / 240)))
+    th_ref = th_user * 3
+    pw, ph = int(W * 0.24), int(H * 0.16)
+    plot = PathPlot(dtw_map, nr, pw, ph, W - pw - 18, H - ph - (78 if bad_event else 30))
+    s_txt = (f"{scale:.2f}".replace(".", ",") if lang == "tr" else f"{scale:.2f}") if scale else "?"
+    lines = [L["time." + temporal]]
+    lines.append(L["space.pelvis"].format(s=s_txt) if spatial == "pelvis" and scale else L["space.none"])
+
+    writer = video_writer(out_path, W, H, user.fps)
     cap = open_video(user.video_path)
     written = 0
     try:
@@ -264,46 +408,65 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             ok, fu = cap.read()
             if not ok:
                 break
-            j = min(int(u2r[min(i, len(u2r) - 1)]), max(ref_img))
-            base = cv2.imdecode(ref_img[j] if j in ref_img else next(iter(ref_img.values())), cv2.IMREAD_COLOR)
-            if mirrored:
-                fu = cv2.flip(fu, 1)
-            M = None
-            if mats[i] is not None:
-                M = (S3 @ np.vstack([mats[i], [0, 0, 1]]))[:2]
-                warped = cv2.warpAffine(fu, M, (W, H), flags=cv2.INTER_LINEAR)
-                inside = cv2.warpAffine(np.full(fu.shape[:2], 255, np.uint8), M, (W, H), flags=cv2.INTER_NEAREST) > 0
-            else:   # no alignment at all: only fit the frame to the canvas (and say so)
-                warped = cv2.resize(fu, (W, H), interpolation=cv2.INTER_AREA)
-                inside = np.ones((H, W), bool)
-            blend = cv2.addWeighted(base, 1 - alpha, warped, alpha, 0)
-            canvas = base.copy()
-            canvas[inside] = blend[inside]
+            x, y, w, h = (int(v) for v in crops[i])
+            canvas = cv2.resize(_cut(fu, crops[i], w, h), (W, H), interpolation=cv2.INTER_CUBIC)
+            canvas = cv2.convertScaleAbs(canvas, alpha=DIM)
+            j = int(jmap[i])
+            sx, sy = W / w, H / h
 
-            rk = ref.kp(j)
+            rk, uk = ref_src[i], user.kp(i)
             if rk is not None:
-                k = rk.copy()
-                k[:, :2] *= so
-                draw_skeleton(canvas, k, C_REF)
-            uk = user.kp(i)
-            if uk is not None and M is not None:
-                k = uk.copy()
-                if mirrored:
-                    k[:, 0] = uw - 1 - k[:, 0]   # flipped image; labels keep the person's real left/right
-                bad = {jd["id"] for jd in frames[i]["joints"] if jd["status"] == "bad"}
-                draw_skeleton(canvas, warp_points(k, M), C_USER, bad)
+                rk = rk.copy()
+                rk[:, 0] = (rk[:, 0] - x) * sx
+                rk[:, 1] = (rk[:, 1] - y) * sy
+                draw_reference(canvas, rk, th_ref)
 
-            items = [("Referans (mavi)", (12, 10), 16, C_REF), ("Sen (turuncu)", (12, 34), 16, C_USER),
-                     ("Kırmızı: hatalı eklem", (12, 58), 14, (90, 90, 255)),
-                     (f"Saydamlık %{int(round(alpha * 100))}", (12, 80), 13, (200, 200, 200))]
-            if astat[i] == ALIGN_NONE:
-                items.append(("HİZALAMA YOK", (12, 102), 16, (90, 90, 255)))
+            bad, warn = set(), set()
+            if temporal == "dtw" and not frames[i].get("outside"):
+                bad = {jd["id"] for jd in frames[i]["joints"] if jd["status"] == "bad"}
+                warn = {jd["id"] for jd in frames[i]["joints"] if jd["status"] == "warn"}
+            if uk is not None:
+                uk = np.array(uk, np.float64, copy=True)
+                uk[:, 0] = (uk[:, 0] - x) * sx
+                uk[:, 1] = (uk[:, 1] - y) * sy
+                if rk is not None and astat[i] != ALIGN_NONE and bad:
+                    draw_offsets(canvas, rk, uk, bad)
+                draw_skeleton(canvas, uk, C_USER, bad, warn, thickness=th_user)
+
+            # legend and alignment state
+            items = [(L["ref"], (48, 10), 18, C_TEXT), (L["user"], (48, 36), 18, C_TEXT),
+                     (L["bad"], (48, 64), 14, C_DIM)]
+            y = 92
+            for ln in lines:
+                items.append((ln, (14, y), 14, C_TEXT))
+                y += 20
+            if reflect:
+                items.append((L["reflected"], (14, y), 13, C_DIM))
+                y += 20
+            if spatial == "pelvis" and astat[i] == ALIGN_NONE:
+                items.append((L["no_align"], (14, y), 15, (90, 90, 255)))
+                y += 20
             elif astat[i] == ALIGN_ESTIMATE:
-                items.append(("hizalama: tahmin", (12, 102), 14, C_WARN))
-            _shade(canvas, 0, 0, 190, 128 if astat[i] else 104)
+                items.append((L["estimate"], (14, y), 13, C_WARN))
+                y += 20
+            box_w = 24 + max(text_width(t, s) + x for t, (x, _), s, _ in items)
+            _shade(canvas, 0, 0, int(box_w), y + 4)
+            for yy, col, t in ((21, C_REF, th_ref), (47, C_USER, th_user + 1), (72, C_BAD, th_user + 1)):
+                cv2.line(canvas, (18, yy), (34, yy), col, min(t, 10), cv2.LINE_AA)
+
+            pair = L["pair"].format(i=i, j=j)
+            psz = max(16, int(H / 30))
+            pwid = text_width(pair, psz)
+            _shade(canvas, int(W - pwid - 30), 0, W, psz + 22)
+            items.append((pair, (int(W - pwid - 16), 9), psz, (255, 255, 255)))
+
+            plot.draw(canvas, i, j, temporal)
+            items.append((L["plot"], (plot.x0, plot.y0 - 22), 13, C_TEXT))
+            items.append((L["plot.x"] + " →", (plot.x0, plot.y0 + plot.h + 3), 11, C_DIM))
+
             e = bad_event.get(i)
             if e is not None:
-                msg = cue_message(e)
+                msg = cue_message(e, lang)
                 size = 26
                 while text_width(msg, size) > W - 48 and size > 14:
                     size -= 1
@@ -319,6 +482,8 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
         writer.close()
     if written == 0:
         raise ValueError("cannot_open_video:user")
-    return {"size": [W, H], "alpha": alpha, "frames": written,
+    return {"size": [W, H], "frames": written, "temporal": temporal, "spatial": spatial, "lang": lang,
+            "scale": None if scale is None else round(float(scale), 3), "reflected": reflect,
+            "rotation": None, "ref_alpha": REF_ALPHA,
             "align": {"measured": int((astat == ALIGN_OK).sum()), "estimated": int((astat == ALIGN_ESTIMATE).sum()),
                       "none": int((astat == ALIGN_NONE).sum())}}

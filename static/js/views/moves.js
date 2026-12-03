@@ -234,7 +234,7 @@ export async function mount(root, [mid], signal) {
 
   async function analyze(id, attempt) {
     try {
-      const { job } = await post('/api/analyze', { move: id, attempt, strictness: store.strictness });
+      const { job } = await post('/api/analyze', { move: id, attempt, strictness: store.strictness, lang: store.lang });
       const rid = await runJob(el, job);
       if (rid) { set({ result: rid }); go('results', rid); }
     } catch (e) { toast(errorText(e)); }

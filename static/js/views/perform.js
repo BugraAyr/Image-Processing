@@ -258,7 +258,7 @@ export async function mount(root, [mid], signal) {
     try {
       const sid = S.sid;
       S.sid = null;
-      const out = await post('/api/live/stop', { session: sid, analyze: true });
+      const out = await post('/api/live/stop', { session: sid, analyze: true, lang: store.lang });
       if (left()) return;
       if (!out.job) {
         toast(t('perform.too_short'));
