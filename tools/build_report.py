@@ -89,26 +89,27 @@ SOURCES = [
     ("DTW'ye karşı doğrusal hizalama temeli ve karşılaştırma deneyi", "core/evaluation.py:24-30,133-182; scripts/evaluate.py:1-12"),
     ("Tolerans eğrisi (Normal: 12°/28°/50°), eklem benzerliği, ağırlıklı RMS ceza", "core/comparator.py:21-26,54-66"),
     ("Durum: tamam / uyarı / hata eşikleri", "core/comparator.py:69-74"),
-    ("Genel = 0,85·poz·(0,55+0,45·genlik) + 0,15·zamanlama", "core/analysis.py:52-55,407-410"),
-    ("Hata olayı: |Δ|>uyarı eşiği ≥0,2 sn; uyarı ≥0,5 sn; eklem eklem izlenir", "core/analysis.py:127-140"),
-    ("Ayna gibi takip eden kullanıcı otomatik algılanır", "core/analysis.py:349-362"),
+    ("Genel = 0,85·poz·(0,55+0,45·genlik) + 0,15·zamanlama", "core/analysis.py:54-57,416-419"),
+    ("Hata olayı: |Δ|>uyarı eşiği ≥0,2 sn; uyarı ≥0,5 sn; eklem eklem izlenir", "core/analysis.py:129-142"),
+    ("Ayna gibi takip eden kullanıcı otomatik algılanır", "core/analysis.py:358-371"),
     ("Canlı mod: DTW yerine geçmiş 0,8 sn / gelecek 0,25 sn penceresi", "core/live.py:10,81"),
     ("Hizalı yan yana video: DTW'nin eşlediği referans karesi + kullanıcı karesi, kişiyi izleyen kırpma", "core/aligned.py:1-8,28"),
-    ("Sonuç ekranında 0,25×/0,5×/1× oynatma, varsayılan 0,5×", "static/js/views/results.js:337,552"),
-    ("Saydam bindirme: omuz+kalça çapaları", "core/overlay.py:27,43-44"),
-    ("cv2.estimateAffinePartial2D, LMEDS, benzerlik dönüşümü", "core/overlay.py:5-6,50"),
-    ("İleri-geri üstel yumuşatma (ölçek, açı, öteleme)", "core/overlay.py:67-92"),
-    ("warpAffine + cv2.addWeighted, %50 saydamlık", "core/overlay.py:33,274-279"),
-    ("Referans mavi, kullanıcı turuncu, hatalı eklem kırmızı", "core/overlay.py:28-30,149-156"),
-    ("Türkçe düzeltme mesajı videoya yazılır", "core/overlay.py:162-168,309-315"),
-    ("\"hizalama: tahmin\" / \"HİZALAMA YOK\" işareti", "core/overlay.py:299-302"),
+    ("Sonuç ekranında 0,25×/0,5×/1× oynatma, varsayılan 0,5×", "static/js/views/results.js:337,555"),
+    ("Bindirme: referans iskeleti kullanıcının videosuna taşınır", "core/overlay.py:1-34,126-135"),
+    ("Pelvis = kalça orta noktası, her karede; eksik kalça enterpolasyonla, \"konum tahmini\" işareti", "core/overlay.py:71-76,109-123,462"),
+    ("Ölçek = DTW eşli karelerde gövde boyu oranının medyanı (klip başına bir değer)", "core/overlay.py:78-106"),
+    ("Yansıma yalnız kullanıcı referansın aynası ise; dönme yok", "core/overlay.py:126-135,384"),
+    ("Referans %55 opaklıkla cv2.addWeighted, hatalı uç noktaya kırmızı çizgi", "core/overlay.py:54,303-329"),
+    ("\"Ref k82 = Kullanıcı k98\" etiketi ve DTW yolu / köşegen çizimi", "core/overlay.py:332-359,470-476"),
+    ("Hizalı ve hizasız (aynı kare no, ham konum) sürümler; yalnız zaman / yalnız konum", "core/overlay.py:62-65,145-152"),
+    ("Bilinen doğruya karşı ölçüm: zaman bükülmüş ve küçültülmüş kopyalar", "tools/make_cases.py; scripts/alignment_check.py"),
     ("Top: HSV turuncu eşik, elips biçimli açma+kapama, kontur (alan, çember benzerliği, doluluk)", "core/ball.py:28-30,60-69,84-93"),
     ("Top atış yayı: en küçük kareler ile x(t) doğrusal, y(t) ikinci derece (parabol), çıkış açısı", "core/ball.py:9-11,139-184"),
     ("Biyomekanik: diz yükü, bırakış dirseği, bırakış yüksekliği, sıçrama; gövde boyuna normalize", "core/biomechanics.py:1-6,102-111"),
-    ("Top ve biyomekanik analiz hattına bağlı", "core/analysis.py:473-480"),
-    ("Arayüz: ES modülleri, derleme adımı yok, görünümler dinamik import", "templates/index.html:88; static/js/main.js:9-12"),
+    ("Top ve biyomekanik analiz hattına bağlı", "core/analysis.py:482-489"),
+    ("Arayüz: ES modülleri, derleme adımı yok, görünümler dinamik import", "templates/index.html:89; static/js/main.js:9-12"),
     ("Arayüz ve geri bildirim Türkçe/İngilizce (i18n JSON)", "static/js/i18n.js:10; static/i18n/tr.json, en.json"),
-    ("Canlı kare tarayıcıdan sunucuya POST edilir; kamerayı tarayıcı açar", "app.py:486; static/js/views/perform.js:111"),
+    ("Canlı kare tarayıcıdan sunucuya POST edilir; kamerayı tarayıcı açar", "app.py:491; static/js/views/perform.js:111"),
     ("HTML rapor (yazdır/PDF) dışa aktarımı", "static/js/views/results.js:171-213"),
     ("Sesli geri bildirim: önceden üretilmiş TR/EN klipler (VoxCPM2, Whisper ile denetim) + Web Audio tonları", "README.md:84-86,135; static/js/audio.js:3-16"),
     ("Projede MediaPipe yok (bağımlılıklar)", "requirements.txt (opencv, ultralytics, torch, numpy, flask, imageio-ffmpeg, pillow)"),
@@ -280,15 +281,19 @@ def build_story(st, width):
               "kişiyi yumuşak bir kırpma penceresiyle izler. Videoya yalnız ham piksel yazılır; iskelet ve açı çizimlerini "
               "tarayıcı anahtar noktalardan vektör olarak çizer, bu yüzden dil ya da katman değişince yeniden üretim "
               "gerekmez. Sonuç ekranında oynatma varsayılan 0,5× hızdadır (core/aligned.py)."))
-    m.append(("3.7 Saydam bindirme (yeni)",
-              "Kullanıcı karesi, eşlenen referans karesinin üstüne %50 saydamlıkla bindirilir; form farkı \"hayalet\" "
-              "olarak görünür. Önce omuz ve kalça noktalarından, cv2.estimateAffinePartial2D (LMEDS) ile kullanıcıdan "
-              "referansa bir benzerlik dönüşümü (ölçek, dönme, öteleme) hesaplanır. Dönüşüm parametreleri ileri-geri "
-              "üstel yumuşatılır (gecikmesiz); sonra kare cv2.warpAffine ile referansa oturtulur ve cv2.addWeighted ile "
-              "karıştırılır. Referans iskeleti mavi, kullanıcı turuncu, hatalı eklem kırmızı çizilir ve olayın Türkçe "
-              "düzeltme mesajı videoya yazılır. Yeterli güvenilir nokta yoksa son geçerli dönüşüm kullanılır ve kare "
-              "\"hizalama: tahmin\" diye işaretlenir; hiç dönüşüm yoksa \"HİZALAMA YOK\" yazılır, böylece yanlış hizalı bir "
-              "karışım doğru gibi görünmez (core/overlay.py)."))
+    m.append(("3.7 Bindirme: referans kullanıcının videosunda",
+              "Referans iskeleti, DTW'nin eşlediği anda, kullanıcının kendi videosuna tek bir tüm-vücut dönüşümüyle "
+              "taşınır: p = s·F·(p_ref − pelvis_ref) + pelvis_kullanıcı. Pelvis kalçaların orta noktasıdır (her karede; "
+              "kalça görünmüyorsa komşu karelerden enterpolasyon ve \"konum tahmini\" işareti). s, DTW ile eşlenmiş "
+              "kare çiftlerinde gövde boyu oranının medyanıdır; aynı poz karşılaştırıldığı için öne eğilmenin 2B "
+              "kısalması ölçeği bozmaz (tüm klip medyanı bir duraklamada 1,14 veriyordu, çift medyanı 1,00). F yalnız "
+              "kullanıcı referansın aynası ise yatay yansımadır. Dönme yoktur: kameralar düz, dönme de karşılaştırmak "
+              "istediğimiz gövde eğimini silerdi. Uzuvlar tek tek taşınmaz, fark görünür kalır. Referans %55 opaklıkla "
+              "cv2.addWeighted ile çizilir, kullanıcı turuncu, tolerans dışı eklemler kırmızı; her karede \"Ref k82 = "
+              "Kullanıcı k98\" etiketi ve DTW yolu küçük bir grafikte görünür. Aynı analiz hizasız bir sürüm de üretir "
+              "(aynı kare numarası, referans kendi konumunda). Bilinen doğruya karşı: duraklamalı kopyada DTW ortalama "
+              "0,32 kare (aynı kare no: 14,7), küçültülmüş kopyada eklem hatası 0,061 gövde boyu (hizasız 4,77) "
+              "(core/overlay.py, scripts/alignment_check.py)."))
     m.append(("3.8 Top takibi ve parabolik atış yayı",
               "Yalnızca klasik görüntü işleme: HSV uzayında turuncu/deri rengi eşiği, elips çekirdekli morfolojik açma ve kapama "
               "(gürültüyü siler, topun siyah dikişlerini kapatır), sonra kontur süzgeci (alan, yarıçap aralığı, çember "

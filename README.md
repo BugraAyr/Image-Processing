@@ -185,7 +185,26 @@ API, and that the score recomputed in the "Scoring" view matches the server's.
 
 ## Course report
 
-Rebuild the PDF report (`docs/HareketKocu_Rapor.pdf`, Turkish): `python tools/build_report.py` (needs `pip install reportlab`).
+- **One-page report** (the course template, English): `docs/report_one_page.docx`, built from
+  `docs/course_brief_template.docx` by `python tools/build_one_page.py docs/course_brief_template.docx docs/report_one_page.docx`.
+  The yellow sentence is a placeholder for the deliberate-difference clip.
+- **Detailed report** (Turkish): `docs/HareketKocu_Rapor.pdf`, rebuilt with `python tools/build_report.py`
+  (needs `pip install reportlab`).
+- **Demo run sheet** (5 minutes, the four evidence cases): `docs/DEMO.md`.
+
+## What we implemented and what we reused
+
+| Reused (existing code and models) | Implemented in this project |
+|---|---|
+| YOLOv8-pose model and its inference (Ultralytics) | choosing and tracking the main person, crop refinement, left/right repair (`core/pose_detector.py`, `core/features.py`) |
+| OpenCV: video decoding, resize, `addWeighted`, colour conversion, morphology, contours | keypoint smoothing, joint angles, reliability masks (`core/features.py`, `core/filters.py`) |
+| NumPy | DTW and subsequence DTW, written from scratch, no DTW library (`core/comparator.py`) |
+| imageio-ffmpeg (H.264 writing), Pillow (text with Turkish letters) | spatial alignment and overlay rendering (`core/overlay.py`), side-by-side video (`core/aligned.py`) |
+| Flask (web server) | scoring, events, biomechanics, ball tracking, evaluation and alignment check, the web interface |
+
+**Generative AI:** Claude Code (Anthropic) was used as a programming assistant: to write and refactor
+code, tests and documentation drafts and to review the code against the course brief. The group chose
+the movement, recorded the videos, decided the method and checked the results.
 
 ## Credits and licenses
 

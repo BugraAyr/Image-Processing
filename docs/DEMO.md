@@ -1,87 +1,73 @@
 # Presenting HareketKoçu (about 5 minutes)
 
-A run sheet for the class presentation. The demo tells one story: **camera → joint angles → DTW →
-score**. Everything else is kept back for questions. Rehearse it twice with a stopwatch, on the same
-laptop and at the projector resolution if possible.
+A run sheet for the class presentation. The course brief grades one thing: **can the viewer see the
+temporal alignment and the spatial alignment in the output?** So the demo walks through the four
+evidence cases of the brief, each shown first **unaligned** and then **aligned** on the same video
+(key `V`). Everything else (live camera, scoring, sound, ball tracking) is kept back for questions.
+Rehearse it twice with a stopwatch, on the same laptop and at the projector resolution if possible.
 
 ## Before the slot
 
-1. Run `.venv/bin/python scripts/preflight.py --camera`. It checks the models, the reference caches,
-   the voice clips and the webcam. If it warns about many saved runs, delete the test runs with `×`
-   under "Recent analyses" so the backup is easy to find.
-2. Start the app (`baslat.bat` / `baslat.command`) before your turn. The first start on a new laptop
-   needs internet and a few minutes, so do it once at home beforehand.
-3. Open Settings and check: **1 repetition**, speed **1×**, strictness **Normal**, the right camera.
-4. Do one live attempt yourself. This grants camera permission, warms up the model and leaves a
-   result under "Recent analyses" as a backup.
-5. Choose **Set shot**, press `F` for full screen and stay on the Movement screen.
-6. Position: the **performer is a group member** who already knows the movement. They stand
-   **2.5–3 m** from the camera, full body visible, with the light in front of them (not a window
-   behind). Mark the spot on the floor.
-7. Sound: connect to the room speakers. `M` cycles voice + tones → tones only → off.
-8. Decide who presents which part. Changing speakers between parts costs nothing; finding the next
-   screen does, so the presenter at the laptop stays the same.
+1. Run `.venv/bin/python scripts/preflight.py`. It checks the models and the reference caches
+   (add `--camera` only if you plan to show the live camera during questions).
+2. Start the app (`baslat.bat` / `baslat.command`). The first start on a new laptop needs internet
+   and a few minutes, so do it once at home beforehand.
+3. **Pick the presentation language first** (`L`): the labels inside the overlay videos are written
+   in the language that was active when the analysis ran.
+4. Under **1 Movement → Jump shot**, analyze these attempts once, in this order, so they are ready
+   under "Recent results" (about 10 s each):
+   1. **Synthetic: slower, with a pause**
+   2. **Synthetic: smaller, off-centre**
+   3. **[Deliberate difference clip]** (to be recorded; until then use **Teammate, on court**, see
+      the note in step 3 below)
+   4. **Teammate, on court**
+5. Open `eval_report/alignment.md` in a second window (run `python scripts/alignment_check.py` if it
+   is missing): the numbers below come from it.
+6. Press `F` for full screen and stay on the Movement screen. Playback speed **0.5×**.
+7. Decide who presents which part. The presenter at the laptop stays the same.
 
 ## The run
 
 | Time | Screen | Say / do |
 |---|---|---|
-| 0:00 | **1 Movement** (Set shot) | "We compare a basketball shot with a reference video, using only a camera. The system tells you where your form differs, by how many degrees, and how to fix it." |
-| 0:20 | `Space` → **2 Perform** | The performer is already on the mark. While they shoot, point at the live similarity score and the four deciding joints (a dot inside the green band is within tolerance). |
-| 0:50 | (automatic) | The analysis runs in a few seconds and opens the results. **If live has not worked by 0:50, switch to the backup below. Do not retry.** |
-| 1:00 | **3 Results** | Read the score and the formula under it (pose × range of motion + timing). Press `G`: the guided replay stops at the **3 largest differences**, says the correction and draws the target limb. Press `G` again to stop early. |
-| 2:00 | `4` **How it works** | "Behind this score is a classical image-processing chain." Click through the stage bar once (input → network input → detection → keypoints), then stop on three stages: |
-| 2:20 | Stage **5** Joint angles | "We compare angles, not pixel positions. Angles stay the same when you are taller, further away or somewhere else in the frame." |
-| 2:50 | Stage **6** Signal cleaning | Raw vs. cleaned signal: smoothing without lag, impossible jumps rejected. Read the **Jitter reduction** %. |
-| 3:20 | Stage **7** Time alignment | The DTW cost matrix: "People shoot faster or slower. DTW pairs each of your frames with the matching moment of the reference." Press **Linear diagonal** to show the straight match, and read the **DTW error reduction**. |
-| 4:00 | Stage **8** Scoring | One sentence: every joint has a tolerance curve; the frame scores add up to the number you saw. |
-| 4:20 | Closing | Name the limitation: 2D keypoints from one camera, so the reference and the attempt must be filmed from the same side. "Thank you, we're happy to take questions." |
+| 0:00 | **1 Movement** (Jump shot) | "We place a reference jump shot, recorded by our group, on top of a user's jump shot, so you can see where the two agree and where they differ. Two things must line up: **time** and **space**." |
+| 0:20 | `4` **How it works** | One sentence per stage, clicking the stage bar: YOLOv8-pose gives 17 keypoints per frame → we turn them into joint angles → the angles are cleaned → stop on **Stage 7, DTW**: "People shoot at different speeds. DTW pairs every frame of the user with the matching moment of the reference, not the frame with the same number." |
+| 1:00 | **Case 1: different speed.** Recent results → *Synthetic: slower, with a pause* | Press `V` until **Overlay, unaligned**. Play, then pause at **User f98** (bottom-left label; `←` `→` step one frame): "Equal frame numbers: the blue reference is already landing while the user is still in the air." Press `V` → **Overlay, aligned**, same frame: "With DTW the two bodies lie on top of each other: Ref f82 = User f98." Point at the DTW plot next to the label: "The path goes flat where the user pauses: the reference waits. Against the known answer DTW is 0.3 frames off on average; equal frame numbers are 15 frames off." (After User f108 the reference player has left their video, so the unaligned view has nothing left to draw.) |
+| 2:00 | **Case 2: different position and size.** *Synthetic: smaller, off-centre* | Unaligned: "The reference is drawn where it stood in its own video, at its own size: a large skeleton floating above the small player." Aligned: "We move the reference's pelvis onto the user's pelvis and scale it by the ratio of torso lengths: 0.60 found, 0.60 true. One transform for the whole body, no rotation, so we never bend a limb to make it fit." |
+| 2:45 | **Case 3: a visible difference.** [Deliberate difference clip] | Aligned overlay, step to the moment with `N`: "The elbow is red, and the red line runs from where the reference's wrist is to where the user's wrist is. The alignment moves the whole body, so the difference stays visible." **Until the clip exists:** use *Teammate, on court*, `N` to frame 66: right elbow 31° against 136° in the reference. |
+| 3:30 | **Case 4: a difficult sequence.** *Teammate, on court* | Read the yellow warning: "Camera angle differs from reference: the reference was filmed from behind, this take from the front. A 2D transform cannot remove a change of viewpoint, so the angles carry projection error; that is our main limitation." Point at a frame labelled **position estimated**: "Where the hips are hidden, the pelvis is interpolated and the video says so." |
+| 4:20 | Closing | "Both alignments are visible in every frame: the frame pair for time, the pelvis and torso scale for space. Main limitation: a single 2D camera, so reference and user must be filmed from the same side. Thank you." |
 
-About 4:30 if nothing goes wrong. The spare time is there for the live attempt.
+About 4:40 if nothing goes wrong.
 
-## Backup: no live attempt
-
-Use this when the camera fails, the room is too dark or too small, or live is not working by 0:50.
-
-1. `1`, **Set shot**, then **Analyze** next to **"Same shot, filmed from further away"** under
-   Recorded attempts. It scores ≈ 99: distance does not matter. This replaces the live attempt;
-   continue at 1:00 with this result.
-2. Or open the result of your own warm-up attempt under "Recent analyses".
-
-Analysis of a recorded attempt takes about 2 seconds, so the backup costs no extra time.
+## Backup
 
 | Problem | Do this |
 |---|---|
-| No sound | Everything is also on screen. Tones-only mode needs no speech. |
-| Slow laptop | Live works from ~8 frames/s. Close other apps; the frame rate is shown under the camera image. |
-| The guided replay is too long or says nothing | Press `G` to stop, then use `N` / `P` to step to one or two moments yourself. |
+| The app does not start | Play the videos in `eval_report/alignment/<id>/` directly: `overlay_raw.mp4` then `overlay.mp4` for each case (same content as cases 1 and 2). |
+| A result is missing from "Recent results" | Analyze it again (about 10 s); the poses are cached. |
+| The overlay labels are in the wrong language | Switch language and analyze again; nothing else changes. |
 
 ## Kept back for questions
 
-Have these ready, but do not show them unless asked:
-
-- **More recorded attempts** (Set shot): "Same player, next shot" ≈ 90, "Another player, from behind"
-  ≈ 35. **Jump shot**: the group's own clips, ≈ 70 (filmed from different angles).
-- **Results → Form, phases & reps**: shooting-form biomechanics (knee load, release elbow, release
-  height, vertical lift), per-phase tempo, and **Compare with previous** attempt.
-- **Stage 9 Ball & arc**: classical ball detection (HSV mask → morphology → contours) and the
-  parabolic release arc.
-- **Benchmarks** from `scripts/evaluate.py` in `eval_report/`: distance invariance, speed-warp and
-  idle-padding ablation (subsequence DTW vs. linear), smoothing jitter reduction (−31% to −49%), and
-  2-pass crop refinement.
-- **+ New ref**: any basketball clip can become a reference. **Export report**: a printable summary.
-- `L` switches between Turkish and English.
+- **Each alignment on its own:** `python main.py analyze jump-shot <video> --overlays all` also
+  writes `overlay_time_only.mp4` and `overlay_space_only.mp4`; `eval_report/alignment.md` gives the
+  joint error for all four combinations.
+- **Live camera** (`2` Perform): a live attempt is analyzed exactly like a recorded one.
+- **Scoring and coaching** (Results side panel, guided replay `G`), **Stage 9 ball and arc**, sound.
+- **Benchmarks** in `eval_report/` from `scripts/evaluate.py`: distance invariance, speed-warp ablation,
+  smoothing jitter reduction.
 
 ## Good to know for questions
 
-- Why angles and not pixel positions? Angles do not change with body height, distance to the camera
-  or position in the frame (stage 5).
-- Why DTW? People perform faster or slower; DTW pairs each of your frames with the matching moment
-  of the reference (stage 7). Subsequence DTW also finds repetitions and ignores idle time.
-- What limits accuracy? 2D keypoints from one camera: a different viewing angle changes the
-  projected angles. That is why the reference and the attempt should be filmed from the same side
-  (see FILMING.md). The group's jump shot (reference and attempt filmed from different angles) and
-  "Another player, from behind" show the effect.
-- Why YOLOv8 for detection if the course is about image processing? The network finds the person
-  and the keypoints; everything after that (angles, filtering, alignment, scoring, and the ball
-  detection in stage 9) is classical signal and image processing.
+- *Why not rotate the reference to fit?* The cameras are level; a rotation fitted to the torso would
+  cancel exactly the torso lean we want to compare.
+- *Why is the scale measured over matched frames?* A leaning torso looks shorter in 2D. Averaging over
+  the whole clip let a pause in the dip bias the scale (1.14 instead of 1.00); comparing DTW-matched
+  frames compares the same pose and gives 1.00.
+- *Why angles for DTW and not pixel positions?* Angles do not change with height, distance or position
+  in the frame, so the time match does not depend on the spatial alignment.
+- *What happens when the user mirrors the reference* (other hand, facing the other way)? The analysis
+  detects it, and the reference is reflected about its pelvis; the video says "reference reflected".
+- *Why YOLOv8 if the course is image processing?* The network gives the keypoints; everything after
+  that (cleaning, angles, DTW, the geometric transform, blending, ball detection) is our own code.
