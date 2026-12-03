@@ -214,3 +214,16 @@ def test_overlay_media_404_without_file_and_live_frame_rejects_bad_numbers(tmp_p
     for q in ("t=abc", "t=nan", "t=inf", "rep=x", "rep=1.5"):
         r = c.post(f"/api/live/frame?sid=s1&{q}", data=b"")
         assert r.status_code == 400, q
+
+
+@need
+def test_no_reflection_is_reported_when_spatial_alignment_falls_back(tmp_path):
+    from core.motion import extract_motion
+    from core.overlay import render_overlay
+    ref, user = extract_motion(REF, cache_dir=CACHE), extract_motion(ATT, cache_dir=CACHE)
+    user.kpts = user.kpts.copy()
+    user.kpts[:, [KP["LEFT_HIP"], KP["RIGHT_HIP"]], 2] = 0.0          # hips never visible
+    n = len(user)
+    frames = [{"i": i, "outside": True, "joints": []} for i in range(n)]
+    meta = render_overlay(ref, user, frames, [], np.zeros(n, np.int32), True, str(tmp_path / "o.mp4"))
+    assert meta["align"]["none"] == n and meta["reflected"] is False

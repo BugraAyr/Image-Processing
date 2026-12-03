@@ -179,7 +179,7 @@ LABELS = {
            "space.none": "Space: none (reference at its own position)",
            "reflected": "reference reflected (user mirrors it)",
            "estimate": "position estimated (hips not visible)",
-           "no_align": "NO SPATIAL ALIGNMENT", "plot": "DTW path", "plot.x": "user frame", "plot.y": "ref"},
+           "no_align": "NO SPATIAL ALIGNMENT", "plot": "DTW path", "plot.x": "user frame", "plot.y": "ref frame"},
     "tr": {"ref": "Referans", "user": "Kullanıcı", "bad": "kırmızı: tolerans dışı",
            "pair": "Ref k{j}  =  Kullanıcı k{i}",
            "time.dtw": "Zaman: DTW eşleşmesi", "time.index": "Zaman: aynı kare numarası (hizalama yok)",
@@ -187,7 +187,7 @@ LABELS = {
            "space.none": "Konum: hizalama yok (referans kendi yerinde)",
            "reflected": "referans aynalandı (kullanıcı ayna görüntüsü)",
            "estimate": "konum tahmini (kalçalar görünmüyor)",
-           "no_align": "UZAYSAL HİZALAMA YOK", "plot": "DTW yolu", "plot.x": "kullanıcı karesi", "plot.y": "ref"},
+           "no_align": "UZAYSAL HİZALAMA YOK", "plot": "DTW yolu", "plot.x": "kullanıcı karesi", "plot.y": "ref karesi"},
 }
 
 
@@ -380,7 +380,8 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             astat = np.array([max(ust[i], rst[jmap[i]]) for i in range(n)], np.int8)
     else:
         astat = np.full(n, ALIGN_NONE, np.int8)
-    reflect = bool(mirrored) and spatial == "pelvis"
+    # the reflection is part of the spatial transform: without one (fallback to "none") nothing is reflected
+    reflect = bool(mirrored) and spatial == "pelvis" and bool((astat != ALIGN_NONE).any())
 
     bad_event = {}
     if temporal == "dtw":
@@ -465,14 +466,19 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             for yy, col, t in ((21, C_REF, th_ref), (47, C_USER, th_user + 1), (72, C_BAD, th_user + 1)):
                 cv2.line(canvas, (18, yy), (34, yy), col, min(t, 10), cv2.LINE_AA)
 
+            # frame correspondence, bottom left, level with the DTW plot it belongs to
             pair = L["pair"].format(i=i, j=j)
             psz = max(16, int(H / 30))
-            pwid = text_width(pair, psz)
-            _shade(canvas, int(W - pwid - 30), 0, W, psz + 22)
-            items.append((pair, (int(W - pwid - 16), 9), psz, (255, 255, 255)))
+            while text_width(pair, psz) > plot.x0 - 48 and psz > 12:
+                psz -= 1
+            pb = plot.y0 + plot.h + 22                      # bottom edge of the plot's panel
+            _shade(canvas, 0, pb - psz - 22, int(text_width(pair, psz) + 30), pb, 0.65)
+            items.append((pair, (16, pb - psz - 13), psz, (255, 255, 255)))
 
             plot.draw(canvas, i, j, temporal)
             items.append((L["plot"], (plot.x0, plot.y0 - 22), 13, C_TEXT))
+            yl = "↑ " + L["plot.y"]
+            items.append((yl, (int(plot.x0 + plot.w - text_width(yl, 11)), plot.y0 - 20), 11, C_DIM))
             items.append((L["plot.x"] + " →", (plot.x0, plot.y0 + plot.h + 3), 11, C_DIM))
 
             e = bad_event.get(i)

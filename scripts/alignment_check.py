@@ -88,9 +88,12 @@ def check(case_json, out_dir, cache, lang):
         "videos": {k: b.get("video") for k, b in r["blends"].items()},
     }
     # an example frame pair for the report: inside the movement, where DTW and equal frames differ most
-    gap = np.where(inside, np.abs(dtw_map - idx_map), -1)
-    i = int(np.argmax(gap))
-    row["example_pair"] = {"user": i, "ref_dtw": int(dtw_map[i]), "ref_true": int(true_j[i]), "ref_equal": int(idx_map[i])}
+    # (only for a time warp: with unchanged timing every pair is trivially i = i)
+    row["example_pair"] = None
+    if truth["kind"] == "time_warp":
+        i = int(np.argmax(np.where(inside, np.abs(dtw_map - idx_map), -1)))
+        row["example_pair"] = {"user": i, "ref_dtw": int(dtw_map[i]), "ref_true": int(true_j[i]),
+                               "ref_equal": int(idx_map[i])}
     return row
 
 
@@ -112,8 +115,9 @@ def write_md(rows, path):
               f"| time + space aligned | {e['both_aligned']} |", f"| time only | {e['time_only']} |",
               f"| space only | {e['space_only']} |", f"| none | {e['none']} |",
               f"| true timing + space aligned (detector noise floor) | {e['true_time_aligned_space']} |", "",
-              f"Example pair: user frame {r['example_pair']['user']} = reference frame {r['example_pair']['ref_dtw']} "
-              f"by DTW (true {r['example_pair']['ref_true']}; equal frame numbers would give {r['example_pair']['ref_equal']}).",
+              (f"Example pair: user frame {r['example_pair']['user']} = reference frame {r['example_pair']['ref_dtw']} "
+               f"by DTW (true {r['example_pair']['ref_true']}; equal frame numbers would give {r['example_pair']['ref_equal']})."
+               if r["example_pair"] else "Timing unchanged in this case: it tests the spatial alignment only."),
               "", "Videos: " + ", ".join(f"`{v}`" for v in r["videos"].values() if v), ""]
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(L))
