@@ -11,8 +11,9 @@ Spatial   "pelvis" the reference pose is brought INTO the user's image coordinat
                    whole-body transform per frame:
                        p_user = s * F * (p_ref - pelvis_ref[j]) + pelvis_user[i]
                    pelvis = midpoint of the two hips (translation, per frame, so both people's
-                   jumps line up); s = median user torso length / median reference torso length
-                   over each whole clip (one scale for the clip, so a stretched arm stays visible);
+                   jumps line up); s = median of user torso length / reference torso length
+                   over the DTW-matched frame pairs, i.e. measured in the same pose (one scale for
+                   the clip, so a stretched arm stays visible);
                    F = horizontal reflection only when the analysis found that the user mirrors the
                    reference (other shooting hand or facing the other way), otherwise identity.
                    No rotation: both cameras are level, and a rotation fitted to the torso would
@@ -87,8 +88,18 @@ def median_torso(motion):
     return float(np.median(v)) if v else None
 
 
-def clip_scale(ref, user):
-    """One scale for the whole clip: median user torso / median reference torso (None if unmeasurable)."""
+def clip_scale(ref, user, pairs=None):
+    """
+    One scale for the whole clip (None if unmeasurable). With `pairs` (user frame -> reference frame,
+    the DTW match): median of torso_user(i) / torso_ref(pairs[i]), so both torsos are measured in the
+    same pose and foreshortening (a leaning torso looks shorter) cancels, whatever the tempo.
+    Without: median user torso / median reference torso, which a pause in a leaning pose would bias.
+    """
+    if pairs is not None:
+        r = [tu / tr for tu, tr in ((torso_length(user.kp(i)), torso_length(ref.kp(int(j))))
+                                    for i, j in enumerate(pairs)) if tu and tr]
+        if r:
+            return float(np.median(r))
     tu, tr = median_torso(user), median_torso(ref)
     if not tu or not tr:
         return None
@@ -359,7 +370,7 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
     jmap = temporal_map(u2r, n, nr, temporal)
     dtw_map = temporal_map(u2r, n, nr, "dtw")
 
-    scale = clip_scale(ref, user) if spatial == "pelvis" else None
+    scale = clip_scale(ref, user, dtw_map) if spatial == "pelvis" else None
     if spatial == "pelvis":
         up, ust = pelvis_track(user)
         rp, rst = pelvis_track(ref)

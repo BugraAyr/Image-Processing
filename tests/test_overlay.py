@@ -78,6 +78,18 @@ def test_clip_scale_is_the_ratio_of_median_torso_lengths():
     assert torso_length(low) is None and clip_scale(R, _Motion([low] * 3)) is None
 
 
+def test_scale_over_matched_pairs_ignores_a_pause_in_a_leaning_pose():
+    upright = _body(1)
+    lean = upright.copy()                                   # leaning: the torso looks shorter in 2D
+    lean[[KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"]], 1] += 0.4 * (
+        pelvis(upright)[1] - (upright[KP["LEFT_SHOULDER"], 1] + upright[KP["RIGHT_SHOULDER"], 1]) / 2)
+    R = _Motion([upright, upright, lean])
+    U = _Motion([upright, upright] + [lean] * 6)              # same person and size, holds the lean longer
+    pairs = [0, 1] + [2] * 6
+    assert np.isclose(clip_scale(R, U, pairs), 1.0)
+    assert clip_scale(R, U) < 0.9                           # clip medians would shrink the reference
+
+
 def test_pelvis_track_interpolates_gaps_and_flags_them():
     a, b = _body(1), _body(1)
     b[:, :2] += 30
