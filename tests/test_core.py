@@ -673,6 +673,14 @@ def test_biomechanics_and_viewpoint_detector():
     vp = viewpoint_check(ref, back)
     assert vp["mismatch"] is True and vp["reason"] == "facing_opposite"
 
+    # A player who turns through the movement has no single facing: no false "opposite" alarm
+    turn = [f.copy() for f in frames]
+    for f in turn[:15]:                                  # faces one way for half the shot, then the other
+        f[5, 0], f[6, 0] = f[6, 0], f[5, 0]
+    turning = Motion("turn.mp4", np.stack(turn), 30.0, 640, 480)
+    vp = viewpoint_check(turning, ref)
+    assert vp["ref"]["facing"] == "turning" and vp["mismatch"] is False
+
 
 def test_api_custom_reference_upload(tmp_path, monkeypatch):
     import io

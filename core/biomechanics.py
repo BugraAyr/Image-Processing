@@ -128,6 +128,9 @@ def compare_biomechanics(ref_motion, user_motion, ref_seg=None, user_seg=None, m
     return rows
 
 
+FACING_AGREE = 0.75   # share of frames that must agree on the shoulder order to call a facing
+
+
 def _viewpoint_profile(motion, seg=None):
     """
     Estimate camera viewpoint from shoulder-width / torso-length ratio and
@@ -149,13 +152,18 @@ def _viewpoint_profile(motion, seg=None):
         return None
     dx = (ls[good, 0] - rs[good, 0]) / torso[good]
     aspect = float(np.median(np.abs(dx)))
-    signed = float(np.median(dx))
-    # Front-facing in image coords: person's left shoulder is to the right of right shoulder (dx > 0)
+    # Front-facing in image coords: person's left shoulder is to the right of right shoulder (dx > 0).
+    # Only a consistent shoulder order counts: a player who turns through the movement (shoulder order
+    # flipping between frames) has no single facing, and the median of the signed value would be a
+    # coin flip near zero.
+    agree = float(max(np.mean(dx > 0), np.mean(dx < 0)))
     if aspect < 0.30:
         facing = "side"
+    elif agree < FACING_AGREE:
+        facing = "turning"
     else:
-        facing = "front" if signed > 0 else "back"
-    return {"aspect": round(aspect, 2), "facing": facing}
+        facing = "front" if np.mean(dx > 0) >= FACING_AGREE else "back"
+    return {"aspect": round(aspect, 2), "facing": facing, "agree": round(agree, 2)}
 
 
 def viewpoint_check(ref_motion, user_motion, ref_seg=None, user_seg=None):

@@ -55,7 +55,8 @@ REF_ALPHA = 0.55           # opacity of the reference skeleton band
 DIM = 0.82                 # user frame brightness under the skeletons
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-ALIGN_OK, ALIGN_ESTIMATE, ALIGN_NONE = 0, 1, 2
+ALIGN_OK, ALIGN_ESTIMATE, ALIGN_NONE, ALIGN_ABSENT = 0, 1, 2, 3
+MAX_GAP_SEC = 0.5          # longest hip gap that is interpolated; beyond it the reference is not drawn
 TEMPORAL = ("dtw", "index")
 SPATIAL = ("pelvis", "none")
 # the renderings the analysis can produce: name -> (temporal, spatial)
@@ -106,8 +107,15 @@ def clip_scale(ref, user, pairs=None):
     return tu / tr
 
 
-def pelvis_track(motion):
-    """(T,2) pelvis per frame with gaps interpolated, and status (0 measured, 1 estimated, 2 none)."""
+def pelvis_track(motion, max_gap=None):
+    """
+    (T,2) pelvis per frame and its status: 0 measured, 1 estimated, 2 none (no hips in the whole clip),
+    3 absent. Gaps up to `max_gap` frames (default MAX_GAP_SEC) are interpolated and marked estimated;
+    frames in a longer gap, or further than `max_gap` before the first / after the last measurement,
+    are absent: the person is not there, so nothing should be drawn as if they were.
+    """
+    if max_gap is None:
+        max_gap = max(1, int(round(MAX_GAP_SEC * getattr(motion, "fps", 30.0))))
     T = len(motion)
     P = np.full((T, 2), np.nan)
     for i in range(T):
@@ -120,7 +128,24 @@ def pelvis_track(motion):
     idx = np.arange(T)
     for c in range(2):
         P[:, c] = np.interp(idx, idx[ok], P[ok, c])
-    return P, np.where(ok, ALIGN_OK, ALIGN_ESTIMATE).astype(np.int8)
+    st = np.where(ok, ALIGN_OK, ALIGN_ESTIMATE).astype(np.int8)
+    valid = idx[ok]
+    i = 0
+    while i < T:                                   # runs of missing frames
+        if ok[i]:
+            i += 1
+            continue
+        j = i
+        while j < T and not ok[j]:
+            j += 1
+        if i == 0:                                 # before the first measurement: keep the last max_gap
+            st[:max(0, j - max_gap)] = ALIGN_ABSENT
+        elif j == T:                               # after the last one: keep the first max_gap
+            st[i + max_gap:] = ALIGN_ABSENT
+        elif j - i > max_gap:
+            st[i:j] = ALIGN_ABSENT
+        i = j
+    return P, st
 
 
 def ref_to_user(ref_k, ref_pelvis, user_pelvis, s, reflect=False):
@@ -179,6 +204,7 @@ LABELS = {
            "space.none": "Space: none (reference at its own position)",
            "reflected": "reference reflected (user mirrors it)",
            "estimate": "position estimated (hips not visible)",
+           "absent": "user not visible: no reference drawn",
            "no_align": "NO SPATIAL ALIGNMENT", "plot": "DTW path", "plot.x": "user frame", "plot.y": "ref frame"},
     "tr": {"ref": "Referans", "user": "Kullanıcı", "bad": "kırmızı: tolerans dışı",
            "pair": "Ref k{j}  =  Kullanıcı k{i}",
@@ -187,6 +213,7 @@ LABELS = {
            "space.none": "Konum: hizalama yok (referans kendi yerinde)",
            "reflected": "referans aynalandı (kullanıcı ayna görüntüsü)",
            "estimate": "konum tahmini (kalçalar görünmüyor)",
+           "absent": "kullanıcı görünmüyor: referans çizilmedi",
            "no_align": "UZAYSAL HİZALAMA YOK", "plot": "DTW yolu", "plot.x": "kullanıcı karesi", "plot.y": "ref karesi"},
 }
 
@@ -374,7 +401,7 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
     if spatial == "pelvis":
         up, ust = pelvis_track(user)
         rp, rst = pelvis_track(ref)
-        if scale is None or (ust == ALIGN_NONE).all() or (rst == ALIGN_NONE).all():
+        if scale is None or (ust == ALIGN_NONE).all() or (rst == ALIGN_NONE).all():   # whole clip: fall back
             astat = np.full(n, ALIGN_NONE, np.int8)
         else:
             astat = np.array([max(ust[i], rst[jmap[i]]) for i in range(n)], np.int8)
@@ -396,8 +423,11 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
         j = int(jmap[i])
         rk = ref.kp(j)
         if rk is not None:
-            rk = (ref_to_user(rk, rp[j], up[i], scale, reflect) if astat[i] != ALIGN_NONE
-                  else raw_to_user(rk, (ref.width, ref.height), (uw, uh)))
+            if astat[i] == ALIGN_ABSENT:
+                rk = None                          # the user is not there: draw no reference either
+            else:
+                rk = (ref_to_user(rk, rp[j], up[i], scale, reflect) if astat[i] != ALIGN_NONE
+                      else raw_to_user(rk, (ref.width, ref.height), (uw, uh)))
         ref_src.append(rk)
     crops = follow_crops(user, ref_src)
     W, H = panel_size(OUT_MAX_H, CROP_ASPECT)
@@ -458,6 +488,9 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             if spatial == "pelvis" and astat[i] == ALIGN_NONE:
                 items.append((L["no_align"], (14, y), 15, (90, 90, 255)))
                 y += 20
+            elif astat[i] == ALIGN_ABSENT:
+                items.append((L["absent"], (14, y), 13, C_WARN))
+                y += 20
             elif astat[i] == ALIGN_ESTIMATE:
                 items.append((L["estimate"], (14, y), 13, C_WARN))
                 y += 20
@@ -503,4 +536,5 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             "scale": None if scale is None else round(float(scale), 3), "reflected": reflect,
             "rotation": None, "ref_alpha": REF_ALPHA,
             "align": {"measured": int((astat == ALIGN_OK).sum()), "estimated": int((astat == ALIGN_ESTIMATE).sum()),
-                      "none": int((astat == ALIGN_NONE).sum())}}
+                      "none": int((astat == ALIGN_NONE).sum()),
+                      "absent": int((astat == ALIGN_ABSENT).sum())}}

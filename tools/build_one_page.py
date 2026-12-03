@@ -72,7 +72,7 @@ STEPS = [
     ("3. Extract and clean pose landmarks: ",
      "one person per frame; points below 0.35 ignored, gaps filled, smoothed."),
     ("4. Normalize spatial coordinates: ",
-     "angles for matching; for drawing, the whole-body transform above."),
+     "angles for matching; for drawing, the transform above (hip gaps ≤0.5 s filled)."),
     ("5. Match movement phases in time: ",
      "the DTW path gives the reference frame for every user frame."),
     ("6. Draw the aligned overlay and indicate differences: ",

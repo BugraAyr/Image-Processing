@@ -78,8 +78,11 @@ differs. Both alignment stages are visible on every frame:
 | Temporal | DTW on the joint-angle sequences (above); user frame *i* shows reference frame `u2r[i]` | `Ref f75 = User f66` label and a small plot of the DTW path against equal frame numbers |
 | Spatial | the reference pose is moved into the user's image: `p = s·F·(p_ref − pelvis_ref) + pelvis_user`. Pelvis = midpoint of the hips (per frame); `s` = median of user torso length / reference torso length over the DTW-matched frame pairs, so both are measured in the same pose (one value per clip); `F` = horizontal reflection only when the user mirrors the reference, else identity. **No rotation**: both cameras are level, and a fitted rotation would cancel the torso lean being compared. Limbs are never moved one by one. | `Space: pelvis-centred, torso scale ×1.20` |
 
-Hips below confidence 0.35 are interpolated from the neighbouring frames and the frame is marked
-"position estimated"; with no usable pelvis at all the video says "NO SPATIAL ALIGNMENT".
+Missing landmarks: a keypoint below confidence 0.35 is neither drawn nor compared. When the hips are
+missing for up to 0.5 s, the pelvis is interpolated from the neighbouring frames and the frame is
+marked "position estimated"; in a longer gap (the player left the picture) the video says "user not
+visible" and draws no reference. With no usable pelvis in the whole clip the reference falls back to
+its own image position and the video says "NO SPATIAL ALIGNMENT".
 
 The analysis renders two versions: **aligned** (`overlay.mp4`) and **unaligned** (`overlay_raw.mp4`:
 equal frame numbers, reference at its own image position), so the contribution of the alignment is

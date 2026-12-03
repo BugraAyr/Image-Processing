@@ -12,7 +12,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from core.overlay import (ALIGN_ESTIMATE, ALIGN_NONE, ALIGN_OK, clip_scale, pelvis, pelvis_track,  # noqa: E402
+from core.overlay import (ALIGN_ABSENT, ALIGN_ESTIMATE, ALIGN_NONE, ALIGN_OK, clip_scale, pelvis, pelvis_track,  # noqa: E402
                           ref_to_user, temporal_map, torso_length)
 from core.pose_detector import KP  # noqa: E402
 
@@ -102,6 +102,17 @@ def test_pelvis_track_interpolates_gaps_and_flags_them():
     assert list(st) == [ALIGN_NONE, ALIGN_NONE]
 
 
+def test_pelvis_track_marks_long_absences_instead_of_guessing():
+    a = _body(1)
+    hidden = a.copy()
+    hidden[KP["LEFT_HIP"], 2] = 0.1
+    seq = [hidden] * 4 + [a] * 3 + [hidden] * 2 + [a] * 2 + [hidden] * 5 + [a] + [hidden] * 6
+    _, st = pelvis_track(_Motion(seq), max_gap=3)
+    E, O, X = ALIGN_ESTIMATE, ALIGN_OK, ALIGN_ABSENT
+    assert list(st) == ([X] + [E] * 3 + [O] * 3 + [E] * 2 + [O] * 2 + [X] * 5 + [O]   # short gap filled, long not
+                        + [E] * 3 + [X] * 3)                                         # edges: max_gap frames held
+
+
 def test_temporal_maps():
     u2r = np.array([0, 0, 1, 3, 5, 6])
     assert list(temporal_map(u2r, 6, 7, "dtw")) == [0, 0, 1, 3, 5, 6]
@@ -141,7 +152,7 @@ def test_report_has_every_overlay_variant(blend_result):
         finally:
             cap.release()
         a = b["align"]
-        assert a["measured"] + a["estimated"] + a["none"] == b["frames"]
+        assert a["measured"] + a["estimated"] + a["none"] + a["absent"] == b["frames"]
         assert b["rotation"] is None and b["lang"] == "en"
     al = r["blends"]["aligned"]
     assert 0.3 < al["scale"] < 3 and al["align"]["measured"] > al["frames"] // 2
