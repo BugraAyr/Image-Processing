@@ -12,9 +12,15 @@ This module is language-neutral. Every feature has an ``id``; the browser maps
 """
 import numpy as np
 
-from core.pose_detector import KP
+from core.pose_detector import BACKEND, KP
 
-MIN_CONF = 0.35
+# Lowest keypoint confidence that is used. MediaPipe's "visibility" drops clearly for a limb hidden
+# behind the body, so a stricter threshold keeps occluded joints out of the comparison; YOLO's
+# keypoint confidence stays higher for guessed points and needs the lower one.
+MIN_CONF = 0.5 if BACKEND == "mediapipe" else 0.35
+# Elbow/knee angles below this are anatomically impossible: the keypoints have collapsed onto each
+# other (e.g. the wrist detected on the elbow behind a ball) and the value is not used.
+MIN_HINGE_DEG = 20.0
 
 # side: which side of the body (used for stereo panning of audio cues)
 # region: upper / lower body (used for the pitch register of audio cues)
@@ -84,7 +90,10 @@ def compute_features(kpts, min_conf=MIN_CONF):
         if np.any(conf[idx] < min_conf):
             continue
         if f["kind"] == "angle":
-            out[i] = _angle(xy[idx[0]], xy[idx[1]], xy[idx[2]])
+            a = _angle(xy[idx[0]], xy[idx[1]], xy[idx[2]])
+            if f["id"].endswith(("elbow", "knee")) and a < MIN_HINGE_DEG:
+                continue
+            out[i] = a
         else:  # lean
             sh = (xy[idx[0]] + xy[idx[1]]) / 2
             hip = (xy[idx[2]] + xy[idx[3]]) / 2

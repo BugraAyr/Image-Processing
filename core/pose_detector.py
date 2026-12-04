@@ -1,9 +1,9 @@
 import os
 import time
+import urllib.request
 
 import cv2
 import numpy as np
-from ultralytics import YOLO
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -22,11 +22,80 @@ SKELETON_PAIRS = [
 ]
 
 
+# Pose backend: MediaPipe Pose Landmarker (default, 33 landmarks) or Ultralytics YOLOv8-Pose (17).
+# Choose with the environment variable POSE_BACKEND=mediapipe|yolo. The rest of the program works on
+# the 17 COCO body points either way; MediaPipe's 33 landmarks are mapped onto them (MP_TO_COCO).
+BACKENDS = ("mediapipe", "yolo")
+BACKEND = os.environ.get("POSE_BACKEND", "mediapipe").strip().lower()
+if BACKEND not in BACKENDS:
+    BACKEND = "mediapipe"
+
 # fast: live camera (speed first); accurate: recorded video, detected once and cached
-MODEL_FILES = {"fast": "yolov8n-pose.pt", "accurate": "yolov8m-pose.pt"}
-MODEL_NAMES = {"fast": "YOLOv8n-pose", "accurate": "YOLOv8m-pose"}
+YOLO_FILES = {"fast": "yolov8n-pose.pt", "accurate": "yolov8m-pose.pt"}
+YOLO_NAMES = {"fast": "YOLOv8n-pose", "accurate": "YOLOv8m-pose"}
+MP_FILES = {"fast": "pose_landmarker_full.task", "accurate": "pose_landmarker_heavy.task"}
+MP_NAMES = {"fast": "MediaPipe Pose Landmarker (full)", "accurate": "MediaPipe Pose Landmarker (heavy)"}
+MP_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/{name}/float16/latest/{name}.task"
+MODEL_FILES = MP_FILES if BACKEND == "mediapipe" else YOLO_FILES
+MODEL_NAMES = MP_NAMES if BACKEND == "mediapipe" else YOLO_NAMES
+# network input of the person detector: MediaPipe's BlazePose detector 224×224, YOLOv8 640×640
+INPUT_SIZE = 224 if BACKEND == "mediapipe" else 640
+
+# MediaPipe landmark index for each COCO keypoint (nose, eyes, ears, shoulders ... ankles)
+MP_TO_COCO = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
+MP_NUM_POSES = 3   # several people may be in the frame; the main person is chosen below
 _ARM_PAIRS = [(5, 6), (7, 8), (9, 10)]
 _LEG_PAIRS = [(11, 12), (13, 14), (15, 16)]
+
+
+def backend_tag():
+    """Short id of the active backend, part of the keypoint cache key."""
+    return "mp" if BACKEND == "mediapipe" else "yolo"
+
+
+def ensure_mp_model(path):
+    """Download a MediaPipe .task model next to the project on first use (≈10–30 MB)."""
+    if os.path.isfile(path) and os.path.getsize(path) > 1_000_000:
+        return path
+    name = os.path.splitext(os.path.basename(path))[0]
+    url = MP_URL.format(name=name)
+    print(f"[PoseDetector] downloading {url}")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; course-project)"})
+    with urllib.request.urlopen(req, timeout=120) as r, open(path + ".part", "wb") as fh:
+        fh.write(r.read())
+    os.replace(path + ".part", path)
+    return path
+
+
+class _MediaPipeModel:
+    """MediaPipe Pose Landmarker in IMAGE mode (each frame on its own, so any frame can be inspected)."""
+
+    def __init__(self, model_path, max_poses=MP_NUM_POSES):
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+        self._mp = mp
+        opts = vision.PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=ensure_mp_model(model_path)),
+            running_mode=vision.RunningMode.IMAGE, num_poses=max_poses,
+            min_pose_detection_confidence=0.4, min_pose_presence_confidence=0.4, min_tracking_confidence=0.4)
+        self._lm = vision.PoseLandmarker.create_from_options(opts)
+
+    def __call__(self, img):
+        """(N,17,3) COCO-ordered [x_px, y_px, visibility], (N,33,3) all landmarks; (None, None) if nobody."""
+        h, w = img.shape[:2]
+        rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        res = self._lm.detect(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+        if not res.pose_landmarks:
+            return None, None
+        full = np.array([[[p.x * w, p.y * h, p.visibility if p.visibility is not None else 1.0] for p in pose]
+                         for pose in res.pose_landmarks], np.float32)
+        return full[:, MP_TO_COCO], full
+
+    def close(self):
+        try:
+            self._lm.close()
+        except Exception:
+            pass
 
 
 def pick_device():
@@ -43,7 +112,8 @@ def pick_device():
 
 class PoseDetector:
     """
-    YOLOv8-Pose person keypoint detection with three post-processing steps:
+    Person keypoint detection (MediaPipe Pose Landmarker or YOLOv8-Pose, see BACKEND) with three
+    post-processing steps:
 
     1. Main-person selection: with several people in the frame, keep the largest / the one
        closest to the previous frame's subject (ignores spectators in the background).
@@ -57,22 +127,26 @@ class PoseDetector:
     "How it works" view renders.
     """
 
-    def __init__(self, model_path=None, conf_threshold=0.35, device=None, quality="accurate", refine=True):
-        self.quality = quality if quality in MODEL_FILES else "fast"
-        model_path = model_path or MODEL_FILES[self.quality]
+    def __init__(self, model_path=None, conf_threshold=0.35, device=None, quality="accurate", refine=True,
+                 backend=None):
+        self.backend = (backend or BACKEND).lower()
+        files = MP_FILES if self.backend == "mediapipe" else YOLO_FILES
+        self.quality = quality if quality in files else "fast"
+        model_path = model_path or files[self.quality]
         # always use the model file inside the project, whatever the working directory
         if not os.path.isabs(model_path):
             cand = os.path.join(_PROJECT_DIR, model_path)
             if os.path.exists(cand) or not os.path.exists(model_path):
-                model_path = cand  # if missing, Ultralytics downloads it here
+                model_path = cand  # if missing, it is downloaded here
         try:
-            self.model = YOLO(model_path)
+            self.model = self._load(model_path)
         except Exception as e:
             if self.quality == "fast":
                 raise
             print(f"[PoseDetector] could not load '{os.path.basename(model_path)}' ({e}); falling back to the fast model.")
             self.quality = "fast"
-            self.model = YOLO(os.path.join(_PROJECT_DIR, MODEL_FILES["fast"]))
+            self.model = self._load(os.path.join(_PROJECT_DIR, files["fast"]))
+        self.last_full = None   # MediaPipe: all 33 landmarks of the chosen person in the last frame
         self.conf_threshold = conf_threshold
         self.device = device if device is not None else pick_device()
         self.refine = refine
@@ -80,14 +154,24 @@ class PoseDetector:
         self._prev_center = None
         self._prev_kpts = None
         self._prev_gap = 0
+        self._full_all = None
 
     def reset_tracking(self):
         self._prev_center = None
         self._prev_kpts = None
         self._prev_gap = 0
 
+    def _load(self, model_path):
+        if self.backend == "mediapipe":
+            return _MediaPipeModel(model_path)
+        from ultralytics import YOLO
+        return YOLO(model_path)
+
     # ------------------------------------------------------------------ internals
     def _infer(self, img):
+        if self.backend == "mediapipe":
+            kpts_all, self._full_all = self.model(img)
+            return kpts_all, None
         results = self.model(img, verbose=False, conf=0.25, device=self.device, imgsz=self.imgsz)
         if not results or results[0].keypoints is None or len(results[0].keypoints) == 0:
             return None, None
@@ -137,7 +221,9 @@ class PoseDetector:
         Keypoints of the main person: (17, 3) array [x_px, y_px, conf], or None.
         With trace=True returns (kpts, info) where info holds all intermediate results.
         """
-        info = {"candidates": [], "chosen": None, "refine": None, "swap_fixed": False, "ms": {}} if trace else None
+        info = {"candidates": [], "chosen": None, "refine": None, "swap_fixed": False, "ms": {},
+                "backend": self.backend} if trace else None
+        self._full_all, full = None, None
         t0 = time.perf_counter()
         kpts_all, boxes = self._infer(frame)
         if trace:
@@ -166,6 +252,7 @@ class PoseDetector:
                                            "score": round(float(score), 3), "kpts": _r(k)})
             if score > best_score:
                 best, best_score = (k, (x1, y1, x2, y2)), score
+                full = self._full_all[i] if self._full_all is not None else None
                 if trace:
                     info["chosen"] = len(info["candidates"]) - 1
         if best is None:
@@ -202,6 +289,9 @@ class PoseDetector:
                             k = k2_all[j_best].copy()
                             k[:, 0] += X1
                             k[:, 1] += Y1
+                            if self._full_all is not None:
+                                full = self._full_all[j_best].copy()
+                                full[:, :2] += (X1, Y1)
                             accepted = True
                 if trace:
                     info["ms"]["refine_pass"] = round((time.perf_counter() - t1) * 1000, 1)
@@ -216,18 +306,23 @@ class PoseDetector:
             info["ms"]["total"] = round((time.perf_counter() - t0) * 1000, 1)
         self._prev_kpts = fixed
         self._prev_gap = 0
+        self.last_full = full
         return (fixed, info) if trace else fixed
 
     def close(self):
-        pass
+        if hasattr(self.model, "close"):
+            self.model.close()
 
 
 def _r(k):
     return [[round(float(x), 1), round(float(y), 1), round(float(c), 3)] for x, y, c in k]
 
 
-def letterbox(img, size=640, color=(114, 114, 114)):
-    """The network input exactly as YOLO prepares it: scale the long side to `size`, pad the rest."""
+def letterbox(img, size=None, color=(114, 114, 114)):
+    """The detector's network input: the long side scaled to `size` (default INPUT_SIZE), the rest padded.
+    Exactly what YOLO does; MediaPipe's detector also letterboxes, to 224×224.
+    Previously: the network input exactly as YOLO prepares it: scale the long side to `size`, pad the rest."""
+    size = size or INPUT_SIZE
     h, w = img.shape[:2]
     s = size / max(h, w)
     nh, nw = int(round(h * s)), int(round(w * s))

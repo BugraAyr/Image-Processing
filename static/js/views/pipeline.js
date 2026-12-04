@@ -132,7 +132,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     const [w, h] = srcSize();
     const tr = insp?.trace;
     const desc = {
-      1: t('pipe.d1', { w, h }), 2: t('pipe.d2', { size: 640 }), 3: t('pipe.d3'), 4: t('pipe.d4', { thr: num(0.35, 2) }),
+      1: t('pipe.d1', { w, h }), 2: t('pipe.d2', { size: cfg.input_size || 640 }), 3: t('pipe.d3'), 4: t('pipe.d4', { thr: num(0.35, 2) }),
       5: t('pipe.d5'), 6: t('pipe.d6'), 7: t('pipe.d7'), 8: t('pipe.d8'), 9: t('pipe.d9'),
     }[stage];
     let body = '';
@@ -143,7 +143,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
     } else if (stage === 2 && insp) {
       const lb = insp.letterbox;
       body = kv([[t('pipe.k.input'), `${lb.size} × ${lb.size}`], [t('pipe.k.scale'), num(lb.scale, 4)],
-        [t('pipe.k.pad'), `${lb.pad[0]} px, ${lb.pad[1]} px`], [t('pipe.k.tensor'), '1 × 3 × 640 × 640'],
+        [t('pipe.k.pad'), `${lb.pad[0]} px, ${lb.pad[1]} px`], [t('pipe.k.tensor'), cfg.backend === 'mediapipe' ? '1 × 224 × 224 × 3 → 1 × 256 × 256 × 3' : '1 × 3 × 640 × 640'],
         [t('pipe.k.model'), cfg.model], [t('pipe.k.model_live'), cfg.model_live], [t('pipe.k.device'), cfg.device],
         [t('pipe.k.first_pass'), tr ? `${num(tr.ms.first_pass, 1)} ms` : '–']]) + `<p class="note">${t('pipe.measured')}</p>`;
     } else if (stage === 3 && insp) {
@@ -224,7 +224,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
           <tbody>${cands.map((c, k) => `<tr${k === 0 ? ' class="sel"' : ''}><td>${k + 1}</td><td class="n">${num(c.r, 1)}</td><td class="n">${num(c.circularity, 2)}</td><td class="n">${num(c.fill, 2)}</td><td class="n">${num(c.score, 2)}</td></tr>`).join('')}</tbody></table>`
           : `<p class="note">${t('pipe.ball.no_cands')}</p>`);
     }
-    n.innerHTML = `<h2>${stage}. ${t('pipe.s' + stage)}</h2><div class="method-tag">${t('pipe.m' + stage)}</div><p>${desc}</p>${body}`;
+    n.innerHTML = `<h2>${stage}. ${t('pipe.s' + stage)}</h2><div class="method-tag">${t('pipe.m' + stage, { model: cfg.model, size: cfg.input_size || 640, points: cfg.backend === 'mediapipe' ? '33 → 17' : '17' })}</div><p>${desc}</p>${body}`;
     n.querySelectorAll('[data-j]').forEach((b) => b.addEventListener('click', () => { selJoint = b.dataset.j; paintAll(); }));
     n.querySelector('[data-lin-toggle]')?.addEventListener('click', () => { showLinear = !showLinear; paintAll(); });
     n.querySelector('#winSlider')?.addEventListener('input', (e) => { smoothWin = +e.target.value; paintAll(); });
@@ -319,7 +319,7 @@ export async function mount(root, [rid, stageArg, frameArg], signal) {
         g.save(); g.setLineDash([6 * dpr, 4 * dpr]); g.strokeStyle = C.ink; g.lineWidth = 1.5 * dpr;
         const [x0, y0] = f.map(lb.pad[0], lb.pad[1]), [x1, y1] = f.map(lb.pad[0] + lb.resized[0], lb.pad[1] + lb.resized[1]);
         g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.restore();
-        dimension(g, f, '640 px', '640 px', dpr);
+        dimension(g, f, `${cfg.input_size || 640} px`, `${cfg.input_size || 640} px`, dpr);
         label(g, `${lb.resized[0]} × ${lb.resized[1]}`, (x0 + x1) / 2, y1 - 14 * dpr, { scale: dpr });
       }
     } else if (stage === 3) {

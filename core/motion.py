@@ -12,7 +12,7 @@ import numpy as np
 
 from core.features import select_subject, sequence_features, smooth_keypoints
 from core.io_utils import atomic_save_npz, open_video
-from core.pose_detector import PoseDetector
+from core.pose_detector import PoseDetector, backend_tag
 
 CACHE_VERSION = 7
 REFINE_MARGIN_SEC = 0.3   # re-detected around each live repetition as well
@@ -74,7 +74,7 @@ class Motion:
 
 def cache_path(video_path, cache_dir, quality="accurate"):
     st = os.stat(video_path)
-    key = f"{os.path.abspath(video_path)}|{st.st_size}|{int(st.st_mtime)}|v{CACHE_VERSION}|{quality}"
+    key = f"{os.path.abspath(video_path)}|{st.st_size}|{int(st.st_mtime)}|v{CACHE_VERSION}|{quality}|{backend_tag()}"
     h = hashlib.md5(key.encode("utf-8")).hexdigest()[:12]
     stem = os.path.splitext(os.path.basename(video_path))[0]
     return os.path.join(cache_dir, f"{stem}_{h}.npz")

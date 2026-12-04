@@ -37,10 +37,13 @@ def _check_model(path):
     try:
         with zipfile.ZipFile(path, "r") as zf:
             names = zf.namelist()
-            if not any(n.endswith("data.pkl") for n in names):
+            if path.endswith(".task"):   # MediaPipe bundle: detector + landmark model
+                if not any(n.endswith(".tflite") for n in names):
+                    return False, "corrupt model (no .tflite inside the .task bundle)"
+            elif not any(n.endswith("data.pkl") for n in names):
                 return False, "corrupt model (missing data.pkl)"
     except zipfile.BadZipFile:
-        return False, "corrupt model (not a valid PyTorch archive)"
+        return False, "corrupt model (not a valid model archive)"
     return True, f"{size_b / (1024 * 1024):.1f} MB"
 
 

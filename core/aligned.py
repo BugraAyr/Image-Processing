@@ -58,7 +58,12 @@ def compute_crops(motion, aspect=PANEL_ASPECT, pad=1.5, min_frac=0.4, ball=None)
     ker = np.ones(win) / win
     cx = np.convolve(np.pad(cx, win // 2, mode="edge"), ker, mode="valid")
     cy = np.convolve(np.pad(cy, win // 2, mode="edge"), ker, mode="valid")
-    ch = float(np.clip(np.nanpercentile(hh[valid], 90) * pad, H * min_frac, H))
+    # Size from the 95th percentile of the body extent. A person wider than a 3:4 window of the frame
+    # can hold (arms spread in a landscape close-up) used to be cut at the panel edge; now the window
+    # may grow past the frame height, up to the full frame width, and the area outside the frame is
+    # shown as black bars (see _cut), so the whole body stays visible.
+    ch = float(max(np.nanpercentile(hh[valid], 95) * pad, H * min_frac))
+    ch = min(ch, max(float(H), W / aspect))
     cw = ch * aspect
     if cw > W:
         cw = float(W)
@@ -66,8 +71,11 @@ def compute_crops(motion, aspect=PANEL_ASPECT, pad=1.5, min_frac=0.4, ball=None)
     out = np.zeros((T, 4), np.int32)
     for t in range(T):
         x = int(np.clip(cx[t] - cw / 2, 0, W - cw))
-        # Leave headroom above the shooter's hands so raised arms & basketball release stay in frame
-        y = int(np.clip(cy[t] - ch / 2 - ch * 0.08, 0, H - ch))
+        if ch <= H:
+            # Leave headroom above the shooter's hands so raised arms & basketball release stay in frame
+            y = int(np.clip(cy[t] - ch / 2 - ch * 0.08, 0, H - ch))
+        else:
+            y = int(round((H - ch) / 2))   # taller than the frame: centred, black bars above and below
         out[t] = (x, y, int(cw), int(ch))
     if ball and ball.get("arc"):
         _ease_to_flight(out, ball, W, H, aspect, motion.fps)
@@ -132,12 +140,17 @@ def panel_size(panel_h=PANEL_H, aspect=PANEL_ASPECT):
 
 
 def _cut(frame, crop, pw, ph):
+    """The crop window of `frame`, resized to the panel. Parts of the window outside the frame
+    (a person wider than a 3:4 panel of the video can hold) are filled with black."""
     x, y, w, h = (int(v) for v in crop)
-    sub = frame[max(0, y):y + h, max(0, x):x + w]
-    if sub.shape[0] != h or sub.shape[1] != w:  # crop larger than the frame (portrait/landscape mix): pad
-        pad = np.zeros((h, w, 3), np.uint8)
-        pad[:sub.shape[0], :sub.shape[1]] = sub
-        sub = pad
+    H, W = frame.shape[:2]
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    if x0 == x and y0 == y and x1 == x + w and y1 == y + h:
+        sub = frame[y:y + h, x:x + w]
+    else:
+        sub = np.zeros((h, w, 3), np.uint8)
+        if x1 > x0 and y1 > y0:
+            sub[y0 - y:y1 - y, x0 - x:x1 - x] = frame[y0:y1, x0:x1]
     return cv2.resize(sub, (pw, ph), interpolation=cv2.INTER_AREA)
 
 

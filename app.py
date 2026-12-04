@@ -32,7 +32,7 @@ from core.motion import Cancelled
 from core.overlay import VARIANT_FILES
 from core.moves import VIDEO_EXT, MoveLibrary
 from core.pipeline import Inspector, read_frame
-from core.pose_detector import MODEL_NAMES, PoseDetector, pick_device
+from core.pose_detector import BACKEND, INPUT_SIZE, MODEL_NAMES, PoseDetector, pick_device
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 MOVES = os.path.join(BASE, "moves")
@@ -172,7 +172,8 @@ def media_result_overlay(rid, name):
 def api_config():
     return jsonify({"features": feature_meta(),
                     "tolerances": {k: v._asdict() for k, v in TOLERANCES.items()},
-                    "device": "GPU (CUDA)" if pick_device() != "cpu" else "CPU",
+                    "device": "GPU (CUDA)" if BACKEND == "yolo" and pick_device() != "cpu" else "CPU",
+                    "backend": BACKEND, "input_size": INPUT_SIZE,
                     "model": MODEL_NAMES["accurate"], "model_live": MODEL_NAMES["fast"]})
 
 
