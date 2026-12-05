@@ -33,6 +33,7 @@ from core.comparator import (MIRROR_PARTNER, compare_frame, diagonal_cost, dtw_a
                              get_tolerance, get_weights, joint_similarity, range_of_motion, timing_analysis,
                              user_to_ref_map, _cost_matrix)
 from core.features import FEATURES, sequence_features, spans
+from core.form_checks import form_events
 from core.io_utils import atomic_write_text
 from core.motion import Cancelled, extract_motion
 from core.overlay import VARIANT_FILES, VARIANTS, render_overlay
@@ -523,6 +524,12 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     joints.sort(key=lambda x: x["score"])
     multi = len(reps) > 1
     events = _detect_events(frames, user.fps, tol, weights, max_bad=14 if multi else 10, max_warn=10 if multi else 8)
+    # faults that angles miss or misname: stance, knees caving in, hip line, knee past toes, range
+    extra = form_events(ref, user, rep_rows, u2r, uf, frames, weights, tol, mirrored, _own_id, events)
+    if extra:
+        events = sorted(events + extra, key=lambda e: e["peak_i"])
+        for k, e in enumerate(events):
+            e["index"] = k + 1
     timings["compare"] = round(time.time() - t, 2)
     prog("compare", 1.0)
 

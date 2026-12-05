@@ -9,7 +9,7 @@ import { C, angleArc, angleOf, correction, frameClock, ghost, leanMark, pts, siz
 import { Plot } from '../chart.js';
 import { verdictClass } from './moves.js';
 
-const GUIDE_MAX = 3; // moments visited by the guided replay
+const GUIDE_MAX = 12; // moments visited by the guided replay (every moment unless there are very many)
 const swap = (id) => id.replace('left', '#').replace('right', 'left').replace('#', 'right');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ICON = {
@@ -211,7 +211,7 @@ export async function mount(root, [rid, segArg], signal) {
         ${R.biomechanics.map((b) => `<tr><td>${t('bio.' + b.key)}</td><td class="n">${b.user == null ? '–' : b.user + b.unit}</td><td class="n">${b.ref == null ? '–' : b.ref + b.unit}</td></tr>`).join('')}</tbody></table>` : ''}
       <h2>${t('results.joints')}</h2><table><thead><tr><th scope="col">${t('results.col_joint')}</th><th scope="col" class="n">${t('results.col_mean')}</th><th scope="col" class="n">${t('results.col_score')}</th></tr></thead><tbody>
         ${R.joints.map((j) => `<tr><td>${joint(j.id)}</td><td class="n">${num(j.mean_error, 1)}°</td><td class="n">${num(j.score, 1)}</td></tr>`).join('')}</tbody></table>
-      ${R.events.length ? `<h2>${t('results.events')}</h2><ol>${R.events.map((e) => `<li><b>${cueText(e.id, e.dir)}</b> (${num(e.peak_i / fps, 1)} s — ${joint(e.id)}: ${int(e.user)}° / ${int(e.ref)}°)</li>`).join('')}</ol>` : ''}
+      ${R.events.length ? `<h2>${t('results.events')}</h2><ol>${R.events.map((e) => `<li><b>${cueText(e.id, e.dir)}</b> (${num(e.peak_i / fps, 1)} s — ${joint(e.id)}: ${int(e.user)}${e.unit || '°'} / ${int(e.ref)}${e.unit || '°'})</li>`).join('')}</ol>` : ''}
       </body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
     const w = window.open(url, '_blank', 'noopener');
@@ -232,7 +232,8 @@ export async function mount(root, [rid, segArg], signal) {
 
   // ------------------------------------------------------------ layout
   // you / reference values as coloured numbers: the colours carry the words
-  const pair = (u, r) => `<span class="pair"><b class="you">${int(u)}°</b><span class="vs">/</span><b class="ref">${int(r)}°</b></span>`;
+  // angles in degrees; position checks (core/form_checks.py) in percent of a body length
+  const pair = (u, r, unit = '°') => `<span class="pair"><b class="you">${int(u)}${unit}</b><span class="vs">/</span><b class="ref">${int(r)}${unit}</b></span>`;
   // Static ball-flight figure: the full source frame at release, framed on the whole flight
   // (b.view), with every detected centre, the fitted parabola and the release angle as SVG.
   function flightFigure(who, b) {
@@ -377,7 +378,7 @@ export async function mount(root, [rid, segArg], signal) {
               <span class="mk ${e.severity}">${k + 1}</span>
               <span class="msg">${cueText(e.id, e.dir)}</span>
               <span class="t">${num(e.peak_i / fps, 1)} s</span>
-              <span class="vals">${joint(e.id)} ${pair(e.user, e.ref)}${e.also.length ? `<span class="also">+ ${e.also.map((x) => joint(x.id)).join(', ')}</span>` : ''}</span>
+              <span class="vals">${joint(e.id)} ${pair(e.user, e.ref, e.unit)}${e.also.length ? `<span class="also">+ ${e.also.map((x) => joint(x.id)).join(', ')}</span>` : ''}</span>
             </button>${segOfEvent(k + 1) ? `<button type="button" class="ev-loop" data-evloop="${k + 1}" title="${t('seg.play_event')}" aria-label="${t('seg.play_event')}">↻</button>` : ''}</li>`).join('')}</ol>` : `<p class="panel-body muted">${t('results.no_events')}</p>`}
         </section>
         <section class="panel" data-tab="details" ${hasBreakdown && sideTab !== 'details' ? 'hidden' : ''}>
@@ -593,7 +594,7 @@ export async function mount(root, [rid, segArg], signal) {
     spokenEv = -1;
     if (autoplay) vid.play().catch(() => {});
     paintSegs();
-    if (sg.event) { const e = R.events[sg.event - 1]; earcon.event(e.severity); say(`cue.${e.id}.${e.dir}`); spokenEv = sg.event; }
+    if (sg.event) { const e = R.events[sg.event - 1]; earcon.event(e.severity); speakEvent(e); spokenEv = sg.event; }
   }
   function stopLoop() {
     if (!loop) return;
@@ -682,8 +683,8 @@ export async function mount(root, [rid, segArg], signal) {
   }
 
   // Guided replay: approach each moment slowly, stop on it, say the correction. Only the
-  // GUIDE_MAX largest differences are visited (in time order), so it fits a short presentation
-  // slot; the full list stays clickable and N / P still step through every moment.
+  // Every moment is visited in time order (at most GUIDE_MAX, the largest first, when there are very
+  // many); each one reads its correction and those of the joints that differ at the same moment.
   async function startGuide() {
     if (!R.events.length) return;
     setSideTab('details');
@@ -704,13 +705,22 @@ export async function mount(root, [rid, segArg], signal) {
       if (token.stop) break;
       seekFrame(e.peak_i);
       earcon.event(e.severity);
-      await say(`cue.${e.id}.${e.dir}`);
+      await speakEvent(e, token);
       await new Promise((r) => setTimeout(r, store.sound === 'voice' ? 900 : 2200));
     }
     // "that's all of them" would be untrue when the tour skipped smaller moments
     if (!token.stop && tour.length === R.events.length) say('replay.end');
     vid.playbackRate = speed;
     if (guide === token) stopGuide(true);
+  }
+  // The correction of a moment, then those of the joints that differ at the same moment ("also"),
+  // which used to be shown in the list but never spoken. At most three, so playback is not drowned.
+  async function speakEvent(e, token = null, interrupt = true) {
+    await say(`cue.${e.id}.${e.dir}`, { interrupt });
+    for (const a of (e.also || []).slice(0, 2)) {
+      if (token?.stop) return;
+      await say(`cue.${a.id}.${a.dir}`, { interrupt: false });
+    }
   }
   function guideTour() {
     const rank = R.events.map((e, k) => ({ k, bad: e.severity === 'bad' ? 1 : 0, err: e.err || 0 }))
@@ -874,7 +884,7 @@ export async function mount(root, [rid, segArg], signal) {
       if (i === ev.peak_i || vid.paused) correction(g, Rr, f, ev.ref, { scale: sc });
       co.hidden = false;
       co.className = `callout ${ev.severity}`;
-      co.innerHTML = `<span class="mk ${ev.severity}">${R.events.indexOf(ev) + 1}</span><span class="txt"><b>${cueText(ev.id, ev.dir)}</b>${pair(ev.user, ev.ref)}</span>`;
+      co.innerHTML = `<span class="mk ${ev.severity}">${R.events.indexOf(ev) + 1}</span><span class="txt"><b>${cueText(ev.id, ev.dir)}</b>${pair(ev.user, ev.ref, ev.unit)}</span>`;
     } else co.hidden = true;
   }
   function arcFor(g, P, f, text, color, sc) {
@@ -900,7 +910,7 @@ export async function mount(root, [rid, segArg], signal) {
       if (ev && ev.index !== spokenEv) {
         spokenEv = ev.index;
         earcon.event(ev.severity);
-        say(`cue.${ev.id}.${ev.dir}`, { interrupt: false });
+        speakEvent(ev, null, false);
       }
     }
     cur = i;

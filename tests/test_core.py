@@ -937,3 +937,25 @@ def test_panel_cut_pads_a_window_larger_than_the_frame():
     out = _cut(frame, (-50, -100, 300, 400), 60, 80)     # wider and taller than the frame
     assert out.shape == (80, 60, 3)
     assert out[0, 0].max() == 0 and out[30, 30].min() == 200   # black outside, picture inside
+
+
+def test_form_measures_stance_and_hip_line():
+    from core import form_checks as fc
+    k = np.zeros((17, 3)); k[:, 2] = 1.0
+    # front view standing: shoulders 100 px apart, torso 150 px, ankles 200 px apart
+    k[KP["LEFT_SHOULDER"], :2], k[KP["RIGHT_SHOULDER"], :2] = (350, 100), (250, 100)
+    k[KP["LEFT_HIP"], :2], k[KP["RIGHT_HIP"], :2] = (340, 250), (260, 250)
+    k[KP["LEFT_KNEE"], :2], k[KP["RIGHT_KNEE"], :2] = (380, 350), (220, 350)
+    k[KP["LEFT_ANKLE"], :2], k[KP["RIGHT_ANKLE"], :2] = (400, 450), (200, 450)
+    m = fc.measures(k)
+    assert abs(m["stance"] - 2.0) < 1e-6 and abs(m["knees_in"] - 0.8) < 1e-6 and np.isnan(m["hip_line"])
+    # side view plank: shoulder (100,200) → ankle (500,220), hips sagging 40 px below the line
+    p = np.zeros((17, 3)); p[:, 2] = 1.0
+    for a, b in (("LEFT", 0), ("RIGHT", 2)):
+        p[KP[a + "_SHOULDER"], :2] = (100 + b, 200)
+        p[KP[a + "_HIP"], :2] = (300 + b, 250)
+        p[KP[a + "_KNEE"], :2] = (400 + b, 235)
+        p[KP[a + "_ANKLE"], :2] = (500 + b, 220)
+    p[KP["NOSE"], :2] = (60, 205)
+    m = fc.measures(p)
+    assert m["hip_line"] > 0.15                       # positive = sagging below the shoulder–ankle line

@@ -37,7 +37,16 @@
     "replay.start": "Fark anlarını sırayla inceleyelim",
     "replay.end": "İnceleme bitti",
     "score_template": "Skorun {n}",
-    "match.low": "Dikkat: bu hareket referansla pek benzemiyor. Doğru hareketi yaptığından emin ol."
+    "match.low": "Dikkat: bu hareket referansla pek benzemiyor. Doğru hareketi yaptığından emin ol.",
+    "cue.stance.high": "Ayaklarını biraz daha dar aç",
+    "cue.stance.low": "Ayaklarını biraz daha geniş aç",
+    "cue.knees_in.low": "Dizlerini dışa doğru it, içe kapanıyor",
+    "cue.knees_in.high": "Dizlerini bu kadar dışa açma",
+    "cue.hip_line.low": "Kalçanı biraz kaldır, belin çöküyor",
+    "cue.hip_line.high": "Kalçanı indir, vücudun düz bir çizgi olsun",
+    "cue.knee_toe.high": "Ön dizin ayak ucunu geçmesin, kalçanı geriye gönder",
+    "cue.knee_toe.low": "Ön dizini biraz daha öne getir",
+    "also.intro": "Ayrıca"
   },
   "ui": {
     "app.tagline": "Referans videoya göre hareket analizi",
@@ -388,6 +397,10 @@
     "settings.backend_hint": "Şu an: {model}. Değiştirince referanslar yeni modelle yeniden hazırlanır.",
     "settings.backend_switching": "Model değiştiriliyor (çalışan bir analiz varsa bitmesi bekleniyor)…",
     "settings.backend_done": "Poz modeli: {model}. Referanslar yeniden hazırlanıyor.",
-    "settings.backend_failed": "Poz modeli değiştirilemedi."
+    "settings.backend_failed": "Poz modeli değiştirilemedi.",
+    "joint.stance": "Ayak genişliği",
+    "joint.knees_in": "Diz hizası",
+    "joint.hip_line": "Kalça hattı",
+    "joint.knee_toe": "Ön diz"
   }
 }

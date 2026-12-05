@@ -37,7 +37,16 @@
     "replay.start": "Let's go through the moments of difference",
     "replay.end": "That's all of them",
     "score_template": "Your score is {n}",
-    "match.low": "Careful: this movement hardly resembles the reference. Make sure you are doing the right movement."
+    "match.low": "Careful: this movement hardly resembles the reference. Make sure you are doing the right movement.",
+    "cue.stance.high": "Bring your feet a little closer",
+    "cue.stance.low": "Widen your stance a little",
+    "cue.knees_in.low": "Push your knees out, they are caving in",
+    "cue.knees_in.high": "Do not push your knees out that far",
+    "cue.hip_line.low": "Lift your hips a little, your lower back is sagging",
+    "cue.hip_line.high": "Lower your hips, keep your body in one straight line",
+    "cue.knee_toe.high": "Keep the front knee behind the toes, sit back",
+    "cue.knee_toe.low": "Bring the front knee a little further forward",
+    "also.intro": "Also"
   },
   "ui": {
     "app.tagline": "Movement analysis against a reference video",
@@ -388,6 +397,10 @@
     "settings.backend_hint": "Now: {model}. Changing it prepares the references again with the new model.",
     "settings.backend_switching": "Switching the model (waiting for a running analysis to finish)…",
     "settings.backend_done": "Pose model: {model}. Preparing the references again.",
-    "settings.backend_failed": "Could not switch the pose model."
+    "settings.backend_failed": "Could not switch the pose model.",
+    "joint.stance": "Stance width",
+    "joint.knees_in": "Knee alignment",
+    "joint.hip_line": "Hip line",
+    "joint.knee_toe": "Front knee"
   }
 }
