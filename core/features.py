@@ -14,7 +14,7 @@ import os
 
 import numpy as np
 
-from core.pose_detector import BACKEND, KP
+from core.pose_detector import KP
 
 # Lowest keypoint confidence that is used (MediaPipe: min(visibility, presence), and 0 for a landmark
 # outside the image; YOLO: keypoint confidence). 0.35 for both: at 0.5 MediaPipe dropped the arms in

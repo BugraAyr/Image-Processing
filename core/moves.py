@@ -79,6 +79,12 @@ class MoveLibrary:
             self._error.pop(mid, None)
         return m
 
+    def reset(self):
+        """Forget every prepared reference (after the pose backend changed)."""
+        with self._lock:
+            self._motion.clear()
+            self._error.clear()
+
     def set_error(self, mid, msg):
         with self._lock:
             self._error[mid] = str(msg)

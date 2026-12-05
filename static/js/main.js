@@ -1,7 +1,8 @@
 // Application shell: router, top bar, settings, global keyboard shortcuts.
 import { applyStatic, i18n, loadLang, LANGS, stack, t, tIn } from './i18n.js';
 import { onChange, set, store } from './store.js';
-import { getConfig } from './api.js';
+import { getConfig, post, setConfig } from './api.js';
+import { DRAW } from './draw.js';
 import { stopSpeech, toneStop, unlock } from './audio.js';
 
 const viewEl = document.getElementById('view');
@@ -202,6 +203,23 @@ async function paintSettings() {
   const tol = cfg.tolerances[store.strictness];
   document.getElementById('tolText').textContent = t('settings.tolerance', { ok: tol.ok, warn: tol.warn, zero: tol.zero });
   document.getElementById('toneToggle').checked = store.tone;
+  seg('backendSeg', cfg.backend);
+  document.querySelectorAll('#backendSeg button').forEach((b) => { b.disabled = !(cfg.backends || []).includes(b.dataset.v); });
+  document.getElementById('backendHint').textContent = t('settings.backend_hint', { model: cfg.model });
+}
+async function switchBackend(name) {
+  const cfg = await getConfig();
+  if (name === cfg.backend) return;
+  const hint = document.getElementById('backendHint');
+  hint.textContent = t('settings.backend_switching');
+  document.querySelectorAll('#backendSeg button').forEach((b) => { b.disabled = true; });
+  try {
+    setConfig(await post('/api/backend', { backend: name }));
+    DRAW.hidden = (await getConfig()).backend === 'mediapipe';
+    toast(t('settings.backend_done', { model: (await getConfig()).model }), 5000);
+    route();   // the open view reloads: references are prepared again with the new model
+  } catch (e) { toast(t('settings.backend_failed')); }
+  paintSettings();
 }
 async function listCameras() {
   const sel = document.getElementById('cameraSel');
@@ -214,6 +232,7 @@ async function listCameras() {
 function bindSettings() {
   const segBind = (id, key, cast = (v) => v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.addEventListener('click', () => { set({ [key]: cast(b.dataset.v) }); paintSettings(); }));
   segBind('strictSeg', 'strictness'); segBind('repsSeg', 'reps', Number); segBind('speedSeg', 'speed', Number);
+  document.querySelectorAll('#backendSeg button').forEach((b) => b.addEventListener('click', () => switchBackend(b.dataset.v)));
   const toneEl = document.getElementById('toneToggle');
   if (!('switch' in HTMLInputElement.prototype)) {
     toneEl.setAttribute('role', 'switch');
@@ -262,6 +281,7 @@ async function boot() {
   await loadLang(store.lang);
   applyStatic();
   bindSettings();
+  try { DRAW.hidden = (await getConfig()).backend === 'mediapipe'; } catch { /* config arrives later */ }
   document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
   document.getElementById('soundBtn').addEventListener('click', () => { unlock(); cycleSound(); });
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {

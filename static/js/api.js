@@ -51,3 +51,4 @@ export async function waitJob(id, onUpdate, signal) {
 
 let config = null;
 export async function getConfig() { return (config ??= await get('/api/config')); }
+export function setConfig(c) { config = c; }

@@ -25,15 +25,38 @@ SKELETON_PAIRS = [
 # Pose backend: MediaPipe Pose Landmarker (default, 33 landmarks) or Ultralytics YOLOv8-Pose (17).
 # Choose with the environment variable POSE_BACKEND=mediapipe|yolo. The rest of the program works on
 # the 17 COCO body points either way; MediaPipe's 33 landmarks are mapped onto them (MP_TO_COCO).
+# Choose with POSE_BACKEND=mediapipe|yolo, or in the app's settings (saved in cache/settings.json and
+# switched at run time with set_backend); the environment variable wins.
+import importlib.util
+import json as _json
+
 BACKENDS = ("mediapipe", "yolo")
-BACKEND = os.environ.get("POSE_BACKEND", "mediapipe").strip().lower()
-if BACKEND not in BACKENDS:
-    BACKEND = "mediapipe"
-if BACKEND == "mediapipe":
-    import importlib.util
-    if importlib.util.find_spec("mediapipe") is None:   # e.g. a Python version without a MediaPipe wheel
-        print("[PoseDetector] mediapipe is not installed; falling back to YOLOv8-Pose (POSE_BACKEND=yolo).")
-        BACKEND = "yolo"
+_SETTINGS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache", "settings.json")
+
+
+def available_backends():
+    """The backends whose package is installed."""
+    mods = {"mediapipe": "mediapipe", "yolo": "ultralytics"}
+    return [b for b in BACKENDS if importlib.util.find_spec(mods[b]) is not None]
+
+
+def _initial_backend():
+    want = os.environ.get("POSE_BACKEND", "").strip().lower()
+    if not want:
+        try:
+            with open(_SETTINGS, encoding="utf-8") as fh:
+                want = str(_json.load(fh).get("backend", "")).lower()
+        except (OSError, ValueError):
+            want = ""
+    want = want if want in BACKENDS else "mediapipe"
+    have = available_backends()
+    if want not in have and have:
+        print(f"[PoseDetector] {want} is not installed; using {have[0]}.")
+        want = have[0]
+    return want
+
+
+BACKEND = _initial_backend()
 
 # fast: live camera (speed first); accurate: recorded video, detected once and cached
 YOLO_FILES = {"fast": "yolov8n-pose.pt", "accurate": "yolov8m-pose.pt"}
@@ -45,6 +68,27 @@ MODEL_FILES = MP_FILES if BACKEND == "mediapipe" else YOLO_FILES
 MODEL_NAMES = MP_NAMES if BACKEND == "mediapipe" else YOLO_NAMES
 # network input of the person detector: MediaPipe's BlazePose detector 224×224, YOLOv8 640×640
 INPUT_SIZE = 224 if BACKEND == "mediapipe" else 640
+
+
+def set_backend(name, save=True):
+    """Switch the pose backend for detectors created from now on; returns the backend in use.
+    Cached keypoints are per backend (backend_tag in the cache key), so nothing stale is reused."""
+    global BACKEND, MODEL_FILES, MODEL_NAMES, INPUT_SIZE
+    name = (name or "").lower()
+    if name not in available_backends():
+        raise ValueError(f"pose backend not available: {name}")
+    BACKEND = name
+    MODEL_FILES = MP_FILES if name == "mediapipe" else YOLO_FILES
+    MODEL_NAMES = MP_NAMES if name == "mediapipe" else YOLO_NAMES
+    INPUT_SIZE = 224 if name == "mediapipe" else 640
+    if save:
+        try:
+            os.makedirs(os.path.dirname(_SETTINGS), exist_ok=True)
+            with open(_SETTINGS, "w", encoding="utf-8") as fh:
+                _json.dump({"backend": name}, fh)
+        except OSError:
+            pass
+    return BACKEND
 
 # MediaPipe landmark index for each COCO keypoint (nose, eyes, ears, shoulders ... ankles)
 MP_TO_COCO = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]

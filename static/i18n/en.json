@@ -383,6 +383,11 @@
     "key.loop": "Loop the current segment",
     "match.title": "This may not be the reference movement",
     "match.low_similarity": "Pose similarity is very low ({v}%). Either this is a different movement or the same movement done very differently. Read the corrections below with that in mind.",
-    "analyzing.queued": "Waiting for the previous analysis to finish ({n} ahead). No need to start the same video again."
+    "analyzing.queued": "Waiting for the previous analysis to finish ({n} ahead). No need to start the same video again.",
+    "settings.backend": "Pose model",
+    "settings.backend_hint": "Now: {model}. Changing it prepares the references again with the new model.",
+    "settings.backend_switching": "Switching the model (waiting for a running analysis to finish)…",
+    "settings.backend_done": "Pose model: {model}. Preparing the references again.",
+    "settings.backend_failed": "Could not switch the pose model."
   }
 }

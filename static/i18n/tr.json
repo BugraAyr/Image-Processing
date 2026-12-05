@@ -383,6 +383,11 @@
     "key.loop": "Bulunduğun bölümü döngüye al",
     "match.title": "Hareket referansla eşleşmiyor olabilir",
     "match.low_similarity": "Poz benzerliği çok düşük (%{v}). Bu ya başka bir hareket ya da aynı hareket çok farklı yapılmış. Aşağıdaki düzeltmeleri buna göre okuyun.",
-    "analyzing.queued": "Önceki analizin bitmesi bekleniyor (sırada önünde {n} iş var). Aynı videoyu tekrar başlatmana gerek yok."
+    "analyzing.queued": "Önceki analizin bitmesi bekleniyor (sırada önünde {n} iş var). Aynı videoyu tekrar başlatmana gerek yok.",
+    "settings.backend": "Poz modeli",
+    "settings.backend_hint": "Şu an: {model}. Değiştirince referanslar yeni modelle yeniden hazırlanır.",
+    "settings.backend_switching": "Model değiştiriliyor (çalışan bir analiz varsa bitmesi bekleniyor)…",
+    "settings.backend_done": "Poz modeli: {model}. Referanslar yeniden hazırlanıyor.",
+    "settings.backend_failed": "Poz modeli değiştirilemedi."
   }
 }

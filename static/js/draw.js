@@ -2,6 +2,11 @@
 // Keypoints arrive flat from the server: [x, y, conf×100, x, y, conf×100, ...] (17 points).
 export const PAIRS = [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16]];
 export const MIN_CONF = 0.35;
+// Hidden limbs: MediaPipe still places a limb that is behind the body (e.g. the far arm raised behind
+// the near one), only with a low visibility. Such bones are drawn dashed and thin, so the limb does
+// not vanish; they are not compared. Off for YOLO, whose low-confidence points are mostly guesses.
+export const DRAW = { hidden: false };
+const HIDDEN_MIN = 0.03;
 export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export const C = {
   ref: '#5B8CF0', you: '#E07B30', ok: '#3FB57A', warn: '#E0B23A', bad: '#F0564A',
@@ -49,6 +54,23 @@ export function skeleton(g, points, { color = C.ink, width = 3, joints = true, a
     g.stroke();
   }
   g.setLineDash([]);
+  if (DRAW.hidden) {
+    const shown = (p) => p && p[2] >= HIDDEN_MIN;
+    g.setLineDash([5 * scale, 5 * scale]);
+    g.globalAlpha = alpha * 0.7;
+    for (const pass of [0, 1]) {
+      g.strokeStyle = pass ? color : C.halo;
+      g.lineWidth = (pass ? width * 0.6 : width * 0.6 + 2) * scale;
+      g.beginPath();
+      for (const [a, b] of PAIRS) {
+        if (!shown(points[a]) || !shown(points[b]) || (seen(points[a]) && seen(points[b]))) continue;
+        g.moveTo(points[a][0], points[a][1]); g.lineTo(points[b][0], points[b][1]);
+      }
+      g.stroke();
+    }
+    g.setLineDash([]);
+    g.globalAlpha = alpha;
+  }
   if (joints) {
     for (let i = 5; i < 17; i++) {
       const p = points[i];
