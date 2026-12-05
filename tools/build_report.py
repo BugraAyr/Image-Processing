@@ -78,7 +78,7 @@ def register_fonts():
 
 # ---------------------------------------------------------------- kaynak tablosu (iddia -> dosya:satır)
 SOURCES = [
-    ("17 COCO anahtar noktası; kayıtlı videoda YOLOv8m-pose, canlıda YOLOv8n-pose", "core/pose_detector.py:10-27"),
+    ("MediaPipe Pose Landmarker (33 nokta → 17 vücut noktası); kayıtlı videoda heavy, canlıda full model; YOLOv8 isteğe bağlı", "core/pose_detector.py"),
     ("Ağ girişi 640 px; küçük kişide kırpıp ikinci kez çıkarım", "core/pose_detector.py:79,176-178"),
     ("8 eklem açısı + gövde eğimi (9 özellik), üç noktadan arccos", "core/features.py:21-39,67-73,75-97"),
     ("Açılar piksel konumuna değil açıya bağlı: boy/uzaklık değişmez", "core/features.py:67-73"),
@@ -163,7 +163,7 @@ def bullets(items, st):
 # ---------------------------------------------------------------- akış şeması (ReportLab çizimi)
 def flow_diagram(width):
     boxes = [("1 Video", "kayıt ya da canlı kamera"),
-             ("2 Poz", "YOLOv8-Pose, 17 nokta"),
+             ("2 Poz", "MediaPipe Pose, 33→17 nokta"),
              ("3 Özellik", "8 eklem açısı + gövde eğimi"),
              ("4 Temizleme", "yerel uyum / One Euro"),
              ("5 Hizalama", "DTW (altdizi + klasik)"),
@@ -225,8 +225,8 @@ def build_story(st, width):
     # 2
     S.append(Paragraph("2. Kullanılan teknolojiler", st["h1"]))
     rows = [["Katman", "Teknoloji", "Kullanım amacı"],
-            ["Poz tahmini", "YOLOv8-Pose (Ultralytics, PyTorch): kayıtlı videoda m, canlıda n boyu",
-             "Her karede 17 COCO anahtar noktası (omuz, dirsek, kalça, diz…)"],
+            ["Poz tahmini", "MediaPipe Pose Landmarker (Google): kayıtlı videoda heavy, canlıda full model; YOLOv8-Pose seçenek",
+             "Her karede 33 nokta, 17 vücut noktasına eşlenir (omuz, dirsek, kalça, diz…)"],
             ["Görüntü işleme / hesap", "OpenCV, NumPy", "Video okuma, çizim, kırpma; açı, DTW, puan, top bulma, bindirme"],
             ["Zaman hizalama", "Dinamik Zaman Bükmesi (DTW)", "Farklı hızda / farklı anda başlayan hareketleri eşleştirme"],
             ["Filtreleme", "Gecikmesiz yerel ikinci derece uyum (kayıtlı), One Euro filtresi (canlı)",
@@ -248,11 +248,12 @@ def build_story(st, width):
     S.append(Spacer(1, 4))
 
     m = []
-    m.append(("3.1 Poz tahmini (YOLOv8-Pose)",
-              "Her karede kişi bulunur ve vücudun 17 COCO anahtar noktası (burun, omuzlar, dirsekler, bilekler, kalçalar, "
-              "dizler, ayak bilekleri) çıkarılır. Kayıtlı videoda daha doğru YOLOv8m-pose, canlı kamerada hızlı YOLOv8n-pose "
-              "kullanılır; kare 640 × 640 giriş boyutuna getirilir, küçük görünen kişi kırpılıp ikinci kez çıkarılır "
-              "(core/pose_detector.py)."))
+    m.append(("3.1 Poz tahmini (MediaPipe Pose)",
+              "Her karede kişi bulunur; MediaPipe Pose Landmarker'ın 33 noktası 17 COCO vücut noktasına (burun, omuzlar, "
+              "dirsekler, bilekler, kalçalar, dizler, ayak bilekleri) eşlenir, görünürlük değeri güven olarak kullanılır "
+              "(0,5 altı kullanılmaz). Kayıtlı videoda daha doğru heavy, canlı kamerada hızlı full model kullanılır. Model "
+              "kişiyi bulamazsa (uzaktaki küçük kişi) kare içinde kırpılmış pencerelerde yeniden aranır; küçük görünen kişi "
+              "kırpılıp ikinci kez çıkarılır. POSE_BACKEND=yolo ile eski YOLOv8-Pose kullanılabilir (core/pose_detector.py)."))
     m.append(("3.2 Boydan bağımsız özellikler (eklem açıları)",
               "Piksel konumu yerine açı kullanılır: 8 eklem açısı (iki dirsek, omuz, kalça, diz) ve gövde eğimi. Her açı üç "
               "noktadan hesaplanır: θ = arccos((A−B)·(C−B) / |A−B||C−B|). Açılar kişinin boyuna, kameraya uzaklığına ve "
@@ -377,7 +378,7 @@ def build_story(st, width):
     S.append(Paragraph(
         "Kaynaklar: [1] Chen &amp; Yang, Pose Trainer, arXiv:2006.11718, 2020 · [2] Kinect tabanlı ev rehabilitasyonu için DTW "
         "değerlendirmesi, PMC6651850 · [3] Fieraru vd., AIFit, CVPR 2021 · [4] SyncUp, arXiv:2107.13847, 2021 · [5] Casiez vd., "
-        "1€ Filter, CHI 2012 · [6] Ultralytics YOLOv8, 2023 · [7] Zhu vd., MotionBERT, ICCV 2023. Kaynak kod: "
+        "1€ Filter, CHI 2012 · [6] Google MediaPipe Pose Landmarker; Ultralytics YOLOv8, 2023 · [7] Zhu vd., MotionBERT, ICCV 2023. Kaynak kod: "
         "github.com/BugraAyr/Image-Processing", st["small"]))
     return S
 
