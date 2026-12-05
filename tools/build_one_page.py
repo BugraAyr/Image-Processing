@@ -49,16 +49,16 @@ def heading(t):
 
 CELLS = {
     "Model and version; selected landmarks":
-        "Ultralytics YOLOv8m-pose (ultralytics 8.4.219, pretrained COCO weights); the 12 body keypoints "
-        "(shoulders to ankles), each used only at confidence ≥ 0.35.",
+        "MediaPipe Pose Landmarker heavy (mediapipe 0.10.32, pretrained, float16); 33 landmarks mapped to the "
+        "12 body points shoulders to ankles, each used only at visibility ≥ 0.5. YOLOv8m-pose kept as an option.",
     "Temporal method; centering, scale and any rotation correction":
         "Time: subsequence DTW finds the shot, then DTW (Sakoe-Chiba band 60%) on 8 joint angles + torso lean. "
         "Space: p = s·F·(p_ref − pelvis_ref) + pelvis_user; pelvis = hip midpoint per frame, s = median "
         "torso-length ratio over DTW-matched pairs (one per clip), F = reflection only if the user mirrors the "
         "reference. No rotation (level cameras; it would hide torso lean).",
     "Language and package versions; video sources and recording setup":
-        "Python 3.14.10; opencv-python 5.1.0, numpy 2.5.5, torch 2.15.0, imageio-ffmpeg 0.8.1. Our own phone "
-        "videos: outdoor court, still camera, full body, 478×850, 30 fps; two controlled copies (tools/make_cases.py).",
+        "Python 3.13.18 (also 3.11.9 on Windows); mediapipe 0.10.32, opencv-python 5.0.0, numpy 2.5.3, imageio-ffmpeg "
+        "0.6.0. Own phone videos (still camera, full body, 30 fps), Mixkit yoga/basketball clips, MIT exercise clips.",
 }
 for k, v in CELLS.items():
     assert k in table, k
@@ -66,11 +66,11 @@ for k, v in CELLS.items():
 
 STEPS = [
     ("1. Install dependencies and obtain the model: ",
-     "pip install -r requirements.txt; YOLOv8 weights download on first run."),
+     "pip install -r requirements.txt; the MediaPipe model downloads on first run."),
     ("2. Prepare and read the two videos: ",
      "moves/jump-shot/reference.mp4 and attempts/, same side; read with OpenCV."),
     ("3. Extract and clean pose landmarks: ",
-     "one person per frame; points below 0.35 ignored, gaps filled, smoothed."),
+     "one person per frame; points below 0.5 ignored, gaps filled, smoothed."),
     ("4. Normalize spatial coordinates: ",
      "angles for matching; for drawing, the transform above (hip gaps ≤0.5 s filled)."),
     ("5. Match movement phases in time: ",
@@ -82,19 +82,20 @@ STEPS = [
 ]
 SOURCES = [
     "Project group, jump-shot reference and attempt videos (own recordings, 2026).",
-    "Ultralytics, “Pose Estimation”, https://docs.ultralytics.com/tasks/pose/, accessed 3 Dec 2026.",
+    "Google, “MediaPipe Pose Landmarker”, https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker, accessed 5 Dec 2026.",
     "H. Sakoe, S. Chiba, “Dynamic programming algorithm optimization for spoken word recognition,” "
     "IEEE Trans. ASSP 26(1), 43–49, 1978.",
     "OpenCV, “Adding (blending) two images,” https://docs.opencv.org/4.x/d5/dc4/tutorial_adding_images.html, "
     "accessed 3 Dec 2026.",
+    "Mixkit clips #2284, #44451, #1053, #43737 (mixkit.co, free license); Exercise-Correction demo videos (MIT).",
 ]
 
 doc = [
     '<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Image Processing Term Project</w:t></w:r></w:p>',
     '<w:p><w:pPr><w:pStyle w:val="Subtitle"/></w:pPr><w:r><w:t>One Page Report</w:t></w:r></w:p>',
-    para([("Project topic:", "b"), (" a reference and a user basketball jump shot (approved in place of yoga).", "")]),
+    para([("Project topic:", "b"), (" a reference and a user basketball jump shot; also tested on yoga (Warrior I→II, a side bend by two people) and four exercises.", "")]),
     para([("Students: ", "b"), ("Eren Terakye (152120231068), Buğra Ayrancı (", ""),
-          ("[Student ID]", "hl"), (")  ", ""), ("Date: ", "b"), ("3 December 2026", "")]),
+          ("[Student ID]", "hl"), (")  ", ""), ("Date: ", "b"), ("5 December 2026", "")]),
     heading("1 Project Aim"),
     para("A user’s jump shot is compared with a jump shot our group recorded, both filmed from the same side. "
          "One output video shows the user’s frames with the reference skeleton (blue) moved into the user’s "
@@ -108,12 +109,14 @@ doc = [
     para([
         ("Output: ", "b"), ("an aligned and an unaligned overlay video per analysis. ", ""),
         ("Evidence ", "b"),
-        ("(known ground truth, scripts/alignment_check.py): a copy slowed with a 0.6 s pause is matched 0.32 frames "
-         "off on average by DTW (equal frame numbers: 14.7), e.g. user f144 = ref f99 (true 100); for a copy shrunk "
-         "to 0.6× and moved, the scale found is 0.598 and the joint error 0.061 torso lengths (4.77 unaligned). ", ""),
-        ("[Deliberate difference: add the clip and what stays visible.] ", "hl"),
+        ("(known ground truth, scripts/alignment_check.py): a copy slowed with a 0.6 s pause is matched 0.30 frames "
+         "off on average by DTW (equal frame numbers: 14.8), e.g. user f145 = ref f100 (true 100); for a copy shrunk "
+         "to 0.6× and moved, the scale found is 0.596 and the joint error 0.12 torso lengths (4.60 unaligned). ", ""),
+        ("Deliberate difference: ", "b"),
+        ("in a biceps curl with the upper arm swinging forward, the aligned reference arm stays at the side and the "
+         "red line marks the gap (shoulder 104° vs 8°). In every exercise the correct take outscores all wrong ones. ", ""),
         ("Limitation: ", "b"),
-        ("2D from one camera; our teammate’s take, filmed from another angle, keeps projection errors.", ""),
+        ("2D from one camera: another angle keeps projection errors; small errors near the tolerance cost few points.", ""),
     ], after=40),
     para([("Sources: ", "b")] + [(f"[{k + 1}] {s} ", "") for k, s in enumerate(SOURCES)], after=0, sz=19),
 ]

@@ -35,9 +35,7 @@ if errorlevel 1 (
   python -m pip install "mediapipe>=0.10.14"
   if errorlevel 1 echo MediaPipe kurulamadi, YOLOv8-Pose ile devam ediliyor.
 )
-if not exist "moves\set-shot\reference.mp4" (
-  echo Ornek hareket videolari indiriliyor...
-  python tools\fetch_moves.py
-)
+rem eksik ornek videolari indirir (var olanlari atlar, bir sey eksik degilse hemen biter)
+python tools\fetch_moves.py
 python app.py
 pause

@@ -14,7 +14,7 @@ from core.features import select_subject, sequence_features, smooth_keypoints
 from core.io_utils import atomic_save_npz, open_video
 from core.pose_detector import PoseDetector, backend_tag
 
-CACHE_VERSION = 7
+CACHE_VERSION = 8  # v5: MediaPipe backend + search pass for missed small people
 REFINE_MARGIN_SEC = 0.3   # re-detected around each live repetition as well
 
 

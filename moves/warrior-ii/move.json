@@ -56,5 +56,6 @@
     },
     "url": "https://mixkit.co/license/#videoFree",
     "license": "Mixkit Stock Video Free License"
-  }
+  },
+  "make_cases": true
 }

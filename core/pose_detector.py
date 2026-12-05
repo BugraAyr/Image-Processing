@@ -93,10 +93,12 @@ class _MediaPipeModel:
         h, w = img.shape[:2]
         rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         res = self._lm.detect(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+        self.last_full_all = None
         if not res.pose_landmarks:
             return None, None
         full = np.array([[[p.x * w, p.y * h, p.visibility if p.visibility is not None else 1.0] for p in pose]
                          for pose in res.pose_landmarks], np.float32)
+        self.last_full_all = full
         return full[:, MP_TO_COCO], full
 
     def close(self):
@@ -244,6 +246,8 @@ class PoseDetector:
         kpts_all, boxes = self._infer(frame)
         if trace:
             info["ms"]["first_pass"] = round((time.perf_counter() - t0) * 1000, 1)
+        if kpts_all is None and self.backend == "mediapipe":
+            kpts_all, boxes = self._search(frame, info)
         if kpts_all is None:
             self._prev_gap += 1
             return (None, info) if trace else None
@@ -324,6 +328,61 @@ class PoseDetector:
         self._prev_gap = 0
         self.last_full = full
         return (fixed, info) if trace else fixed
+
+    def _search(self, frame, info=None):
+        """
+        MediaPipe's person detector sees the whole frame at 224×224, so a small, distant person is
+        often missed entirely (and then the crop refinement below has nothing to start from). When
+        the first pass finds nobody, look again in square crops at a larger effective scale: first
+        around where the person was a moment ago, otherwise left / centre / right of the frame.
+        Returns (kpts_all, boxes) in full-frame coordinates, or (None, None).
+        """
+        h, w = frame.shape[:2]
+        crops = []
+        if self._prev_kpts is not None and self._prev_gap < 30:
+            k = self._prev_kpts[self._prev_kpts[:, 2] > 0.1]
+            if len(k) >= 4:
+                x1, y1 = k[:, :2].min(axis=0)
+                x2, y2 = k[:, :2].max(axis=0)
+                side = max(x2 - x1, y2 - y1) * 2.2
+                cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+                crops.append((cx - side / 2, cy - side / 2, side))
+        side = float(min(h, w))
+        if max(h, w) > side * 1.2:   # landscape or portrait: overlapping squares along the long side
+            n = 3
+            for t in range(n):
+                off = (max(h, w) - side) * t / (n - 1)
+                crops.append((off, 0.0, side) if w > h else (0.0, off, side))
+        else:
+            half = side * 0.6
+            crops += [(0, 0, half), (w - half, 0, half), (0, h - half, half), (w - half, h - half, half)]
+        best = None
+        for (x, y, sd) in crops:
+            X1, Y1 = int(max(0, x)), int(max(0, y))
+            X2, Y2 = int(min(w, x + sd)), int(min(h, y + sd))
+            if X2 - X1 < 32 or Y2 - Y1 < 32:
+                continue
+            ka, _ = self.model(frame[Y1:Y2, X1:X2])
+            if ka is None:
+                continue
+            ka = ka.copy()
+            ka[:, :, 0] += X1
+            ka[:, :, 1] += Y1
+            fa = self.model.last_full_all.copy() if getattr(self.model, "last_full_all", None) is not None else None
+            if fa is not None:
+                fa[:, :, 0] += X1
+                fa[:, :, 1] += Y1
+            conf = float(ka[:, :, 2].mean())
+            if best is None or conf > best[2]:
+                best = (ka, fa, conf, [X1, Y1, X2, Y2])
+            if self._prev_kpts is not None:
+                break   # the crop around the last position found them
+        if best is None:
+            return None, None
+        self._full_all = best[1]
+        if info is not None:
+            info["search"] = {"crop": best[3], "mean_conf": round(best[2], 3)}
+        return best[0], None
 
     def close(self):
         if hasattr(self.model, "close"):

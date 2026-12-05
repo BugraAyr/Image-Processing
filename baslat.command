@@ -25,8 +25,6 @@ if ! python -c "import mediapipe" >/dev/null 2>&1; then
   echo "MediaPipe kuruluyor (poz modeli)..."
   python -m pip install "mediapipe>=0.10.14" || echo "MediaPipe kurulamadı, YOLOv8-Pose ile devam ediliyor."
 fi
-if [ ! -f "moves/set-shot/reference.mp4" ]; then
-  echo "Örnek hareket videoları indiriliyor..."
-  python tools/fetch_moves.py
-fi
+# eksik örnek videoları indirir (var olanları atlar, bir şey eksik değilse hemen biter)
+python tools/fetch_moves.py
 python app.py

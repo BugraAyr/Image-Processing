@@ -5,8 +5,11 @@ and the system compares your skeleton with the reference frame by frame: where y
 many degrees, and how to correct it. Every step of the image-processing chain can be inspected on
 the real frames of your attempt.
 
-Image Processing course project. Two basketball movements are included: the group's own jump shot and a set shot
-from public footage. The interface and the spoken feedback are bilingual (Turkish / English).
+Image Processing course project. The library holds eight movements: two basketball shots (the
+group's own jump shot; a set shot from public footage, with attempts by the same player and by two
+other players), two yoga moves (a Warrior I → II flow; a seated side bend done by two different people
+in the same class), and four exercises with labelled correct and deliberately wrong takes (squat,
+biceps curl, lunge, plank). The interface and the spoken feedback are bilingual (Turkish / English).
 
 ## Quick start
 
@@ -41,6 +44,7 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 | `N` `P` | next / previous moment of difference |
 | `G` | guided replay: stops at the 3 largest differences and says the correction |
 | `V` | video view: side by side → aligned overlay → unaligned overlay |
+| `R` | play the current segment on repeat (again: stop) |
 | `L` | Turkish ⇄ English |
 | `M` | sound: voice + tones → tones only → off |
 | `F` | full screen |
@@ -50,19 +54,20 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 | Stage | What happens | Code |
 |---|---|---|
 | 1 Input | OpenCV decodes the video frame by frame | `core/motion.py` |
-| 2 Network input | letterbox to 640 × 640 | `core/pose_detector.py` |
-| 3 Person detection | YOLOv8m-pose for recorded video (detected once, cached), YOLOv8n-pose for the live camera; main person chosen by area, confidence and continuity | `core/pose_detector.py` |
-| 4 Keypoints | 17 COCO keypoints; small subjects are cropped and re-inferred; left/right swaps repaired | `core/pose_detector.py` |
+| 2 Network input | letterbox to the detector input (MediaPipe 224 × 224, YOLO 640 × 640) | `core/pose_detector.py` |
+| 3 Person detection | **MediaPipe Pose Landmarker** (default): *heavy* model for recorded video (detected once, cached), *full* for the live camera; YOLOv8m/n-pose with `POSE_BACKEND=yolo`. Main person chosen by area, confidence and continuity; if MediaPipe misses a small person, square crops are searched at a larger scale | `core/pose_detector.py` |
+| 4 Keypoints | MediaPipe's 33 landmarks mapped onto the 17 COCO body points (visibility = confidence); small subjects are cropped and re-inferred; left/right swaps repaired | `core/pose_detector.py` |
 | 5 Joint angles | 8 joint angles + torso lean: scale- and position-invariant features | `core/features.py` |
 | 6 Signal cleaning | keypoint trajectories smoothed without lag (confidence-weighted local quadratic fit over ±0.1 s, one robust pass), impossible-speed angle spikes rejected, short gaps interpolated | `core/features.py` |
 | 7 Time alignment | subsequence DTW finds every repetition; DTW aligns each frame-to-frame | `core/comparator.py` |
 | 8 Scoring | tolerance curve per joint, weighted RMS per frame; pose × range of motion + timing | `core/comparator.py`, `core/analysis.py` |
+| 9 Segments | the user video cut into consecutive segments (not judged / correct / each error moment); the strip under the video plays one on repeat, `#/results/<id>/s<k>` opens it directly | `core/analysis.py`, `static/js/views/results.js` |
 
 Live mode (`core/live.py`) runs stages 1–5 and 8 per camera frame, with a One Euro filter
-(`core/filters.py`) and a reaction-delay window instead of DTW, using the fast model (YOLOv8n,
-~40 fps on a laptop CPU). It records the frames, their keypoints and which frames were inside a
+(`core/filters.py`) and a reaction-delay window instead of DTW, using the fast model (MediaPipe
+*full*; YOLOv8n with `POSE_BACKEND=yolo`). It records the frames, their keypoints and which frames were inside a
 repetition. When the attempt is analyzed, those repetition frames (±0.3 s) are detected again with
-the accurate model (YOLOv8m, ~10 fps on a laptop CPU: too slow for live, fine once afterwards), so a
+the accurate model (MediaPipe *heavy* or YOLOv8m: too slow for live, fine once afterwards), so a
 live attempt is measured as precisely as a recorded video. This adds about 2–3 s per second of
 repetition before the result opens; the progress is shown on the analysis screen.
 
@@ -82,7 +87,9 @@ differs. Both alignment stages are visible on every frame:
 | Temporal | DTW on the joint-angle sequences (above); user frame *i* shows reference frame `u2r[i]` | `Ref f75 = User f66` label and a small plot of the DTW path against equal frame numbers |
 | Spatial | the reference pose is moved into the user's image: `p = s·F·(p_ref − pelvis_ref) + pelvis_user`. Pelvis = midpoint of the hips (per frame); `s` = median of user torso length / reference torso length over the DTW-matched frame pairs, so both are measured in the same pose (one value per clip); `F` = horizontal reflection only when the user mirrors the reference, else identity. **No rotation**: both cameras are level, and a fitted rotation would cancel the torso lean being compared. Limbs are never moved one by one. | `Space: pelvis-centred, torso scale ×1.20` |
 
-Missing landmarks: a keypoint below confidence 0.35 is neither drawn nor compared. When the hips are
+Missing landmarks: a keypoint below confidence 0.5 (MediaPipe visibility; 0.35 with YOLO) is neither
+drawn nor compared. Elbow and knee angles below 20° are anatomically impossible (collapsed keypoints)
+and are dropped too. When the hips are
 missing for up to 0.5 s, the pelvis is interpolated from the neighbouring frames and the frame is
 marked "position estimated"; in a longer gap (the player left the picture) the video says "user not
 visible" and draws no reference. With no usable pelvis in the whole clip the reference falls back to
@@ -146,6 +153,12 @@ verdicts and the scores 0–100), so the clips are rendered once, offline, with 
   at build time only). It leaves a studio pack alone unless given `--force`.
 
 After changing a phrase in `static/i18n/<lang>.json`, render again: only changed clips are redone.
+A sentence without a rendered clip (for example a newly added warning) is read by the browser's own
+speech synthesis (Web Speech API) instead of staying silent.
+
+Spoken warnings on the results screen: the score and verdict when it opens (plus a warning when the
+attempt hardly resembles the reference), the correction of each moment of difference as playback
+reaches it, the correction of a segment when it is opened from the strip, and the guided replay (`G`).
 
 ## Adding a movement
 
@@ -170,14 +183,31 @@ tests/                python -m pytest -q
 
 ## Tested environment
 
-macOS 27 on Apple Silicon (MPS), Python 3.14.10, opencv-python 5.1.0, ultralytics 8.4.219
-(YOLOv8m-pose / YOLOv8n-pose weights, downloaded on first start), torch 2.15.0, numpy 2.5.5,
-Flask 3.1.3, imageio-ffmpeg 0.8.1, Pillow 13.0.0. `requirements.txt` gives minimum versions so the
-project also installs on Windows and older Python (3.10+).
+- v5 (MediaPipe): Linux x86-64, Python 3.13.18, mediapipe 0.10.32 (Pose Landmarker *heavy* /
+  *full* float16 models, ≈30 / 9 MB, downloaded on first start from
+  `storage.googleapis.com/mediapipe-models/pose_landmarker/…`), opencv-python 5.0.0, numpy 2.5.3,
+  Flask 3.1.3, imageio-ffmpeg 0.6.0, Pillow 13.0.0; and Windows 11, Python 3.11.9 (the launcher
+  installs MediaPipe on first start).
+- v4 (YOLO): macOS 27 on Apple Silicon (MPS), Python 3.14.10, opencv-python 5.1.0, ultralytics
+  8.4.219 (YOLOv8m-pose / YOLOv8n-pose weights), torch 2.15.0, numpy 2.5.5.
 
-Key parameters: keypoint confidence threshold 0.35 (below it a joint is not drawn or compared;
-short gaps are interpolated), DTW Sakoe-Chiba band 60% of the longer sequence, overlay output 720 px
-high, reference skeleton opacity 0.55.
+`requirements.txt` gives minimum versions so the project installs on Windows, macOS and Linux
+(Python 3.10+). Where MediaPipe has no wheel, the app falls back to YOLOv8-Pose by itself.
+
+Key parameters: pose backend MediaPipe (`POSE_BACKEND=yolo` for YOLOv8); keypoint confidence
+threshold 0.5 for MediaPipe, 0.35 for YOLO (below it a joint is not drawn or compared; short gaps
+are interpolated); DTW Sakoe-Chiba band 60% of the longer sequence; overlay output 720 px high;
+reference skeleton opacity 0.55; "may not match" warning below 40 pose similarity.
+
+## Benchmark: correct versus deliberately wrong takes
+
+`scripts/benchmark.py` runs a labelled set (each exercise: a reference, another correct take by the
+same person and deliberately wrong takes; basketball: nine controlled cases) and checks that every
+correct take scores above every wrong one:
+
+```bash
+python scripts/benchmark.py <folder> --backend mediapipe --json bench.json
+```
 
 ## Tests
 
@@ -203,7 +233,7 @@ API, and that the score recomputed in the "Scoring" view matches the server's.
 
 | Reused (existing code and models) | Implemented in this project |
 |---|---|
-| YOLOv8-pose model and its inference (Ultralytics) | choosing and tracking the main person, crop refinement, left/right repair (`core/pose_detector.py`, `core/features.py`) |
+| MediaPipe Pose Landmarker and YOLOv8-pose models and their inference (Google, Ultralytics) | the 33→17 landmark mapping, choosing and tracking the main person, crop search and refinement, left/right repair (`core/pose_detector.py`, `core/features.py`) |
 | OpenCV: video decoding, resize, `addWeighted`, colour conversion, morphology, contours | keypoint smoothing, joint angles, reliability masks (`core/features.py`, `core/filters.py`) |
 | NumPy | DTW and subsequence DTW, written from scratch, no DTW library (`core/comparator.py`) |
 | imageio-ffmpeg (H.264 writing), Pillow (text with Turkish letters) | spatial alignment and overlay rendering (`core/overlay.py`), side-by-side video (`core/aligned.py`) |
@@ -215,7 +245,9 @@ the movement, recorded the videos, decided the method and checked the results.
 
 ## Credits and licenses
 
-- Pose model: [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0)
+- Pose models: [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (Apache-2.0, default) and [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0, optional)
 - Jump shot clips (`orijinal.mp4`, `test.mp4`): recorded by the project group
-- Set shot clips: [Mixkit](https://mixkit.co/license/#videoFree) #2284, #2278, #2287 (Mixkit Stock Video Free License; downloaded by `tools/fetch_moves.py`, not redistributed)
+- Set shot clips: [Mixkit](https://mixkit.co/license/#videoFree) #2284, #2278, #44451, #746, #2287 (Mixkit Stock Video Free License; downloaded by `tools/fetch_moves.py`, not redistributed)
+- Yoga clips: Mixkit #1053 (warrior flow) and #43737 (side bend, two people; two crops), same license, downloaded by `tools/fetch_moves.py`. The two synthetic warrior clips: `python tools/make_cases.py --move warrior-ii`
+- Squat, biceps curl, lunge and plank clips (correct and deliberately wrong takes): demo videos of [Exercise-Correction](https://github.com/NgoQuocBao1010/Exercise-Correction) (MIT), cut to single repetitions, kept in the repository
 - Voice clips: generated with the open model [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache-2.0) by `tools/voice_studio.py`, every take checked with [Whisper](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT)

@@ -60,7 +60,8 @@ def main():
         if not os.path.isfile(mf):
             continue
         with open(mf, encoding="utf-8") as fh:
-            sources = json.load(fh).get("sources", {})
+            spec = json.load(fh)
+        sources = spec.get("sources", {})
         for target, s in sources.items():
             dst = os.path.join(MOVES, mid, target)
             if os.path.exists(dst) and not args.force:
@@ -70,6 +71,13 @@ def main():
                 trim(download(s["url"]), dst, s["start"], s["end"], s.get("crop"))
             except Exception as e:
                 print(f"  failed: {e}", file=sys.stderr)
+        # synthetic attempts made from the (downloaded) reference by tools/make_cases.py
+        if spec.get("make_cases") and os.path.exists(os.path.join(MOVES, mid, spec.get("reference", "reference.mp4"))):
+            missing = [a["file"] for a in spec.get("attempts", []) if "synthetic" in a["file"]
+                       and not os.path.exists(os.path.join(MOVES, mid, a["file"]))]
+            if missing or args.force:
+                print(f"[{mid}] synthetic attempts (tools/make_cases.py)")
+                subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_cases.py"), "--move", mid])
     print("done")
 
 
