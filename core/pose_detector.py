@@ -103,8 +103,15 @@ class _MediaPipeModel:
         self.last_full_all = None
         if not res.pose_landmarks:
             return None, None
-        full = np.array([[[p.x * w, p.y * h, p.visibility if p.visibility is not None else 1.0] for p in pose]
-                         for pose in res.pose_landmarks], np.float32)
+        # confidence = min(visibility, presence); a landmark outside the image is a guess (MediaPipe
+        # still returns a confident position for a body part the camera has panned away from), so it
+        # counts as not visible
+        def conf(p):
+            v = 1.0 if p.visibility is None else p.visibility
+            pr = 1.0 if getattr(p, "presence", None) is None else p.presence
+            inside = -0.02 <= p.x <= 1.02 and -0.02 <= p.y <= 1.02
+            return min(v, pr) if inside else 0.0
+        full = np.array([[[p.x * w, p.y * h, conf(p)] for p in pose] for pose in res.pose_landmarks], np.float32)
         self.last_full_all = full
         return full[:, MP_TO_COCO], full
 
@@ -355,14 +362,19 @@ class PoseDetector:
                 cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
                 crops.append((cx - side / 2, cy - side / 2, side))
         side = float(min(h, w))
-        if max(h, w) > side * 1.2:   # landscape or portrait: overlapping squares along the long side
-            n = 3
-            for t in range(n):
-                off = (max(h, w) - side) * t / (n - 1)
-                crops.append((off, 0.0, side) if w > h else (0.0, off, side))
-        else:
-            half = side * 0.6
-            crops += [(0, 0, half), (w - half, 0, half), (0, h - half, half), (w - half, h - half, half)]
+        # the whole-frame grid costs 3–4 extra inferences: with nobody in view for a while (the person
+        # walked out) try it only every 10th frame, so empty stretches stay cheap
+        if not crops:
+            if self._prev_gap % 10 != 0:
+                return None, None
+            if max(h, w) > side * 1.2:   # landscape or portrait: overlapping squares along the long side
+                n = 3
+                for t in range(n):
+                    off = (max(h, w) - side) * t / (n - 1)
+                    crops.append((off, 0.0, side) if w > h else (0.0, off, side))
+            else:
+                half = side * 0.6
+                crops += [(0, 0, half), (w - half, 0, half), (0, h - half, half), (w - half, h - half, half)]
         best = None
         for (x, y, sd) in crops:
             X1, Y1 = int(max(0, x)), int(max(0, y))

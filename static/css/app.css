@@ -875,3 +875,5 @@ input[type="checkbox"][switch] { accent-color: var(--accent); margin: 0; flex: n
 .events .ev-loop { top: 50%; transform: translateY(-50%); }
 .events li .ev-loop, .events li[aria-current="true"] .ev-loop { display: grid; place-items: center; padding: 0; width: 1.75rem; height: 1.75rem;
   min-width: 0; text-align: center; box-shadow: none; background: var(--panel); color: var(--muted); }
+.analyzing .queue-note { margin: 0 0 .75rem; padding: .5rem .75rem; border-radius: var(--radius, 8px);
+  background: var(--warn-soft, rgba(240,170,40,.15)); font-size: .9rem; }

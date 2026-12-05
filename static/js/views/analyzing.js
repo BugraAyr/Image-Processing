@@ -12,6 +12,7 @@ export function runJob(host, jobId) {
   el.setAttribute('aria-labelledby', 'analyzingTitle');
   el.innerHTML = `
     <div class="panel-h"><h2 id="analyzingTitle">${t('analyzing.title')}</h2></div>
+    <p class="queue-note" hidden></p>
     <ol class="stage-list">${STAGES.map((s) => `
       <li data-stage="${s}" data-state="pending" title="${t('stage.desc.' + s)}">
         <span class="ic" aria-hidden="true"></span><span class="nm">${t('stage.' + s)}</span><span class="st"></span>
@@ -28,7 +29,11 @@ export function runJob(host, jobId) {
   el.addEventListener('cancel', (e) => { e.preventDefault(); doCancel(); });
 
   const info = {};
+  const note = el.querySelector('.queue-note');
   const paint = (j) => {
+    // waiting for the analysis in front (one runs at a time): say so instead of looking frozen
+    note.hidden = j.stage !== 'queued';
+    if (j.stage === 'queued') note.textContent = t('analyzing.queued', { n: Math.max(1, j.info?.ahead || 1) });
     const cur = STAGES.indexOf(j.stage);
     STAGES.forEach((s, k) => {
       const li = el.querySelector(`[data-stage="${s}"]`);

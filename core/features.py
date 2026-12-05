@@ -10,14 +10,17 @@ This module is language-neutral. Every feature has an ``id``; the browser maps
   low  = user's value is SMALLER than the reference
   high = user's value is LARGER than the reference
 """
+import os
+
 import numpy as np
 
 from core.pose_detector import BACKEND, KP
 
-# Lowest keypoint confidence that is used. MediaPipe's "visibility" drops clearly for a limb hidden
-# behind the body, so a stricter threshold keeps occluded joints out of the comparison; YOLO's
-# keypoint confidence stays higher for guessed points and needs the lower one.
-MIN_CONF = 0.5 if BACKEND == "mediapipe" else 0.35
+# Lowest keypoint confidence that is used (MediaPipe: min(visibility, presence), and 0 for a landmark
+# outside the image; YOLO: keypoint confidence). 0.35 for both: at 0.5 MediaPipe dropped the arms in
+# blurry night footage so often that the time alignment failed (teammate take), and the labelled
+# benchmark separates correct and wrong takes better at 0.35. Override with MIN_CONF for experiments.
+MIN_CONF = float(os.environ.get("MIN_CONF", 0.35))
 # Elbow/knee angles below this are anatomically impossible: the keypoints have collapsed onto each
 # other (e.g. the wrist detected on the elbow behind a ball) and the value is not used.
 MIN_HINGE_DEG = 20.0

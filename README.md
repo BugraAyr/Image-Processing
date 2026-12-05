@@ -87,8 +87,8 @@ differs. Both alignment stages are visible on every frame:
 | Temporal | DTW on the joint-angle sequences (above); user frame *i* shows reference frame `u2r[i]` | `Ref f75 = User f66` label and a small plot of the DTW path against equal frame numbers |
 | Spatial | the reference pose is moved into the user's image: `p = s·F·(p_ref − pelvis_ref) + pelvis_user`. Pelvis = midpoint of the hips (per frame); `s` = median of user torso length / reference torso length over the DTW-matched frame pairs, so both are measured in the same pose (one value per clip); `F` = horizontal reflection only when the user mirrors the reference, else identity. **No rotation**: both cameras are level, and a fitted rotation would cancel the torso lean being compared. Limbs are never moved one by one. | `Space: pelvis-centred, torso scale ×1.20` |
 
-Missing landmarks: a keypoint below confidence 0.5 (MediaPipe visibility; 0.35 with YOLO) is neither
-drawn nor compared. Elbow and knee angles below 20° are anatomically impossible (collapsed keypoints)
+Missing landmarks: a keypoint below confidence 0.35 (MediaPipe: the lower of visibility and presence,
+and zero for a landmark outside the image; YOLO: keypoint confidence) is neither drawn nor compared. Elbow and knee angles below 20° are anatomically impossible (collapsed keypoints)
 and are dropped too. When the hips are
 missing for up to 0.5 s, the pelvis is interpolated from the neighbouring frames and the frame is
 marked "position estimated"; in a longer gap (the player left the picture) the video says "user not
@@ -195,8 +195,7 @@ tests/                python -m pytest -q
 (Python 3.10+). Where MediaPipe has no wheel, the app falls back to YOLOv8-Pose by itself.
 
 Key parameters: pose backend MediaPipe (`POSE_BACKEND=yolo` for YOLOv8); keypoint confidence
-threshold 0.5 for MediaPipe, 0.35 for YOLO (below it a joint is not drawn or compared; short gaps
-are interpolated); DTW Sakoe-Chiba band 60% of the longer sequence; overlay output 720 px high;
+threshold 0.35 (below it a joint is not drawn or compared; short gaps are interpolated); DTW Sakoe-Chiba band 60% of the longer sequence; overlay output 720 px high;
 reference skeleton opacity 0.55; "may not match" warning below 40 pose similarity.
 
 ## Benchmark: correct versus deliberately wrong takes
@@ -214,14 +213,14 @@ Result on our set (4 exercises, 13 takes; 9 basketball cases), CPU only:
 | Check | MediaPipe (heavy) | YOLOv8m-pose |
 |---|---|---|
 | squat: correct > every wrong (margin) | pass (19.6) | pass (18.2) |
-| biceps curl | pass (1.5) | pass (2.9) |
-| lunge | pass (20.6) | pass (20.7) |
-| plank | pass (29.1) | pass (2.9) |
-| basketball 01/02/04 above 06/07/09; 09 lowest | pass; pass | pass; pass |
-| run time for the whole set | 500 s | 2931 s |
+| biceps curl | pass (4.7) | pass (2.9) |
+| lunge | pass (45.2) | pass (20.7) |
+| plank | pass (27.0) | pass (2.9) |
+| basketball 01/02/04 above 06/07/09; 09 lowest of the ranked cases | pass; pass | pass; pass |
+| run time for the whole set | 391 s | 2931 s |
 
-Both rank every correct take first; MediaPipe is about six times faster on a CPU and separates the
-plank faults far more clearly, so it is the default. Its weak spot is a small, distant person, which
+Both rank every correct take first; MediaPipe is about seven times faster on a CPU and separates the
+plank and lunge faults far more clearly, so it is the default. Its weak spot is a small, distant person, which
 the crop search covers. A biceps curl that stops short is caught by both only narrowly: the elbow
 differs by about 16° at the top, close to the tolerance.
 

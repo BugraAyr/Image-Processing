@@ -321,6 +321,8 @@ def _run_job(job_id, mid, user_path, source, opts):
         with jobs_lock:
             jobs[job_id]["stage"] = "queued"
         with analysis_slot:
+            with jobs_lock:
+                jobs[job_id]["info"] = {}
             if cancelled():
                 raise Cancelled()
             ref_motion = library.motion(mid) if library.ready(mid) else None
@@ -348,8 +350,15 @@ def _start_job(mid, user_path, source, strictness, lang=None):
     with jobs_lock:
         for k in [k for k, v in jobs.items() if v["status"] != "running" and time.time() - v["created"] > 3600]:
             jobs.pop(k, None)
-        jobs[job_id] = {"status": "running", "stage": "queued", "progress": 0.0, "info": {}, "result": None,
-                        "error": None, "created": time.time()}
+        # the same attempt already waiting or running (a second click): follow that job instead of
+        # queueing the same analysis again behind it
+        key = (mid, os.path.abspath(user_path), opts["strictness"], opts["overlay_lang"])
+        for k, v in jobs.items():
+            if v["status"] == "running" and v.get("key") == key and not v.get("cancel"):
+                return k
+        ahead = sum(1 for v in jobs.values() if v["status"] == "running")
+        jobs[job_id] = {"status": "running", "stage": "queued", "progress": 0.0, "info": {"ahead": ahead},
+                        "result": None, "error": None, "created": time.time(), "key": key}
     threading.Thread(target=_run_job, args=(job_id, mid, user_path, source, opts), daemon=True).start()
     return job_id
 
@@ -369,7 +378,7 @@ def api_job(job_id):
         job = jobs.get(job_id)
         if not job:
             raise UserError("unknown_job", 404)
-        return jsonify({k: v for k, v in job.items() if k != "cancel"})
+        return jsonify({k: v for k, v in job.items() if k not in ("cancel", "key")})
 
 
 @app.route("/api/jobs/<job_id>/cancel", methods=["POST"])

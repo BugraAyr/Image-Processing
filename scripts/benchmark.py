@@ -72,8 +72,9 @@ def main():
                 good, bad = [res.get(k) for k in ("01", "02", "04")], [res.get(k) for k in ("06", "07", "09")]
                 ok = min(x for x in good if x is not None) > max(x for x in bad if x is not None)
                 checks.append({"group": name, "check": "01/02/04 > 06/07/09", "ok": bool(ok)})
-                if "09" in res:
-                    checks.append({"group": name, "check": "09 lowest", "ok": res["09"] == min(res.values())})
+                ranked = {k: v for k, v in res.items() if k in ("01", "02", "04", "05", "06", "07", "09")}
+                if "09" in ranked:   # 03 (five shots) and 08 (other angle) are not part of the ranking
+                    checks.append({"group": name, "check": "09 lowest of the ranked cases", "ok": ranked["09"] == min(ranked.values())})
             continue
         ref = os.path.join(d, "orijinal_dogru.mp4")
         if not os.path.isfile(ref):

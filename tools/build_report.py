@@ -251,7 +251,7 @@ def build_story(st, width):
     m.append(("3.1 Poz tahmini (MediaPipe Pose)",
               "Her karede kişi bulunur; MediaPipe Pose Landmarker'ın 33 noktası 17 COCO vücut noktasına (burun, omuzlar, "
               "dirsekler, bilekler, kalçalar, dizler, ayak bilekleri) eşlenir, görünürlük değeri güven olarak kullanılır "
-              "(0,5 altı kullanılmaz). Kayıtlı videoda daha doğru heavy, canlı kamerada hızlı full model kullanılır. Model "
+              "(0,35 altı ve görüntü dışındaki noktalar kullanılmaz). Kayıtlı videoda daha doğru heavy, canlı kamerada hızlı full model kullanılır. Model "
               "kişiyi bulamazsa (uzaktaki küçük kişi) kare içinde kırpılmış pencerelerde yeniden aranır; küçük görünen kişi "
               "kırpılıp ikinci kez çıkarılır. POSE_BACKEND=yolo ile eski YOLOv8-Pose kullanılabilir (core/pose_detector.py)."))
     m.append(("3.2 Boydan bağımsız özellikler (eklem açıları)",

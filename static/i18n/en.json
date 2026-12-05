@@ -382,6 +382,7 @@
     "seg.copied": "Segment link copied",
     "key.loop": "Loop the current segment",
     "match.title": "This may not be the reference movement",
-    "match.low_similarity": "Pose similarity is very low ({v}%). Either this is a different movement or the same movement done very differently. Read the corrections below with that in mind."
+    "match.low_similarity": "Pose similarity is very low ({v}%). Either this is a different movement or the same movement done very differently. Read the corrections below with that in mind.",
+    "analyzing.queued": "Waiting for the previous analysis to finish ({n} ahead). No need to start the same video again."
   }
 }

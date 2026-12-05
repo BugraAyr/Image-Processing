@@ -50,7 +50,7 @@ def heading(t):
 CELLS = {
     "Model and version; selected landmarks":
         "MediaPipe Pose Landmarker heavy (mediapipe 0.10.32, pretrained, float16); 33 landmarks mapped to the "
-        "12 body points shoulders to ankles, each used only at visibility ≥ 0.5. YOLOv8m-pose kept as an option.",
+        "12 body points shoulders to ankles, each used only at confidence ≥ 0.35. YOLOv8m-pose kept as an option.",
     "Temporal method; centering, scale and any rotation correction":
         "Time: subsequence DTW finds the shot, then DTW (Sakoe-Chiba band 60%) on 8 joint angles + torso lean. "
         "Space: p = s·F·(p_ref − pelvis_ref) + pelvis_user; pelvis = hip midpoint per frame, s = median "
@@ -70,7 +70,7 @@ STEPS = [
     ("2. Prepare and read the two videos: ",
      "moves/jump-shot/reference.mp4 and attempts/, same side; read with OpenCV."),
     ("3. Extract and clean pose landmarks: ",
-     "one person per frame; points below 0.5 ignored, gaps filled, smoothed."),
+     "one person per frame; points below 0.35 ignored, gaps filled, smoothed."),
     ("4. Normalize spatial coordinates: ",
      "angles for matching; for drawing, the transform above (hip gaps ≤0.5 s filled)."),
     ("5. Match movement phases in time: ",
@@ -109,9 +109,9 @@ doc = [
     para([
         ("Output: ", "b"), ("an aligned and an unaligned overlay video per analysis. ", ""),
         ("Evidence ", "b"),
-        ("(known ground truth, scripts/alignment_check.py): a copy slowed with a 0.6 s pause is matched 0.30 frames "
-         "off on average by DTW (equal frame numbers: 14.8), e.g. user f145 = ref f100 (true 100); for a copy shrunk "
-         "to 0.6× and moved, the scale found is 0.596 and the joint error 0.12 torso lengths (4.60 unaligned). ", ""),
+        ("(known ground truth, scripts/alignment_check.py): a copy slowed with a 0.6 s pause is matched 0.24 frames "
+         "off on average by DTW (equal frame numbers: 14.7), e.g. user f146 = ref f101 (true 101); for a copy shrunk "
+         "to 0.6× and moved, the scale found is 0.596 and the joint error 0.11 torso lengths (4.63 unaligned). ", ""),
         ("Deliberate difference: ", "b"),
         ("in a biceps curl with the upper arm swinging forward, the aligned reference arm stays at the side and the "
          "red line marks the gap (shoulder 104° vs 8°). In every exercise the correct take outscores all wrong ones. ", ""),
