@@ -852,3 +852,26 @@ input[type="checkbox"][switch] { accent-color: var(--accent); margin: 0; flex: n
 .bf figcaption .swatch { margin-right: 0; }
 .bf-v { font-weight: 700; font-variant-numeric: tabular-nums; }
 .bf figcaption .muted { flex-basis: 100%; font-size: .68rem; font-variant-numeric: tabular-nums; }
+
+/* v5: segment strip under the video: the user video as consecutive segments (not judged / correct /
+   error moment). Click one to play it on repeat. */
+.transport .segstrip { flex: 1 1 100%; display: flex; gap: 2px; height: 1.5rem; min-width: 0; }
+.segstrip .sg { flex-basis: 0; min-width: 6px; border: 0; border-radius: 3px; padding: 0; cursor: pointer;
+  font-size: .7rem; font-weight: 700; color: #fff; display: grid; place-items: center; overflow: hidden; }
+.segstrip .sg.outside { background: repeating-linear-gradient(135deg, var(--line-strong) 0 4px, transparent 4px 8px); }
+.segstrip .sg.ok { background: var(--ok); opacity: .55; }
+.segstrip .sg.warn { background: var(--warn); }
+.segstrip .sg.bad { background: var(--bad); }
+.segstrip .sg[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .segstrip .sg:hover { filter: brightness(1.12); opacity: 1; } }
+.transport .segnow { flex: 1 1 100%; display: flex; align-items: center; gap: .5rem; font-size: .85rem; }
+.transport .segnow .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transport .segnow .icon-btn.small { width: 1.75rem; height: 1.75rem; }
+.events li { position: relative; }
+.events .ev-loop { position: absolute; right: .35rem; top: .35rem; width: 1.6rem; height: 1.6rem; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: var(--panel); cursor: pointer; font-size: .9rem; line-height: 1; }
+@media (hover: hover) and (pointer: fine) { .events .ev-loop:hover { border-color: var(--accent); color: var(--accent); } }
+.events li:has(.ev-loop) > button:first-child { padding-right: 2.6rem; }
+.events .ev-loop { top: 50%; transform: translateY(-50%); }
+.events li .ev-loop, .events li[aria-current="true"] .ev-loop { display: grid; place-items: center; padding: 0; width: 1.75rem; height: 1.75rem;
+  min-width: 0; text-align: center; box-shadow: none; background: var(--panel); color: var(--muted); }

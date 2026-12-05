@@ -1,0 +1,59 @@
+{
+  "order": 5,
+  "category": "fitness",
+  "name": {
+    "tr": "Squat (önden)",
+    "en": "Squat (front)"
+  },
+  "summary": {
+    "tr": "Önden çekilmiş squat: ayaklar omuz genişliğinde, dizler ayak uçlarıyla aynı yöne bakar, kalça diz hizasına iner.",
+    "en": "A squat filmed from the front: feet shoulder-width, knees track over the toes, hips go down to knee height."
+  },
+  "key_joints": [
+    "left_knee",
+    "right_knee",
+    "left_hip",
+    "right_hip"
+  ],
+  "focus": "lower",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {
+      "file": "attempts/test1_dogru.mp4",
+      "label": {
+        "tr": "Doğru tekrar",
+        "en": "Correct repetition"
+      }
+    },
+    {
+      "file": "attempts/test2_YANLIS_dizler_ice_kapaniyor.mp4",
+      "label": {
+        "tr": "Yanlış: dizler içe kapanıyor",
+        "en": "Wrong: knees cave in"
+      }
+    },
+    {
+      "file": "attempts/test3_YANLIS_ayaklar_cok_dar.mp4",
+      "label": {
+        "tr": "Yanlış: ayaklar çok dar",
+        "en": "Wrong: feet too narrow"
+      }
+    },
+    {
+      "file": "attempts/test4_YANLIS_ayaklar_cok_genis.mp4",
+      "label": {
+        "tr": "Yanlış: ayaklar çok geniş",
+        "en": "Wrong: feet too wide"
+      }
+    }
+  ],
+  "credit": {
+    "text": {
+      "tr": "Exercise-Correction demo videoları (NgoQuocBao1010), MIT lisansı; tek tekrarlara kesildi",
+      "en": "Exercise-Correction demo videos (NgoQuocBao1010), MIT license; cut to single repetitions"
+    },
+    "url": "https://github.com/NgoQuocBao1010/Exercise-Correction",
+    "license": "MIT"
+  }
+}

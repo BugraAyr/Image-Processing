@@ -1,0 +1,51 @@
+{
+  "order": 8,
+  "category": "fitness",
+  "name": {
+    "tr": "Plank (yandan)",
+    "en": "Plank (side)"
+  },
+  "summary": {
+    "tr": "Yandan çekilmiş plank: omuz, kalça ve topuk tek çizgide; bel çökmez, kalça yukarı kalkmaz.",
+    "en": "A plank filmed from the side: shoulder, hip and heel in one line; the lower back does not sag and the hips do not pike up."
+  },
+  "key_joints": [
+    "left_hip",
+    "right_hip",
+    "torso"
+  ],
+  "focus": "full",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {
+      "file": "attempts/test1_dogru.mp4",
+      "label": {
+        "tr": "Doğru tekrar",
+        "en": "Correct hold"
+      }
+    },
+    {
+      "file": "attempts/test2_YANLIS_bel_cokuk.mp4",
+      "label": {
+        "tr": "Yanlış: bel çöküyor",
+        "en": "Wrong: lower back sags"
+      }
+    },
+    {
+      "file": "attempts/test3_YANLIS_kalca_cok_yuksek.mp4",
+      "label": {
+        "tr": "Yanlış: kalça çok yüksek",
+        "en": "Wrong: hips too high"
+      }
+    }
+  ],
+  "credit": {
+    "text": {
+      "tr": "Exercise-Correction demo videoları (NgoQuocBao1010), MIT lisansı; tek tekrarlara kesildi",
+      "en": "Exercise-Correction demo videos (NgoQuocBao1010), MIT license; cut to single repetitions"
+    },
+    "url": "https://github.com/NgoQuocBao1010/Exercise-Correction",
+    "license": "MIT"
+  }
+}

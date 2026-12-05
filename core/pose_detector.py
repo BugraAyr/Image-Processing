@@ -29,6 +29,11 @@ BACKENDS = ("mediapipe", "yolo")
 BACKEND = os.environ.get("POSE_BACKEND", "mediapipe").strip().lower()
 if BACKEND not in BACKENDS:
     BACKEND = "mediapipe"
+if BACKEND == "mediapipe":
+    import importlib.util
+    if importlib.util.find_spec("mediapipe") is None:   # e.g. a Python version without a MediaPipe wheel
+        print("[PoseDetector] mediapipe is not installed; falling back to YOLOv8-Pose (POSE_BACKEND=yolo).")
+        BACKEND = "yolo"
 
 # fast: live camera (speed first); accurate: recorded video, detected once and cached
 YOLO_FILES = {"fast": "yolov8n-pose.pt", "accurate": "yolov8m-pose.pt"}
@@ -79,6 +84,9 @@ class _MediaPipeModel:
             running_mode=vision.RunningMode.IMAGE, num_poses=max_poses,
             min_pose_detection_confidence=0.4, min_pose_presence_confidence=0.4, min_tracking_confidence=0.4)
         self._lm = vision.PoseLandmarker.create_from_options(opts)
+        # close before interpreter shutdown: MediaPipe's own __del__ fails noisily once modules are gone
+        import atexit
+        atexit.register(self.close)
 
     def __call__(self, img):
         """(N,17,3) COCO-ordered [x_px, y_px, visibility], (N,33,3) all landmarks; (None, None) if nobody."""
@@ -92,10 +100,13 @@ class _MediaPipeModel:
         return full[:, MP_TO_COCO], full
 
     def close(self):
-        try:
-            self._lm.close()
-        except Exception:
-            pass
+        lm, self._lm = getattr(self, "_lm", None), None
+        if lm is not None:
+            try:
+                lm.close()
+            except Exception:
+                pass
+            lm.close = lambda *a, **k: None   # MediaPipe's __del__ calls close() again at shutdown
 
 
 def pick_device():
@@ -126,6 +137,11 @@ class PoseDetector:
     detect(frame, trace=True) additionally returns every intermediate result, which the
     "How it works" view renders.
     """
+
+    # class-level defaults, so a detector built without __init__ (tests) still works
+    backend = BACKEND
+    last_full = None
+    _full_all = None
 
     def __init__(self, model_path=None, conf_threshold=0.35, device=None, quality="accurate", refine=True,
                  backend=None):

@@ -21,6 +21,10 @@ if ! python -c "import flask, ultralytics, cv2, imageio_ffmpeg" >/dev/null 2>&1;
   fi
   python -m pip install -r requirements.txt || { echo "Paket kurulumu başarısız."; read -r -p "Enter..."; exit 1; }
 fi
+if ! python -c "import mediapipe" >/dev/null 2>&1; then
+  echo "MediaPipe kuruluyor (poz modeli)..."
+  python -m pip install "mediapipe>=0.10.14" || echo "MediaPipe kurulamadı, YOLOv8-Pose ile devam ediliyor."
+fi
 if [ ! -f "moves/set-shot/reference.mp4" ]; then
   echo "Örnek hareket videoları indiriliyor..."
   python tools/fetch_moves.py

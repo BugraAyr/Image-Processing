@@ -221,6 +221,64 @@ def _detect_events(frames, fps, tol, weights, max_bad=10, max_warn=8):
     return events
 
 
+MATCH_MIN_POSE = 40.0   # below this the attempt hardly resembles the reference at any moment
+
+
+def _match_check(pose, viewpoint):
+    """
+    Is this attempt comparable with the reference at all? Not a verdict on form: a very low pose
+    similarity means either a different movement (e.g. dribbling compared with a shot) or the same
+    movement done very differently; a camera-angle mismatch distorts every 2D angle. The interface
+    shows a warning so the corrections are read with that in mind.
+    """
+    reasons = []
+    if pose is None or pose < MATCH_MIN_POSE:
+        reasons.append("low_similarity")
+    if (viewpoint or {}).get("mismatch"):
+        reasons.append("viewpoint")
+    return {"ok": not reasons, "reasons": reasons, "pose": pose, "min_pose": MATCH_MIN_POSE}
+
+
+def _segments(n, reps, events, fps):
+    """
+    The user video cut into consecutive segments the interface can open directly:
+      outside  not part of any repetition (walking, waiting): not judged
+      ok       inside a repetition, no deviation
+      warn/bad an error moment (its event number in "event", 1-based, as in the event list)
+    Every frame belongs to exactly one segment; segments shorter than ~0.15 s are merged into the
+    previous one so the strip stays readable.
+    """
+    kind = ["outside"] * n
+    rep = [0] * n
+    for r in reps:
+        for i in range(max(0, r["start_i"]), min(n, r["end_i"] + 1)):
+            kind[i], rep[i] = "ok", r["index"]
+    ev_at = [None] * n
+    for e in sorted(events, key=lambda e: e["severity"] == "bad"):   # bad wins where moments overlap
+        for i in range(max(0, e["start_i"]), min(n, e["end_i"] + 1)):
+            kind[i], ev_at[i] = e["severity"], e["index"]
+    segs = []
+    for i in range(n):
+        key = (kind[i], ev_at[i], rep[i])
+        if segs and segs[-1]["_key"] == key:
+            segs[-1]["end_i"] = i
+        else:
+            segs.append({"_key": key, "start_i": i, "end_i": i, "kind": kind[i], "event": ev_at[i], "rep": rep[i]})
+    min_len = max(2, int(round(0.15 * fps)))
+    merged = []
+    for sg in segs:
+        if merged and sg["event"] is None and sg["end_i"] - sg["start_i"] + 1 < min_len:
+            merged[-1]["end_i"] = sg["end_i"]
+            continue
+        merged.append(sg)
+    for k, sg in enumerate(merged):
+        sg.pop("_key", None)
+        sg["index"] = k + 1
+        sg["t0"] = round(sg["start_i"] / fps, 2)
+        sg["t1"] = round((sg["end_i"] + 1) / fps, 2)
+    return merged
+
+
 def _reliability(mask, fps, mirrored=False):
     """Time ranges in which some joints were excluded from judging (unreliable detection)."""
     out = []
@@ -524,6 +582,8 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
         "biomechanics": biomechanics, "viewpoint": viewpoint, "key_moments": key_moments,
         "ball": {"ref": _ball_meta(ball_ref), "user": _ball_meta(ball_user)},
         "reps": rep_rows, "phases": phases, "joints": joints, "events": events,
+        "segments": _segments(len(user), rep_rows, events, user.fps),
+        "match": _match_check(_mean([r["pose"] for r in rep_rows]), viewpoint),
         "frames": {"score": [f["score"] for f in frames], "ref_i": [f["ref_i"] for f in frames],
                    "rep": [f["rep"] for f in frames], "level": [f["level"] for f in frames],
                    "status": [{j["id"]: j["status"][0] for j in f["joints"]} for f in frames]},

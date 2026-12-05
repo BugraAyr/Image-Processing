@@ -41,14 +41,36 @@
       }
     },
     {
-      "file": "attempts/other-player.mp4",
+      "file": "attempts/other-player-front.mp4",
       "label": {
-        "tr": "Başka oyuncu, arkadan ve hızlı",
-        "en": "Another player, from behind, quick release"
+        "tr": "Başka oyuncu, önden, 3 atış",
+        "en": "Another player, from the front, 3 shots"
       },
       "note": {
-        "tr": "Mixkit #2287, 2,9–9,9 s, birkaç atış",
-        "en": "Mixkit #2287, 2.9–9.9 s, several shots"
+        "tr": "Mixkit #44451: farklı kişi aynı atış stilini deniyor (kapalı salon, alttan kamera). Üç tekrar ayrı puanlanır.",
+        "en": "Mixkit #44451: a different person trying the same shooting style (indoor, low camera). The three repetitions are scored separately."
+      }
+    },
+    {
+      "file": "attempts/young-player.mp4",
+      "label": {
+        "tr": "Genç oyuncu, önden, tek atış",
+        "en": "Young player, from the front, one shot"
+      },
+      "note": {
+        "tr": "Mixkit #746, 16–23,5 s: farklı kişi, kadraj belden yukarı (bacaklar yarım görünüyor).",
+        "en": "Mixkit #746, 16–23.5 s: a different person, framed from the waist up (legs partly visible)."
+      }
+    },
+    {
+      "file": "attempts/other-player.mp4",
+      "label": {
+        "tr": "Negatif örnek: top sürme, şut değil",
+        "en": "Negative example: dribbling, not a shot"
+      },
+      "note": {
+        "tr": "Mixkit #2287, 2,9–9,9 s: başka bir hareket. Uygulama 'hareket eşleşmiyor olabilir' uyarısı vermeli.",
+        "en": "Mixkit #2287, 2.9–9.9 s: a different movement. The app should warn that it may not match."
       }
     }
   ],
@@ -72,12 +94,22 @@
       "url": "https://assets.mixkit.co/videos/2287/2287-720.mp4",
       "start": 2.9,
       "end": 9.9
+    },
+    "attempts/other-player-front.mp4": {
+      "url": "https://assets.mixkit.co/videos/44451/44451-720.mp4",
+      "start": 0.0,
+      "end": 27.7
+    },
+    "attempts/young-player.mp4": {
+      "url": "https://assets.mixkit.co/videos/746/746-720.mp4",
+      "start": 16.0,
+      "end": 23.5
     }
   },
   "credit": {
     "text": {
-      "tr": "Mixkit #2284 (referans 1,4–5,4 s)",
-      "en": "Mixkit #2284 (reference 1.4–5.4 s)"
+      "tr": "Mixkit #2284 (referans 1,4–5,4 s); denemeler Mixkit #2284, #2278, #44451, #746, #2287",
+      "en": "Mixkit #2284 (reference 1.4–5.4 s); attempts Mixkit #2284, #2278, #44451, #746, #2287"
     },
     "url": "https://mixkit.co/license/#videoFree",
     "license": "Mixkit Stock Video Free License"

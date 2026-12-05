@@ -151,7 +151,12 @@ def _viewpoint_profile(motion, seg=None):
     if good.sum() < 4:
         return None
     dx = (ls[good, 0] - rs[good, 0]) / torso[good]
-    aspect = float(np.median(np.abs(dx)))
+    # The aspect is measured on the most upright frames only (torso length in its top 40 %): bending
+    # forward shortens the torso in a front view (a squat, a bow), which would otherwise read as a
+    # different camera angle.
+    tg = torso[good]
+    upright = tg >= np.percentile(tg, 60)
+    aspect = float(np.median(np.abs(dx[upright]))) if upright.sum() >= 3 else float(np.median(np.abs(dx)))
     # Front-facing in image coords: person's left shoulder is to the right of right shoulder (dx > 0).
     # Only a consistent shoulder order counts: a player who turns through the movement (shoulder order
     # flipping between frames) has no single facing, and the median of the signed value would be a

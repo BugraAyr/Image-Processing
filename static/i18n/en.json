@@ -36,7 +36,8 @@
     "live.done": "Attempt finished, starting the analysis",
     "replay.start": "Let's go through the moments of difference",
     "replay.end": "That's all of them",
-    "score_template": "Your score is {n}"
+    "score_template": "Your score is {n}",
+    "match.low": "Careful: this movement hardly resembles the reference. Make sure you are doing the right movement."
   },
   "ui": {
     "app.tagline": "Movement analysis against a reference video",
@@ -370,6 +371,17 @@
     "pipe.group.compare": "Comparison",
     "pipe.group.classical": "Classical IP",
     "moves.n_attempts": "{n} attempts",
-    "moves.n_attempts_one": "{n} attempt"
+    "moves.n_attempts_one": "{n} attempt",
+    "seg.title": "Segments",
+    "seg.copy": "Copy link",
+    "seg.stop": "Stop the loop",
+    "seg.play_event": "Play this segment on repeat",
+    "seg.outside": "Not judged",
+    "seg.ok": "Correct segment",
+    "seg.looping": "Looping",
+    "seg.copied": "Segment link copied",
+    "key.loop": "Loop the current segment",
+    "match.title": "This may not be the reference movement",
+    "match.low_similarity": "Pose similarity is very low ({v}%). Either this is a different movement or the same movement done very differently. Read the corrections below with that in mind."
   }
 }

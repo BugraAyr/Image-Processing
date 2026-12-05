@@ -36,7 +36,8 @@
     "live.done": "Deneme bitti, analiz başlıyor",
     "replay.start": "Fark anlarını sırayla inceleyelim",
     "replay.end": "İnceleme bitti",
-    "score_template": "Skorun {n}"
+    "score_template": "Skorun {n}",
+    "match.low": "Dikkat: bu hareket referansla pek benzemiyor. Doğru hareketi yaptığından emin ol."
   },
   "ui": {
     "app.tagline": "Referans videoya göre hareket analizi",
@@ -370,6 +371,17 @@
     "pipe.group.compare": "Karşılaştırma",
     "pipe.group.classical": "Klasik Gİ",
     "moves.n_attempts": "{n} deneme",
-    "moves.n_attempts_one": "{n} deneme"
+    "moves.n_attempts_one": "{n} deneme",
+    "seg.title": "Bölümler",
+    "seg.copy": "Bağlantıyı kopyala",
+    "seg.stop": "Döngüyü durdur",
+    "seg.play_event": "Bu bölümü tekrar tekrar oynat",
+    "seg.outside": "Değerlendirilmeyen bölüm",
+    "seg.ok": "Doğru bölüm",
+    "seg.looping": "Döngüde",
+    "seg.copied": "Bölüm bağlantısı kopyalandı",
+    "key.loop": "Bulunduğun bölümü döngüye al",
+    "match.title": "Hareket referansla eşleşmiyor olabilir",
+    "match.low_similarity": "Poz benzerliği çok düşük (%{v}). Bu ya başka bir hareket ya da aynı hareket çok farklı yapılmış. Aşağıdaki düzeltmeleri buna göre okuyun."
   }
 }

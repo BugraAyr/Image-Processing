@@ -11,7 +11,7 @@
 //               match the reference, detuned (audible beating) and darker as you drift away
 // Speech, when enabled, is layered on top using pre-rendered neural voice clips.
 import { store } from './store.js';
-import { i18n } from './i18n.js';
+import { i18n, tIn } from './i18n.js';
 
 let ctx = null, master = null, speechBus = null, toneBus = null;
 const buffers = new Map();
@@ -117,14 +117,42 @@ export function preload(keys) {
 
 export function stopSpeech() {
   if (current) { try { current.onended = null; current.stop(); } catch { /* */ } current = null; }
+  if (window.speechSynthesis && synthBusy) { window.speechSynthesis.cancel(); synthBusy = false; }
 }
 
-// Plays a clip; resolves when it ends (or immediately if speech is off / missing).
-export async function say(key, { interrupt = true } = {}) {
-  if (store.sound !== 'voice' || !ctx) return;
-  if (!interrupt && current) return;
-  const buf = await buffer(i18n.lang, key);
-  if (!buf) return;
+// Fallback voice: the browser's own speech synthesis (Web Speech API), for sentences that have no
+// pre-rendered clip (new moves, warnings added later). Resolves when the sentence has been spoken.
+let synthBusy = false;
+function speakText(text, interrupt) {
+  const ss = window.speechSynthesis;
+  if (!ss || !text) return Promise.resolve();
+  if (!interrupt && (synthBusy || current)) return Promise.resolve();
+  if (interrupt) ss.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = i18n.lang === 'tr' ? 'tr-TR' : 'en-US';
+  const v = ss.getVoices().find((x) => x.lang?.toLowerCase().startsWith(i18n.lang));
+  if (v) u.voice = v;
+  u.rate = 1.0;
+  synthBusy = true;
+  return new Promise((resolve) => {
+    const done = () => { synthBusy = false; resolve(); };
+    u.onend = done; u.onerror = done;
+    setTimeout(done, 9000);   // never hang the guided replay on a silent engine
+    ss.speak(u);
+  });
+}
+
+// Plays a clip; resolves when it ends (or immediately if speech is off). A key without a clip is
+// read by the browser's speech synthesis; `text` speaks an arbitrary sentence the same way.
+export async function say(key, { interrupt = true, text = null } = {}) {
+  if (store.sound !== 'voice') return;
+  if (text) return speakText(text, interrupt);
+  if (!interrupt && (current || synthBusy)) return;
+  const buf = ctx ? await buffer(i18n.lang, key) : null;
+  if (!buf) {
+    const s = tIn(i18n.lang, key);
+    return s && s !== key ? speakText(s, interrupt) : undefined;
+  }
   if (interrupt) stopSpeech();
   if (toneBus) toneBus.gain.setTargetAtTime(0.35, ctx.currentTime, 0.05);  // duck the tone
   const src = ctx.createBufferSource(); src.buffer = buf; src.connect(speechBus);

@@ -5,7 +5,8 @@ Downloads and trims the stock clips of the move library.
     python tools/fetch_moves.py --force    # re-create all clips
 
 Each moves/<id>/move.json may contain
-    "sources": {"<target file>": {"url": "...", "start": 3.6, "end": 6.1}, ...}
+    "sources": {"<target file>": {"url": "...", "start": 3.6, "end": 6.1, "crop": [x, y, w, h]}, ...}
+("crop" is optional: a pixel window of the source, e.g. one of two people filmed side by side.)
 Clips are re-encoded to H.264 without audio, so every browser can play them and seeking is exact.
 Downloads are kept in moves/.downloads/ so trimming can be re-tuned offline.
 """
@@ -38,10 +39,14 @@ def download(url):
     return dst
 
 
-def trim(src, dst, start, end):
+def trim(src, dst, start, end, crop=None):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
+    vf = "scale='min(1280,iw)':-2"
+    if crop:
+        x, y, w, h = (int(v) for v in crop)
+        vf = f"crop={w}:{h}:{x}:{y}," + vf
     cmd = [ffmpeg(), "-y", "-loglevel", "error", "-ss", str(start), "-to", str(end), "-i", src, "-an",
-           "-vf", "scale='min(1280,iw)':-2", "-c:v", "libx264", "-crf", "20", "-preset", "medium",
+           "-vf", vf, "-c:v", "libx264", "-crf", "20", "-preset", "medium",
            "-pix_fmt", "yuv420p", "-movflags", "+faststart", dst]
     subprocess.run(cmd, check=True)
 
@@ -62,7 +67,7 @@ def main():
                 continue
             print(f"[{mid}] {target}")
             try:
-                trim(download(s["url"]), dst, s["start"], s["end"])
+                trim(download(s["url"]), dst, s["start"], s["end"], s.get("crop"))
             except Exception as e:
                 print(f"  failed: {e}", file=sys.stderr)
     print("done")

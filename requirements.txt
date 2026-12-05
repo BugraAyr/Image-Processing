@@ -1,4 +1,5 @@
 opencv-python>=4.8.0
+mediapipe>=0.10.14; python_version < "3.14"   # newer Pythons: the app falls back to YOLOv8-Pose
 ultralytics>=8.0.0
 torch>=2.0.0
 numpy>=1.24.0

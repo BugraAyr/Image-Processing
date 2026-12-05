@@ -7,6 +7,7 @@ env/
 .idea/
 .pytest_cache/
 *.pt
+*.task
 
 # generated at runtime
 cache/
@@ -21,6 +22,11 @@ moves/.downloads/
 moves/custom-*/
 moves/**/*.mp4
 !moves/jump-shot/**/*.mp4
+# fitness clips: MIT licensed (Exercise-Correction), small, kept in the repository
+!moves/squat/**/*.mp4
+!moves/biceps-curl/**/*.mp4
+!moves/lunge/**/*.mp4
+!moves/plank/**/*.mp4
 Claude outputs/
 
 # voice studio work files (design takes)

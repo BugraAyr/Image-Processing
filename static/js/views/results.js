@@ -22,7 +22,7 @@ const ICON = {
   next: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 4v12M5 5l6 5-6 5"/></svg>',
 };
 
-export async function mount(root, [rid], signal) {
+export async function mount(root, [rid, segArg], signal) {
   rid = rid || store.result;
   const el = document.createElement('section');
   el.className = 'view view-results';
@@ -45,6 +45,9 @@ export async function mount(root, [rid], signal) {
   const fps = R.user.fps, N = R.user.frames;
   const ov = R.overlay;
   let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null, cmpSeq = 0;
+  // segment loop: { k, a, b } (frames) while a segment of the strip plays on repeat; spokenEv: last event read aloud
+  let loop = null, spokenEv = -1;
+  const SEGS = R.segments || [];
   const hasBall = Boolean(R.ball?.ref?.arc || R.ball?.user?.arc);
   const hasBreakdown = hasBall || (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || (R.key_moments || []).length > 0 || siblings.length > 0;
 
@@ -325,6 +328,8 @@ export async function mount(root, [rid], signal) {
         </div></div>
         <!-- playback toolbar, right under the video it drives -->
         <div class="panel transport" role="toolbar" aria-label="${t('results.play')}">
+          ${SEGS.length ? `<div class="segstrip" role="group" aria-label="${t('seg.title')}">${SEGS.map((sg) => `<button type="button" class="sg ${sg.kind}" data-sg="${sg.index}" style="flex-grow:${sg.end_i - sg.start_i + 1}" title="${esc(segTitle(sg))}" aria-label="${esc(segTitle(sg))}">${sg.event ? `<span>${sg.event}</span>` : ''}</button>`).join('')}</div>
+          <div class="segnow" id="segnow" hidden><span class="txt"></span><button type="button" class="btn small" data-act="seg-link">${t('seg.copy')}</button><button type="button" class="icon-btn small" data-act="seg-stop" title="${t('seg.stop')}" aria-label="${t('seg.stop')}">✕</button></div>` : ''}
           <button type="button" class="icon-btn play" data-act="play" title="${t('results.play')} (Space)" aria-label="${t('results.play')}">${ICON.play}</button>
           <div class="bgroup">
             <button type="button" class="icon-btn" data-act="back" title="${t('key.arrows')} (←)" aria-label="${t('key.arrows')} (←)">${ICON.back}</button>
@@ -343,6 +348,11 @@ export async function mount(root, [rid], signal) {
         ${R.blend?.video && R.blend.align && R.blend.align.none ? `<p class="blend-err" role="status">${t('results.blend_noalign')}</p>` : ''}
       </div>
       <aside class="result-side">
+        ${R.match && (R.match.reasons || []).includes('low_similarity') ? `
+        <div class="vp-warn" role="status">
+          <strong>${t('match.title')}</strong>
+          <span>${t('match.low_similarity', { v: num(R.match.pose ?? 0, 0) })}</span>
+        </div>` : ''}
         ${R.viewpoint?.mismatch ? `
         <div class="vp-warn" role="status">
           <strong>${t('results.vp_title')}</strong>
@@ -368,7 +378,7 @@ export async function mount(root, [rid], signal) {
               <span class="msg">${cueText(e.id, e.dir)}</span>
               <span class="t">${num(e.peak_i / fps, 1)} s</span>
               <span class="vals">${joint(e.id)} ${pair(e.user, e.ref)}${e.also.length ? `<span class="also">+ ${e.also.map((x) => joint(x.id)).join(', ')}</span>` : ''}</span>
-            </button></li>`).join('')}</ol>` : `<p class="panel-body muted">${t('results.no_events')}</p>`}
+            </button>${segOfEvent(k + 1) ? `<button type="button" class="ev-loop" data-evloop="${k + 1}" title="${t('seg.play_event')}" aria-label="${t('seg.play_event')}">↻</button>` : ''}</li>`).join('')}</ol>` : `<p class="panel-body muted">${t('results.no_events')}</p>`}
         </section>
         <section class="panel" data-tab="details" ${hasBreakdown && sideTab !== 'details' ? 'hidden' : ''}>
           <div class="panel-h"><h2>${t('results.joints')}</h2>
@@ -523,6 +533,11 @@ export async function mount(root, [rid], signal) {
       }
     });
     el.querySelectorAll('.events li').forEach((li) => li.querySelector('button').addEventListener('click', () => { stopGuide(); showEvent(+li.dataset.k); }));
+    el.querySelectorAll('[data-sg]').forEach((b) => b.addEventListener('click', () => { stopGuide(); playSegment(+b.dataset.sg); }));
+    el.querySelectorAll('[data-evloop]').forEach((b) => b.addEventListener('click', () => { stopGuide(); const sg = segOfEvent(+b.dataset.evloop); if (sg) playSegment(sg.index); }));
+    el.querySelector('[data-act=seg-stop]')?.addEventListener('click', () => stopLoop());
+    el.querySelector('[data-act=seg-link]')?.addEventListener('click', () => copySegLink());
+    paintSegs();
     el.querySelectorAll('[data-rep]').forEach((b) => b.addEventListener('click', () => {
       stopGuide();
       const r = R.reps.find((x) => x.index === +b.dataset.rep);
@@ -551,6 +566,54 @@ export async function mount(root, [rid], signal) {
     paintSpeed(); paintPlay();
   }
 
+  // ------------------------------------------------------------ segments
+  // The user video as consecutive segments (report.segments): not judged / correct / an error moment.
+  // Clicking one plays it on repeat; its address (#/results/<id>/s<k>) opens the result right there.
+  function segTitle(sg) {
+    const span = `${num(sg.t0, 1)}–${num(sg.t1, 1)} s`;
+    if (sg.event) { const e = R.events[sg.event - 1]; return `${sg.event}. ${cueText(e.id, e.dir)} (${span})`; }
+    return `${t('seg.' + sg.kind)} (${span})`;
+  }
+  function segOfEvent(n) { return SEGS.find((sg) => sg.event === n) || null; }
+  function segAt(i) { return SEGS.find((sg) => i >= sg.start_i && i <= sg.end_i) || null; }
+  function playSegment(k, autoplay = true) {
+    const sg = SEGS[k - 1];
+    if (!sg) return;
+    const pad = Math.round(0.3 * fps);
+    loop = { k, a: Math.max(0, sg.start_i - pad), b: Math.min(N - 1, sg.end_i + pad) };
+    if (sg.event) {
+      eventIdx = sg.event - 1;
+      setSideTab('details');
+      el.querySelectorAll('.events li').forEach((li) => li.setAttribute('aria-current', String(+li.dataset.k === eventIdx)));
+      el.querySelector(`.events li[data-k="${eventIdx}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
+    try { history.replaceState(null, '', `#/results/${rid}/s${k}`); } catch { /* */ }
+    vid.currentTime = (loop.a + 0.5) / fps;
+    vid.playbackRate = speed;
+    spokenEv = -1;
+    if (autoplay) vid.play().catch(() => {});
+    paintSegs();
+    if (sg.event) { const e = R.events[sg.event - 1]; earcon.event(e.severity); say(`cue.${e.id}.${e.dir}`); spokenEv = sg.event; }
+  }
+  function stopLoop() {
+    if (!loop) return;
+    loop = null;
+    try { history.replaceState(null, '', `#/results/${rid}`); } catch { /* */ }
+    paintSegs();
+  }
+  function paintSegs() {
+    el.querySelectorAll('[data-sg]').forEach((b) => b.setAttribute('aria-pressed', String(!!loop && +b.dataset.sg === loop.k)));
+    const box = el.querySelector('#segnow');
+    if (!box) return;
+    box.hidden = !loop;
+    if (loop) box.querySelector('.txt').textContent = `${t('seg.looping')}: ${segTitle(SEGS[loop.k - 1])}`;
+  }
+  async function copySegLink() {
+    if (!loop) return;
+    const url = `${location.origin}${location.pathname}#/results/${rid}/s${loop.k}`;
+    try { await navigator.clipboard.writeText(url); toast(t('seg.copied')); } catch { toast(url); }
+  }
+
   // ------------------------------------------------------------ transport
   let speed = 0.5;
   const frameOf = () => Math.max(0, Math.min(N - 1, clock()));
@@ -568,7 +631,11 @@ export async function mount(root, [rid], signal) {
     el.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
     cur = -1;
   }
-  function seekFrame(i) { vid.pause(); vid.currentTime = (Math.max(0, Math.min(N - 1, i)) + 0.5) / fps; }
+  function seekFrame(i) {
+    if (loop && (i < loop.a || i > loop.b)) stopLoop();
+    vid.pause(); vid.currentTime = (Math.max(0, Math.min(N - 1, i)) + 0.5) / fps;
+    spokenEv = -1;
+  }
   function step(d) { stopGuide(); seekFrame(frameOf() + d); }
   function toggle() { stopGuide(); if (vid.paused) { if (vid.ended || frameOf() >= N - 1) vid.currentTime = 0; vid.play(); } else vid.pause(); }
   function setSpeed(v) { speed = v; vid.playbackRate = v; paintSpeed(); }
@@ -821,6 +888,21 @@ export async function mount(root, [rid], signal) {
     if (!vid || vid.readyState < 1) return;
     const i = frameOf();
     if (i === cur && vid.paused) return;
+    if (loop && !vid.paused && (i >= loop.b || i < loop.a)) {   // segment on repeat
+      vid.currentTime = (loop.a + 0.5) / fps;
+      spokenEv = -1;
+      return;
+    }
+    // spoken warning: during ordinary playback, read each error moment's correction once as the
+    // playhead enters it (the guided replay speaks for itself)
+    if (!vid.paused && !guide) {
+      const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i);
+      if (ev && ev.index !== spokenEv) {
+        spokenEv = ev.index;
+        earcon.event(ev.severity);
+        say(`cue.${ev.id}.${ev.dir}`, { interrupt: false });
+      }
+    }
     cur = i;
     drawOverlay(i);
     drawTimeline(i);
@@ -832,13 +914,18 @@ export async function mount(root, [rid], signal) {
 
   render();
   // open on the first moment of difference: the most informative still for an audience
-  const jumpFirst = () => { if (R.events.length) showEvent(0); else seekFrame(0); };
+  const segOpen = /^s(\d+)$/.exec(segArg || '');
+  const jumpFirst = () => {
+    if (segOpen && SEGS[+segOpen[1] - 1]) playSegment(+segOpen[1]);
+    else if (R.events.length) showEvent(0); else seekFrame(0);
+  };
   if (vid.readyState >= 2) jumpFirst(); else vid.addEventListener('loadeddata', jumpFirst, { once: true });
   window.addEventListener('resize', onResize);
   function onResize() { cur = -1; }
   raf = requestAnimationFrame(tick);
   const sayTimer = (R.scores.verdict && R.scores.verdict !== 'none')
-    ? setTimeout(() => say('score.' + Math.round(R.scores.overall)).then(() => say('verdict.' + R.scores.verdict, { interrupt: false })), 400)
+    ? setTimeout(() => say('score.' + Math.round(R.scores.overall)).then(() => say('verdict.' + R.scores.verdict, { interrupt: false }))
+      .then(() => (R.match && !R.match.ok && R.match.reasons.includes('low_similarity') ? say('match.low', { interrupt: false }) : null)), 400)
     : null;
 
   return {
@@ -852,6 +939,7 @@ export async function mount(root, [rid], signal) {
       else if (k.toLowerCase() === 'n') jumpEvent(1);
       else if (k.toLowerCase() === 'p') jumpEvent(-1);
       else if (k.toLowerCase() === 'g') (guide ? stopGuide() : startGuide());
+      else if (k.toLowerCase() === 'r') { if (loop) stopLoop(); else { const sg = segAt(frameOf()); if (sg) playSegment(sg.index); } }
       else if (k.toLowerCase() === 'v') { const vs = views(); if (vs.length > 1) setView(vs[(vs.indexOf(view) + 1) % vs.length]); }
     },
   };

@@ -753,8 +753,9 @@ def test_preflight_rejects_zero_byte_models_corrupt_cache_and_missing_moves(tmp_
     from scripts.preflight import run_preflight
 
     # Zero-byte models + only jump-shot (missing set-shot) + corrupt cache
-    (tmp_path / "yolov8n-pose.pt").write_bytes(b"")
-    (tmp_path / "yolov8m-pose.pt").write_bytes(b"")
+    from core.pose_detector import MODEL_FILES
+    for f in MODEL_FILES.values():     # whichever backend is active
+        (tmp_path / f).write_bytes(b"")
     js = tmp_path / "moves" / "jump-shot"
     js.mkdir(parents=True)
     (js / "move.json").write_text(json.dumps({"name": {"en": "Jump shot"}, "reference": "reference.mp4"}), encoding="utf-8")
@@ -773,8 +774,8 @@ def test_preflight_rejects_zero_byte_models_corrupt_cache_and_missing_moves(tmp_
     assert "corrupt cache" in out or "unreadable video" in out
 
     # Second fixture: 1 MB of junk in models + non-empty junk videos -> must STILL fail
-    (tmp_path / "yolov8n-pose.pt").write_bytes(b"X" * 1_100_000)
-    (tmp_path / "yolov8m-pose.pt").write_bytes(b"X" * 1_100_000)
+    for f in MODEL_FILES.values():
+        (tmp_path / f).write_bytes(b"X" * 1_100_000)
     ss = tmp_path / "moves" / "set-shot"
     ss.mkdir(parents=True)
     (ss / "move.json").write_text(json.dumps({"name": {"en": "Set shot"}, "reference": "reference.mp4"}), encoding="utf-8")
@@ -889,3 +890,50 @@ def test_key_shot_moments_ordering():
     assert idx[0] <= idx[1] <= idx[2] <= idx[3]
     assert 3 <= idx[0] <= 10
     assert 20 <= idx[2] <= 24
+
+
+# ---------------------------------------------------------------- v5
+def test_segments_cover_every_frame_and_carry_event_numbers():
+    from core.analysis import _segments
+    reps = [{"index": 1, "start_i": 10, "end_i": 60}]
+    ev = [{"index": 1, "severity": "bad", "start_i": 20, "end_i": 30},
+          {"index": 2, "severity": "warn", "start_i": 28, "end_i": 40}]
+    segs = _segments(70, reps, ev, 30.0)
+    assert segs[0]["start_i"] == 0 and segs[-1]["end_i"] == 69
+    assert all(a["end_i"] + 1 == b["start_i"] for a, b in zip(segs, segs[1:]))   # no gaps, no overlap
+    kinds = [(s["kind"], s["event"]) for s in segs]
+    assert ("bad", 1) in kinds and ("warn", 2) in kinds
+    assert segs[0]["kind"] == "outside" and segs[-1]["kind"] == "outside"
+    bad = next(s for s in segs if s["event"] == 1)
+    assert bad["start_i"] == 20 and bad["end_i"] == 30          # bad wins where moments overlap
+
+
+def test_match_check_flags_low_similarity_and_viewpoint():
+    from core.analysis import _match_check
+    assert _match_check(85.0, {"mismatch": False})["ok"] is True
+    low = _match_check(30.0, {"mismatch": False})
+    assert low["ok"] is False and low["reasons"] == ["low_similarity"]
+    assert _match_check(85.0, {"mismatch": True})["reasons"] == ["viewpoint"]
+
+
+def test_mediapipe_landmarks_map_onto_coco_order():
+    from core.pose_detector import MP_TO_COCO
+    assert len(MP_TO_COCO) == 17 and len(set(MP_TO_COCO)) == 17
+    assert MP_TO_COCO[5:7] == [11, 12] and MP_TO_COCO[11:13] == [23, 24] and MP_TO_COCO[15:] == [27, 28]
+
+
+def test_impossible_hinge_angle_is_dropped():
+    from core.features import FEATURE_INDEX, compute_features
+    k = _pose(100).astype(np.float64)
+    k[:, 2] = 1.0
+    k[KP["RIGHT_WRIST"], :2] = k[KP["RIGHT_SHOULDER"], :2] + 1.0     # wrist collapsed onto the shoulder
+    f = compute_features(k)
+    assert np.isnan(f[FEATURE_INDEX["right_elbow"]])
+
+
+def test_panel_cut_pads_a_window_larger_than_the_frame():
+    from core.aligned import _cut
+    frame = np.full((100, 200, 3), 200, np.uint8)
+    out = _cut(frame, (-50, -100, 300, 400), 60, 80)     # wider and taller than the frame
+    assert out.shape == (80, 60, 3)
+    assert out[0, 0].max() == 0 and out[30, 30].min() == 200   # black outside, picture inside

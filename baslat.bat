@@ -29,6 +29,12 @@ if errorlevel 1 (
     exit /b 1
   )
 )
+python -c "import mediapipe" >nul 2>nul
+if errorlevel 1 (
+  echo MediaPipe kuruluyor ^(poz modeli^)...
+  python -m pip install "mediapipe>=0.10.14"
+  if errorlevel 1 echo MediaPipe kurulamadi, YOLOv8-Pose ile devam ediliyor.
+)
 if not exist "moves\set-shot\reference.mp4" (
   echo Ornek hareket videolari indiriliyor...
   python tools\fetch_moves.py

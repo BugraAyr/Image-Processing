@@ -117,7 +117,8 @@ def test_http_api(tmp_path, monkeypatch):
     r = c.get(f"/api/results/{rid}").get_json()
     assert r["move"] == "set-shot"
     ins = c.get(f"/api/results/{rid}/inspect/user/10").get_json()
-    assert ins["kpts"] and ins["trace"]["candidates"] and ins["letterbox"]["size"] == 640
+    from core.pose_detector import INPUT_SIZE
+    assert ins["kpts"] and ins["trace"]["candidates"] and ins["letterbox"]["size"] == INPUT_SIZE
     assert c.get(f"/api/results/{rid}/frame/user/10.jpg").mimetype == "image/jpeg"
     assert c.get(f"/api/results/{rid}/input/reference/3.jpg").status_code == 200
     assert c.get("/api/results/..%2f..%2fapp/frame/user/1.jpg").status_code in (400, 404)
