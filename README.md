@@ -61,7 +61,7 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 | 6 Signal cleaning | keypoint trajectories smoothed without lag (confidence-weighted local quadratic fit over ±0.1 s, one robust pass), impossible-speed angle spikes rejected, short gaps interpolated | `core/features.py` |
 | 7 Time alignment | subsequence DTW finds every repetition; DTW aligns each frame-to-frame | `core/comparator.py` |
 | 8 Scoring | tolerance curve per joint, weighted RMS per frame; pose × range of motion + timing | `core/comparator.py`, `core/analysis.py` |
-| 8b Form checks | faults angles miss or misname: stance width, knees caving in (front view), hip line in a plank, front knee past the toes (side view), and each scored joint's turning point against the reference's (a curl that stops short); ratios of body lengths, on the DTW-matched frames, as extra moments of difference | `core/form_checks.py` |
+| 8b Form checks | faults angles miss or misname: stance width, knees caving in (front view), hip line in a plank, front knee past the toes (side view); ratios of body lengths, on the DTW-matched frames, as extra moments of difference | `core/form_checks.py` |
 | 9 Segments | the user video cut into consecutive segments (not judged / correct / each error moment); the strip under the video plays one on repeat, `#/results/<id>/s<k>` opens it directly | `core/analysis.py`, `static/js/views/results.js` |
 
 Live mode (`core/live.py`) runs stages 1–5 and 8 per camera frame, with a One Euro filter

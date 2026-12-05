@@ -240,6 +240,29 @@ def _match_check(pose, viewpoint):
     return {"ok": not reasons, "reasons": reasons, "pose": pose, "min_pose": MATCH_MIN_POSE}
 
 
+def _merge_events(events, fps):
+    """One moment per correction: the same joint and direction in the same repetition within 0.3 s
+    (two runs of one fault split by a short gap) become one, keeping the larger deviation."""
+    m = 0.3 * fps
+    out = []
+    for e in sorted(events, key=lambda e: e["start_i"]):
+        prev = next((o for o in out if o["id"] == e["id"] and o["dir"] == e["dir"] and o["rep"] == e["rep"]
+                     and e["start_i"] <= o["end_i"] + m), None)
+        if prev is None:
+            out.append(e)
+            continue
+        keep, drop = (prev, e) if (prev["severity"], prev.get("err", 0)) >= (e["severity"], e.get("err", 0)) else (e, prev)
+        if keep is e:
+            out[out.index(prev)] = e
+        keep["start_i"], keep["end_i"] = min(prev["start_i"], e["start_i"]), max(prev["end_i"], e["end_i"])
+        seen = {(a["id"], a["dir"]) for a in keep["also"]}
+        keep["also"] += [a for a in drop["also"] if (a["id"], a["dir"]) not in seen and a["id"] != keep["id"]]
+    out.sort(key=lambda e: e["peak_i"])
+    for k, e in enumerate(out):
+        e["index"] = k + 1
+    return out
+
+
 def _segments(n, reps, events, fps):
     """
     The user video cut into consecutive segments the interface can open directly:
@@ -255,9 +278,18 @@ def _segments(n, reps, events, fps):
         for i in range(max(0, r["start_i"]), min(n, r["end_i"] + 1)):
             kind[i], rep[i] = "ok", r["index"]
     ev_at = [None] * n
-    for e in sorted(events, key=lambda e: e["severity"] == "bad"):   # bad wins where moments overlap
+    # Where moments overlap, the shorter one is painted last so it keeps its frames (a long one used to
+    # swallow it, and its number vanished from the strip); bad before warn at equal length. Any moment
+    # still left without frames gets a few around its peak, so every listed moment can be opened.
+    order = sorted(events, key=lambda e: (-(e["end_i"] - e["start_i"]), e["severity"] == "bad"))
+    for e in order:
         for i in range(max(0, e["start_i"]), min(n, e["end_i"] + 1)):
             kind[i], ev_at[i] = e["severity"], e["index"]
+    for e in events:
+        if e["index"] not in ev_at:
+            r = max(1, int(round(0.1 * fps)))
+            for i in range(max(0, e["peak_i"] - r), min(n, e["peak_i"] + r + 1)):
+                kind[i], ev_at[i] = e["severity"], e["index"]
     segs = []
     for i in range(n):
         key = (kind[i], ev_at[i], rep[i])
@@ -526,10 +558,7 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     events = _detect_events(frames, user.fps, tol, weights, max_bad=14 if multi else 10, max_warn=10 if multi else 8)
     # faults that angles miss or misname: stance, knees caving in, hip line, knee past toes, range
     extra = form_events(ref, user, rep_rows, u2r, uf, frames, weights, tol, mirrored, _own_id, events)
-    if extra:
-        events = sorted(events + extra, key=lambda e: e["peak_i"])
-        for k, e in enumerate(events):
-            e["index"] = k + 1
+    events = _merge_events(events + extra, user.fps)
     timings["compare"] = round(time.time() - t, 2)
     prog("compare", 1.0)
 

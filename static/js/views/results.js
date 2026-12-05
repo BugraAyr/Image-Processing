@@ -47,6 +47,10 @@ export async function mount(root, [rid, segArg], signal) {
   let raf = 0, cur = -1, guide = null, eventIdx = -1, sideTab = 'details', cmpId = '', cmpReport = null, cmpSeq = 0;
   // segment loop: { k, a, b } (frames) while a segment of the strip plays on repeat; spokenEv: last event read aloud
   let loop = null, spokenEv = -1;
+  // while a correction is being read aloud during playback the video waits (speechHold), then goes on
+  let speechHold = null, lastTick = -1;
+  const spokenSet = new Set();   // moments already read aloud in this pass of the video
+  const releaseHold = () => { if (speechHold) { speechHold.stop = true; speechHold = null; } };
   const SEGS = R.segments || [];
   const hasBall = Boolean(R.ball?.ref?.arc || R.ball?.user?.arc);
   const hasBreakdown = hasBall || (R.phases || []).length > 0 || (R.reps || []).length > 1 || (R.biomechanics || []).length > 0 || (R.key_moments || []).length > 0 || siblings.length > 0;
@@ -594,7 +598,8 @@ export async function mount(root, [rid, segArg], signal) {
     spokenEv = -1;
     if (autoplay) vid.play().catch(() => {});
     paintSegs();
-    if (sg.event) { const e = R.events[sg.event - 1]; earcon.event(e.severity); speakEvent(e); spokenEv = sg.event; }
+    spokenSet.clear();
+    if (sg.event) { const e = R.events[sg.event - 1]; earcon.event(e.severity); speakEvent(e); spokenEv = sg.event; spokenSet.add(sg.event); }
   }
   function stopLoop() {
     if (!loop) return;
@@ -633,12 +638,17 @@ export async function mount(root, [rid, segArg], signal) {
     cur = -1;
   }
   function seekFrame(i) {
+    if (speechHold) { releaseHold(); stopSpeech(); }
     if (loop && (i < loop.a || i > loop.b)) stopLoop();
     vid.pause(); vid.currentTime = (Math.max(0, Math.min(N - 1, i)) + 0.5) / fps;
     spokenEv = -1;
+    spokenSet.clear();
   }
   function step(d) { stopGuide(); seekFrame(frameOf() + d); }
-  function toggle() { stopGuide(); if (vid.paused) { if (vid.ended || frameOf() >= N - 1) vid.currentTime = 0; vid.play(); } else vid.pause(); }
+  function toggle() {
+    stopGuide();
+    if (speechHold) { releaseHold(); stopSpeech(); vid.play(); return; }   // skip the sentence, play on
+    if (vid.paused) { if (vid.ended || frameOf() >= N - 1) vid.currentTime = 0; vid.play(); } else vid.pause(); }
   function setSpeed(v) { speed = v; vid.playbackRate = v; paintSpeed(); }
   function paintSpeed() { el.querySelectorAll('#speed button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.v === speed))); }
   function paintPlay() { const b = el.querySelector('[data-act=play]'); if (b) b.innerHTML = vid.paused ? ICON.play : ICON.pause; }
@@ -687,6 +697,7 @@ export async function mount(root, [rid, segArg], signal) {
   // many); each one reads its correction and those of the joints that differ at the same moment.
   async function startGuide() {
     if (!R.events.length) return;
+    releaseHold();
     setSideTab('details');
     const token = (guide = { stop: false });
     paintGuide();
@@ -899,20 +910,35 @@ export async function mount(root, [rid, segArg], signal) {
     const i = frameOf();
     if (i === cur && vid.paused) return;
     if (loop && !vid.paused && (i >= loop.b || i < loop.a)) {   // segment on repeat
-      vid.currentTime = (loop.a + 0.5) / fps;
-      spokenEv = -1;
+      vid.currentTime = (loop.a + 0.5) / fps;   // the correction was read once when the loop started
       return;
     }
     // spoken warning: during ordinary playback, read each error moment's correction once as the
     // playhead enters it (the guided replay speaks for itself)
-    if (!vid.paused && !guide) {
-      const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i);
-      if (ev && ev.index !== spokenEv) {
+    // With speech on, the video pauses on the moment's peak frame until the correction (and those of
+    // the joints differing at the same moment) has been read, then plays on: a short clip used to end
+    // before half the sentences were spoken. Play / Space during the pause skips the sentence.
+    if (!vid.paused && !guide && !speechHold) {
+      // every moment once, even where a long one (a lasting fault) overlaps the next ones
+      if (i < lastTick && !loop) spokenSet.clear();   // a new pass (not a segment on repeat)
+      const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i && !spokenSet.has(e.index));
+      if (ev) {
+        spokenSet.add(ev.index);
         spokenEv = ev.index;
         earcon.event(ev.severity);
-        speakEvent(ev, null, false);
+        if (store.sound === 'voice') {
+          const hold = (speechHold = { stop: false });
+          vid.pause();
+          vid.currentTime = (ev.peak_i + 0.5) / fps;
+          speakEvent(ev, hold).then(() => new Promise((r) => setTimeout(r, 250))).then(() => {
+            if (speechHold !== hold || hold.stop) return;
+            speechHold = null;
+            vid.play().catch(() => {});
+          });
+        }
       }
     }
+    lastTick = i;
     cur = i;
     drawOverlay(i);
     drawTimeline(i);

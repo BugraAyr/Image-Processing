@@ -4,8 +4,7 @@ Form checks that joint angles alone miss.
 The frame-by-frame comparison (core/comparator.py) looks at eight joint angles and the torso lean.
 Several common faults barely change any of those angles, or change one that names the wrong cause:
 feet too wide or too narrow, knees caving in (front view), the hips sagging or piking in a plank,
-the front knee travelling past the toes (side view), and a repetition that stops short of the
-reference's turning point (a curl that does not come up far enough). This module measures them
+and the front knee travelling past the toes (side view). This module measures them
 from the keypoints of each repetition, on the DTW-matched reference frames, and returns extra
 moments of difference in the same shape as core/analysis._detect_events, so the list, the segment
 strip, the overlay video and the spoken feedback treat them like every other correction.
@@ -15,7 +14,11 @@ Position measures are ratios of body lengths, so distance to the camera and body
   knees_in    knee distance / ankle distance, at the deepest bend (front view)
   hip_line    hip offset from the shoulder–ankle line / torso, + = sagging (side view, body horizontal)
   knee_toe    front knee ahead of its ankle / shin length       (side view)
-Range: for every scored joint, the user's extreme angle in the repetition against the reference's.
+
+Not included, on purpose: comparing each joint's turning point (a curl that stops ~14° short). On
+synthetic copies of the same clip the turning points already differ by 20–30° (fast arms, small
+person), and a correct lunge by 13°, so such a check raised false alarms on correct takes; the
+stop-short still lowers the score (biceps: 89 against 94 for the correct take).
 """
 import numpy as np
 
@@ -101,8 +104,11 @@ def _event(rep, i, frames, kind, mid, direction, user_v, ref_v, err, severity, u
             "also": [], "kind": kind, "unit": unit}
 
 
-def _covered(events, jid, direction, i, fps):
-    return any(e["id"] == jid and e["dir"] == direction and e["start_i"] - 0.3 * fps <= i <= e["end_i"] + 0.3 * fps
+def _covered(events, jid, rep, span, fps):
+    """An event of the same joint in the same repetition near this span (either direction: the same
+    correction twice is noise, and the opposite one within half a second contradicts it)."""
+    m = 0.3 * fps
+    return any(e["id"] == jid and e["rep"] == rep and e["start_i"] - m <= span[1] and span[0] <= e["end_i"] + m
                for e in events)
 
 
@@ -138,7 +144,7 @@ def _form_events(ref, user, reps, u2r, uf, frames, weights, tol, mirrored, own_i
                 i = int(ui[np.nanargmax(np.abs(um["stance"] - rr))])
                 out.append(_event(rep, i, frames, "position", "stance", "high" if rel > 0 else "low",
                                   u * 100, rr * 100, abs(rel) * 100,
-                                  "bad" if abs(rel) > POS_BAD["stance"] else "warn", "%", (s, e)))
+                                  "bad" if abs(rel) > POS_BAD["stance"] else "warn", "%", span(i)))
 
         # knees caving in: at the user's deepest frames (both knees bent). A wider stance lowers the
         # knee/ankle ratio by itself, so it is not judged when the stance was already flagged as wide.
@@ -164,7 +170,7 @@ def _form_events(ref, user, reps, u2r, uf, frames, weights, tol, mirrored, own_i
                 i = int(ui[np.nanargmax(np.abs(d))])
                 out.append(_event(rep, i, frames, "position", "hip_line", "low" if md > 0 else "high",
                                   np.nanmean(um["hip_line"]) * 100, np.nanmean(rm["hip_line"]) * 100, abs(md) * 100,
-                                  "bad" if abs(md) > POS_BAD["hip_line"] else "warn", "%", (s, e)))
+                                  "bad" if abs(md) > POS_BAD["hip_line"] else "warn", "%", span(i)))
 
         # front knee past the toes: the furthest the knee goes, against the reference's
         kt = um["knee_toe"]
@@ -175,23 +181,4 @@ def _form_events(ref, user, reps, u2r, uf, frames, weights, tol, mirrored, own_i
                 out.append(_event(rep, i, frames, "position", "knee_toe", "high", u * 100, rr * 100, (u - rr) * 100,
                                   "bad" if u - rr > POS_BAD["knee_toe"] else "warn", "%", span(i)))
 
-        # range: the turning points of every scored joint (a curl that stops short, a squat too shallow)
-        R = ref.features
-        for k, f in enumerate(FEATURES):
-            if weights[k] <= 0 or f["kind"] != "angle":
-                continue
-            ux, rx = uf[s:e + 1, k], R[rj, k]
-            if np.isfinite(ux).sum() < 3 or np.isfinite(rx).sum() < 3:
-                continue
-            jid = own_id(k, mirrored)
-            for pick, arg in ((np.nanmin, np.nanargmin), (np.nanmax, np.nanargmax)):
-                diff = float(pick(ux) - pick(rx))
-                if abs(diff) <= tol.ok + 3:
-                    continue
-                direction = "high" if diff > 0 else "low"
-                i = int(ui[arg(ux)])
-                if _covered(existing + out, jid, direction, i, fps):
-                    continue
-                out.append(_event(rep, i, frames, "range", jid, direction, pick(ux), pick(rx), abs(diff),
-                                  "bad" if abs(diff) > tol.warn else "warn", "°", span(i)))
     return out
