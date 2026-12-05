@@ -1,0 +1,61 @@
+{
+  "order": 3,
+  "category": "yoga",
+  "name": {
+    "tr": "Yoga: Savaşçı I → Savaşçı II",
+    "en": "Yoga: Warrior I → Warrior II"
+  },
+  "summary": {
+    "tr": "Önden çekilmiş akış: ön diz bükülü, arka bacak düz; kollar başın üstünden (Savaşçı I) omuz hizasına iner ve yana açılır (Savaşçı II), gövde dik kalır.",
+    "en": "A flow filmed from the front: front knee bent, back leg straight; the arms come down from overhead (Warrior I) to shoulder height and open to the sides (Warrior II), torso upright."
+  },
+  "key_joints": [
+    "left_shoulder",
+    "right_shoulder",
+    "left_knee",
+    "torso"
+  ],
+  "focus": "full",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {
+      "file": "attempts/synthetic-slow-pause.mp4",
+      "label": {
+        "tr": "Sentetik: yavaş ve duraklamalı",
+        "en": "Synthetic: slow with a pause"
+      },
+      "note": {
+        "tr": "tools/make_cases.py --move warrior-ii",
+        "en": "tools/make_cases.py --move warrior-ii"
+      }
+    },
+    {
+      "file": "attempts/synthetic-small-offcentre.mp4",
+      "label": {
+        "tr": "Sentetik: küçük ve köşede",
+        "en": "Synthetic: small and off-centre"
+      },
+      "note": {
+        "tr": "tools/make_cases.py --move warrior-ii",
+        "en": "tools/make_cases.py --move warrior-ii"
+      }
+    }
+  ],
+  "sources": {
+    "reference.mp4": {
+      "url": "https://assets.mixkit.co/videos/1053/1053-720.mp4",
+      "start": 0.0,
+      "end": 11.5
+    }
+  },
+  "credit": {
+    "text": {
+      "tr": "Mixkit #1053 (0–11,5 s)",
+      "en": "Mixkit #1053 (0–11.5 s)"
+    },
+    "url": "https://mixkit.co/license/#videoFree",
+    "license": "Mixkit Stock Video Free License"
+  },
+  "make_cases": true
+}

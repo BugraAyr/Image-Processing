@@ -1,0 +1,67 @@
+{
+  "order": 6,
+  "category": "fitness",
+  "name": {
+    "tr": "Biceps curl (yandan)",
+    "en": "Biceps curl (side)"
+  },
+  "summary": {
+    "tr": "Yandan çekilmiş biceps curl: üst kol gövdeye yapışık kalır, ağırlık göğse kadar kalkar, gövde sallanmaz.",
+    "en": "A biceps curl filmed from the side: the upper arm stays at the body, the weight comes up to the chest, the torso does not swing."
+  },
+  "key_joints": [
+    "left_elbow",
+    "right_elbow",
+    "left_shoulder",
+    "right_shoulder",
+    "torso"
+  ],
+  "focus": "upper",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {
+      "file": "attempts/test1_dogru.mp4",
+      "label": {
+        "tr": "Doğru tekrar",
+        "en": "Correct repetition"
+      }
+    },
+    {
+      "file": "attempts/test2_YANLIS_yeterince_yukari_kaldirmiyor.mp4",
+      "label": {
+        "tr": "Yanlış: yeterince yukarı kaldırmıyor",
+        "en": "Wrong: does not lift high enough"
+      }
+    },
+    {
+      "file": "attempts/test3_YANLIS_ust_kol_one_kalkiyor.mp4",
+      "label": {
+        "tr": "Yanlış: üst kol öne kalkıyor",
+        "en": "Wrong: upper arm moves forward"
+      }
+    },
+    {
+      "file": "attempts/test4_YANLIS_geriye_yaslanma_1.mp4",
+      "label": {
+        "tr": "Yanlış: geriye yaslanma (1)",
+        "en": "Wrong: leaning back (1)"
+      }
+    },
+    {
+      "file": "attempts/test5_YANLIS_geriye_yaslanma_2.mp4",
+      "label": {
+        "tr": "Yanlış: geriye yaslanma (2)",
+        "en": "Wrong: leaning back (2)"
+      }
+    }
+  ],
+  "credit": {
+    "text": {
+      "tr": "Exercise-Correction demo videoları (NgoQuocBao1010), MIT lisansı; tek tekrarlara kesildi",
+      "en": "Exercise-Correction demo videos (NgoQuocBao1010), MIT license; cut to single repetitions"
+    },
+    "url": "https://github.com/NgoQuocBao1010/Exercise-Correction",
+    "license": "MIT"
+  }
+}

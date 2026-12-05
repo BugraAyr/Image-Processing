@@ -1,0 +1,156 @@
+"""
+Move library.
+
+    moves/<id>/move.json        name, summary, credit, scoring options, where to fetch the clips
+    moves/<id>/reference.mp4    one clean repetition of the movement
+    moves/<id>/attempts/*.mp4   recorded attempts to compare (backup for the live demo)
+
+Clips that come from a stock library are not stored in git; `python tools/fetch_moves.py`
+downloads and trims them as described in each move.json.
+"""
+import json
+import os
+import re
+import threading
+
+import numpy as np
+
+from core.aligned import PANEL_ASPECT
+from core.motion import extract_motion
+
+VIDEO_EXT = (".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv")
+
+
+class MoveLibrary:
+    def __init__(self, root, cache_dir):
+        self.root, self.cache_dir = root, cache_dir
+        self._motion, self._error, self._lock = {}, {}, threading.Lock()
+
+    # ------------------------------------------------------------------ manifests
+    def _load(self, mid):
+        p = os.path.join(self.root, mid, "move.json")
+        with open(p, encoding="utf-8") as fh:
+            m = json.load(fh)
+        m["id"] = mid
+        return m
+
+    def ids(self):
+        if not os.path.isdir(self.root):
+            return []
+        out = [d for d in os.listdir(self.root) if os.path.isfile(os.path.join(self.root, d, "move.json"))]
+        return sorted(out, key=lambda d: (self._load(d).get("order", 99), d))
+
+    def get(self, mid):
+        if not mid or not re.fullmatch(r"[\w\-]+", mid) or not os.path.isfile(os.path.join(self.root, mid, "move.json")):
+            raise KeyError(mid)
+        return self._load(mid)
+
+    def reference_path(self, mid, move=None):
+        m = move if move is not None else self.get(mid)
+        return os.path.join(self.root, mid, m.get("reference", "reference.mp4"))
+
+    def attempts(self, mid, uploads_dir=None, move=None):
+        m = move if move is not None else self.get(mid)
+        out = []
+        for a in m.get("attempts", []):
+            p = os.path.join(self.root, mid, a["file"])
+            if os.path.exists(p):
+                out.append({"id": "bundled:" + a["file"], "label": a.get("label"), "note": a.get("note"),
+                            "kind": "bundled", "path": p})
+        if uploads_dir:
+            d = os.path.join(uploads_dir, mid)
+            if os.path.isdir(d):
+                for f in sorted(os.listdir(d), reverse=True):
+                    if f.lower().endswith(VIDEO_EXT):
+                        out.append({"id": "upload:" + f, "label": None, "name": f, "kind": "upload",
+                                    "path": os.path.join(d, f)})
+        return out
+
+    # ------------------------------------------------------------------ motion
+    def motion(self, mid, detector=None):
+        path = self.reference_path(mid)
+        with self._lock:
+            m = self._motion.get(mid)
+            if m is not None and m.video_path == path:
+                return m
+        m = extract_motion(path, detector, self.cache_dir)
+        with self._lock:
+            self._motion[mid] = m
+            self._error.pop(mid, None)
+        return m
+
+    def reset(self):
+        """Forget every prepared reference (after the pose backend changed)."""
+        with self._lock:
+            self._motion.clear()
+            self._error.clear()
+
+    def set_error(self, mid, msg):
+        with self._lock:
+            self._error[mid] = str(msg)
+
+    def error(self, mid):
+        with self._lock:
+            return self._error.get(mid)
+
+    def ready(self, mid):
+        with self._lock:
+            return mid in self._motion
+
+    def warm(self, detector_factory):
+        """Pre-extract every reference in the background so the first demo click is instant."""
+        def run():
+            det = None
+            for mid in self.ids():
+                if not os.path.exists(self.reference_path(mid)):
+                    continue
+                try:
+                    det = det or detector_factory()
+                    self.motion(mid, det)
+                except Exception as e:  # pragma: no cover
+                    self.set_error(mid, e)
+                    print(f"[moves] {mid}: {e}")
+        threading.Thread(target=run, daemon=True).start()
+
+    def summary(self, mid, uploads_dir=None):
+        m = self.get(mid)
+        have_ref = os.path.exists(self.reference_path(mid, move=m))
+        out = {"id": mid, "name": m.get("name"), "summary": m.get("summary"), "key_joints": m.get("key_joints", []),
+               "credit": m.get("credit"), "focus": m.get("focus", "full"), "custom": bool(m.get("custom")),
+               "reference": m.get("reference", "reference.mp4"), "available": have_ref,
+               "ready": have_ref and self.ready(mid), "error": self.error(mid),
+               "attempts": [{k: v for k, v in a.items() if k != "path"} for a in self.attempts(mid, uploads_dir, move=m)]}
+        if out["ready"]:
+            mo = self.motion(mid)
+            a, b = mo.active_range()
+            out.update({"fps": mo.fps, "frames": len(mo), "duration": round((b - a + 1) / mo.fps, 2),
+                        "size": [mo.width, mo.height]})
+        return out
+
+    def motion_payload(self, mid, strobe=9):
+        """Everything the browser needs to overlay the reference skeleton on the playing video."""
+        mo = self.motion(mid)
+        a, b = mo.active_range()
+        k = mo.kpts
+        vis = k[a:b + 1][k[a:b + 1, :, 2] > 0.3]
+        if len(vis):
+            x1, y1, x2, y2 = vis[:, 0].min(), vis[:, 1].min(), vis[:, 0].max(), vis[:, 1].max()
+        else:
+            x1, y1, x2, y2 = 0, 0, mo.width, mo.height
+        # one fixed crop for the whole clip: the union of the person's extent, padded, 3:4
+        ch = (y2 - y1) * 1.25
+        cw = max((x2 - x1) * 1.2, ch * PANEL_ASPECT)
+        ch = cw / PANEL_ASPECT
+        if ch > mo.height:
+            ch = mo.height
+            cw = ch * PANEL_ASPECT
+        cw = min(cw, mo.width)
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        crop = [float(np.clip(cx - cw / 2, 0, mo.width - cw)), float(np.clip(cy - ch / 2, 0, mo.height - ch)),
+                float(cw), float(ch)]
+        # chronophotograph: poses at evenly spaced moments of the movement
+        idx = [int(i) for i in np.linspace(a, b, strobe).round() if mo.detected[int(i)]]
+        flat = [None if not mo.detected[i] else [int(round(v)) for x, y, c in k[i] for v in (x, y, c * 100)]
+                for i in range(len(mo))]
+        return {"fps": mo.fps, "frames": len(mo), "size": [mo.width, mo.height], "active": [a, b],
+                "crop": crop, "kpts": flat, "strobe": idx}

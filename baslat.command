@@ -12,7 +12,7 @@ if [ ! -d ".venv" ]; then
 fi
 # shellcheck disable=SC1091
 source .venv/bin/activate
-if ! python -c "import flask, ultralytics, cv2, imageio_ffmpeg, reportlab" >/dev/null 2>&1; then
+if ! python -c "import flask, ultralytics, cv2, imageio_ffmpeg" >/dev/null 2>&1; then
   echo "Gerekli paketler kuruluyor, ilk seferde birkaç dakika sürebilir..."
   python -m pip install --upgrade pip >/dev/null
   if [ "$(uname)" = "Linux" ]; then
@@ -21,4 +21,10 @@ if ! python -c "import flask, ultralytics, cv2, imageio_ffmpeg, reportlab" >/dev
   fi
   python -m pip install -r requirements.txt || { echo "Paket kurulumu başarısız."; read -r -p "Enter..."; exit 1; }
 fi
+if ! python -c "import mediapipe" >/dev/null 2>&1; then
+  echo "MediaPipe kuruluyor (poz modeli)..."
+  python -m pip install "mediapipe>=0.10.14" || echo "MediaPipe kurulamadı, YOLOv8-Pose ile devam ediliyor."
+fi
+# eksik örnek videoları indirir (var olanları atlar, bir şey eksik değilse hemen biter)
+python tools/fetch_moves.py
 python app.py

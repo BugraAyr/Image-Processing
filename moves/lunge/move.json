@@ -1,0 +1,46 @@
+{
+  "order": 7,
+  "category": "fitness",
+  "name": {
+    "tr": "Lunge (yandan)",
+    "en": "Lunge (side)"
+  },
+  "summary": {
+    "tr": "Yandan çekilmiş lunge: ön diz ayak bileğinin üstünde kalır, arka diz yere yaklaşır, gövde dik.",
+    "en": "A lunge filmed from the side: the front knee stays above the ankle, the back knee goes towards the floor, torso upright."
+  },
+  "key_joints": [
+    "left_knee",
+    "right_knee",
+    "left_hip",
+    "right_hip",
+    "torso"
+  ],
+  "focus": "full",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {
+      "file": "attempts/test1_dogru.mp4",
+      "label": {
+        "tr": "Doğru tekrar",
+        "en": "Correct repetition"
+      }
+    },
+    {
+      "file": "attempts/test2_YANLIS_diz_ayak_ucunu_geciyor_govde_one_egik.mp4",
+      "label": {
+        "tr": "Yanlış: diz ayak ucunu geçiyor, gövde öne eğik",
+        "en": "Wrong: knee past the toes, torso leaning forward"
+      }
+    }
+  ],
+  "credit": {
+    "text": {
+      "tr": "Exercise-Correction demo videoları (NgoQuocBao1010), MIT lisansı; tek tekrarlara kesildi",
+      "en": "Exercise-Correction demo videos (NgoQuocBao1010), MIT license; cut to single repetitions"
+    },
+    "url": "https://github.com/NgoQuocBao1010/Exercise-Correction",
+    "license": "MIT"
+  }
+}

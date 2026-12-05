@@ -1,8 +1,8 @@
 """
-Dosya / video giriş-çıkış yardımcıları.
+File and video I/O helpers.
 
-Windows'ta OpenCV, Türkçe karakter (ç, ğ, ı, ö, ş, ü) içeren yollarda video açma ve resim
-yazmada sorun çıkarabiliyor. Buradaki fonksiyonlar bu durumlara karşı güvenli alternatifler sunar.
+On Windows, OpenCV can fail to open videos or write images on paths containing non-ASCII
+characters (e.g. Turkish ç, ğ, ı, ö, ş, ü). These functions provide safe alternatives.
 """
 import hashlib
 import os
@@ -25,7 +25,7 @@ def _is_ascii(s):
 
 
 def _ascii_alias(path):
-    """ASCII olmayan bir yol için cache/_ascii altında (bir kez) bir kopya oluşturur."""
+    """Creates (once) an ASCII-named link or copy of a non-ASCII path under cache/_ascii."""
     os.makedirs(_TMP_DIR, exist_ok=True)
     st = os.stat(path)
     key = hashlib.md5(f"{os.path.abspath(path)}|{st.st_size}|{int(st.st_mtime)}".encode("utf-8")).hexdigest()[:16]
@@ -39,7 +39,7 @@ def _ascii_alias(path):
 
 
 def open_video(path):
-    """cv2.VideoCapture; Türkçe karakterli yolda açılamazsa ASCII kopya üzerinden açar."""
+    """cv2.VideoCapture that falls back to an ASCII alias when a non-ASCII path fails to open."""
     cap = cv2.VideoCapture(path)
     if cap.isOpened():
         return cap
@@ -55,11 +55,11 @@ def open_video(path):
             cap = cv2.VideoCapture(_ascii_alias(path))
             if cap.isOpened():
                 return cap
-    return cv2.VideoCapture(path)  # açılmamış nesne (isOpened() False)
+    return cv2.VideoCapture(path)  # unopened capture (isOpened() is False)
 
 
 def imwrite(path, img, params=None):
-    """Unicode yollarda da çalışan cv2.imwrite karşılığı."""
+    """cv2.imwrite that also works on Unicode paths."""
     ext = os.path.splitext(path)[1] or ".jpg"
     ok, buf = cv2.imencode(ext, img, params or [])
     if not ok:
@@ -70,7 +70,7 @@ def imwrite(path, img, params=None):
 
 
 def atomic_save_npz(path, **arrays):
-    """Önbelleği yarım yazılmış dosya bırakmadan kaydeder (geçici dosya + os.replace)."""
+    """Saves without ever leaving a half-written file (temporary file + os.replace)."""
     d = os.path.dirname(path) or "."
     fd, tmp = tempfile.mkstemp(suffix=".npz", dir=d)
     os.close(fd)

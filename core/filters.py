@@ -1,8 +1,8 @@
 """
-One Euro Filter (Casiez, Roussel & Vogel, CHI 2012) — anahtar nokta titremesini azaltır.
+One Euro Filter (Casiez, Roussel & Vogel, CHI 2012): reduces keypoint jitter.
 
-Yavaş harekette güçlü yumuşatma (titreme yok), hızlı harekette az yumuşatma (gecikme yok).
-Canlı modda iskeletin ve uyarıların "zıplamasını" engellemek için kullanılır.
+Strong smoothing during slow motion (no jitter), little smoothing during fast motion (no lag).
+Used in live mode so the skeleton and the cues do not flicker.
 """
 import math
 
@@ -41,7 +41,7 @@ class OneEuroFilter:
 
 
 class KeypointSmoother:
-    """(17,3) anahtar noktalarının x,y koordinatlarına One Euro filtresi uygular."""
+    """Applies a One Euro filter to the x, y coordinates of (17,3) keypoints."""
 
     def __init__(self, min_cutoff=1.2, beta=0.02, reset_after=0.6):
         self.f = OneEuroFilter(min_cutoff, beta)

@@ -1,383 +1,396 @@
 """
-HareketKoçu - Web Arayüzü
+HareketKoçu — web server.
 
-Referans (orijinal) videodaki hareketi, kullanıcının videosu veya canlı kamerasıyla karşılaştırır.
-Çalıştırma:  python app.py   ->  http://127.0.0.1:5000
+    python app.py            -> http://127.0.0.1:5050
 
-Ortam değişkenleri:
-  PORT=5000          sunucu portu
-  HOST=127.0.0.1     yalnızca bu bilgisayar (ağdaki diğer cihazlar için HOST=0.0.0.0)
-  NO_BROWSER=1       tarayıcıyı otomatik açma
+Environment variables
+    PORT=5050           server port (5000 is taken by AirPlay on macOS)
+    HOST=127.0.0.1      only this computer; HOST=0.0.0.0 exposes it to the network
+    NO_BROWSER=1        do not open a browser tab on start
 """
-import glob
+import hashlib
 import json
+import math
 import os
 import re
-import subprocess
+import shutil
 import threading
 import time
 import uuid
 import webbrowser
 
 import cv2
-from flask import Flask, Response, abort, jsonify, render_template, request, send_from_directory
+from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from core.io_utils import imwrite, open_video
-from core.live import LiveSession, list_cameras
+from core.analysis import _json_safe, analyze
+from core.comparator import TOLERANCES
+from core.features import feature_meta
+from core.io_utils import atomic_write_text
+from core.live import LiveSession
 from core.motion import Cancelled
-from core.offline import analyze_videos
+from core.overlay import VARIANT_FILES
+from core.moves import VIDEO_EXT, MoveLibrary
+from core.pipeline import Inspector, read_frame
+import core.pose_detector as posedet
+from core.pose_detector import PoseDetector, pick_device
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-VIDEO_DIR = os.path.join(BASE_DIR, "videos")
-RESULT_DIR = os.path.join(BASE_DIR, "results")
-CACHE_DIR = os.path.join(BASE_DIR, "cache")
-THUMB_DIR = os.path.join(CACHE_DIR, "thumbs")
-VIDEO_EXT = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
-for d in (VIDEO_DIR, RESULT_DIR, CACHE_DIR, THUMB_DIR):
+BASE = os.path.dirname(os.path.abspath(__file__))
+MOVES = os.path.join(BASE, "moves")
+UPLOADS = os.path.join(BASE, "uploads")
+RECORDINGS = os.path.join(BASE, "recordings")
+RESULTS = os.path.join(BASE, "results")
+CACHE = os.path.join(BASE, "cache")
+THUMBS = os.path.join(CACHE, "thumbs")
+for d in (UPLOADS, RECORDINGS, RESULTS, CACHE, THUMBS):
     os.makedirs(d, exist_ok=True)
 
-app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024  # 1 GB
-
-jobs = {}
-jobs_lock = threading.Lock()
-analysis_slot = threading.Semaphore(1)  # aynı anda tek analiz (CPU'yu boğmamak için)
-live = {"session": None}
-live_lock = threading.Lock()
-_info_cache = {}
-
-_TR = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛ", "cgiosuCGIOSUaiuAIU")
+app = Flask(__name__, static_folder="static", template_folder="templates")
+app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024
+app.json.ensure_ascii = False
 
 
-# ------------------------------------------------------------------ yardımcılar
-def list_videos():
-    """Proje klasörü ve videos/ klasöründeki videolar: {ad: tam_yol}"""
-    out = {}
-    for folder in (BASE_DIR, VIDEO_DIR):
-        for p in sorted(glob.glob(os.path.join(folder, "*"))):
-            if p.lower().endswith(VIDEO_EXT) and os.path.isfile(p):
-                out.setdefault(os.path.basename(p), p)
-    return out
+@app.after_request
+def _security_headers(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+    return resp
+
+library = MoveLibrary(MOVES, CACHE)
+inspector = Inspector()
+jobs, jobs_lock = {}, threading.Lock()
+analysis_slot = threading.Semaphore(1)       # one analysis at a time (CPU bound)
+_analysis_det = None                         # lazily initialized, owned by analysis_slot
+live_sessions, live_lock = {}, threading.Lock()
+LIVE_TTL_SEC = 1800
+LIVE_MAX_SESSIONS = 4
 
 
-def resolve_video(name):
-    path = list_videos().get(name or "")
-    if not path:
-        abort(404, f"Video bulunamadı: {name}")
-    return path
+def _get_analysis_detector():
+    global _analysis_det
+    if _analysis_det is None:
+        _analysis_det = PoseDetector()
+    return _analysis_det
 
 
-def video_info(path):
-    key = (path, os.path.getmtime(path), os.path.getsize(path))
-    if key in _info_cache:
-        return _info_cache[key]
-    cap = open_video(path)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    if not (1 <= fps <= 240):
-        fps = 30.0
-    n = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
-    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    cap.release()
-    info = {"duration": round(n / fps, 1) if n > 0 else 0, "width": w, "height": h, "fps": round(fps, 2)}
-    _info_cache[key] = info
-    return info
+class UserError(Exception):
+    """An error with a stable key the browser can localize."""
+
+    def __init__(self, key, status=400):
+        super().__init__(key)
+        self.key, self.status = key, status
 
 
-def safe_name(name, folder_names=None):
-    """Dosya adını Windows/OpenCV için güvenli, ASCII ve benzersiz yapar."""
-    name = os.path.basename(name or "video.mp4")
-    stem, ext = os.path.splitext(name)
-    stem = stem.translate(_TR)
-    stem = re.sub(r"[^A-Za-z0-9\-_]+", "_", stem).strip("_")[:60] or "video"
-    ext = ext.lower() if ext.lower() in VIDEO_EXT else ".mp4"
-    existing = folder_names if folder_names is not None else set(list_videos())
-    cand, i = stem + ext, 2
-    while cand in existing:
-        cand = f"{stem}_{i}{ext}"
-        i += 1
-    return cand
-
-
-def _result_path(name):
-    """results/ içindeki bir dosya; klasör dışına çıkmayı ve olmayan dosyaları engeller."""
-    name = os.path.basename(name or "")
-    p = os.path.join(RESULT_DIR, name)
-    if not name or not os.path.isfile(p):
-        abort(404)
-    return p
-
-
-def _load_report(p):
-    with open(p, encoding="utf-8") as fh:
-        r = json.load(fh)
-    r["report_file"] = os.path.basename(p)
-    r.setdefault("type", "video")
-    r.setdefault("created", os.path.getmtime(p))
-    return r
-
-
-def _attach_previous(report):
-    """Aynı referansla yapılan bir önceki video analizini bulur ve farkı rapora ekler."""
-    try:
-        prev = None
-        for p in glob.glob(os.path.join(RESULT_DIR, "*.json")):
-            if os.path.basename(p) == report.get("report_file"):
-                continue
-            try:
-                with open(p, encoding="utf-8") as fh:
-                    r = json.load(fh)
-            except Exception:
-                continue
-            if r.get("type", "video") != "video" or r.get("reference") != report["reference"] \
-                    or r.get("overall_score") is None:
-                continue
-            c = r.get("created") or os.path.getmtime(p)
-            if c < report["created"] and (prev is None or c > prev[0]):
-                prev = (c, r)
-        if prev and report.get("overall_score") is not None:
-            c, r = prev
-            jprev = {j["id"]: j["score"] for j in r.get("joints", [])}
-            report["previous"] = {
-                "created": c, "user": r.get("user"), "score": r["overall_score"],
-                "delta": round(report["overall_score"] - r["overall_score"], 1),
-                "pose_delta": _delta(report.get("pose_score"), r.get("pose_score")),
-                "timing_delta": _delta(report.get("timing_score"), r.get("timing_score")),
-                "rom_delta": _delta(report.get("range_of_motion"), r.get("range_of_motion")),
-                "joints": {j["id"]: round(j["score"] - jprev[j["id"]], 1) for j in report.get("joints", [])
-                           if j["id"] in jprev},
-            }
-            path = os.path.join(RESULT_DIR, report["report_file"])
-            with open(path, encoding="utf-8") as fh:
-                full = json.load(fh)
-            full["previous"] = report["previous"]
-            from core.io_utils import atomic_write_text
-            atomic_write_text(path, json.dumps(full, ensure_ascii=False, indent=2))
-    except Exception as e:  # karşılaştırma bilgisi olmadan da rapor geçerlidir
-        print(f"[app] Önceki analizle karşılaştırma eklenemedi: {e}")
-
-
-def _delta(a, b):
-    return round(a - b, 1) if a is not None and b is not None else None
-
-
-@app.errorhandler(HTTPException)
-def _http_error(e):
-    if request.path.startswith("/api/"):
-        msg = e.description
-        if e.code == 413:
-            msg = "Dosya çok büyük (en fazla 1 GB)."
-        elif e.code == 404 and "requested URL was not found" in (msg or ""):
-            msg = "Bulunamadı."
-        return jsonify({"error": msg}), e.code
-    return e
+@app.errorhandler(UserError)
+def _user_error(e):
+    return jsonify({"error": e.key}), e.status
 
 
 @app.errorhandler(Exception)
 def _any_error(e):
+    if isinstance(e, HTTPException):
+        return jsonify({"error": e.name.lower().replace(" ", "_")}), e.code
     import traceback
     traceback.print_exc()
-    if request.path.startswith("/api/"):
-        return jsonify({"error": f"Sunucu hatası: {e}"}), 500
-    return "Sunucu hatası", 500
+    return jsonify({"error": "server_error", "detail": str(e)}), 500
 
 
-# ------------------------------------------------------------------ sayfalar
+def _json_body():
+    data = request.get_json(silent=True)
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise UserError("bad_request")
+    return data
+
+
+def _move(mid):
+    try:
+        return library.get(mid)
+    except KeyError:
+        raise UserError("unknown_move", 404)
+
+
+def _safe(name):
+    name = os.path.basename(name or "")
+    if not name or name.startswith(".") or not re.fullmatch(r"[\w.\- ]+", name):
+        raise UserError("bad_name")
+    return name
+
+
+def _result_dir(rid):
+    if not re.fullmatch(r"[\w\-]+", rid or ""):
+        raise UserError("bad_name")
+    d = os.path.join(RESULTS, rid)
+    if not os.path.isfile(os.path.join(d, "report.json")):
+        raise UserError("unknown_result", 404)
+    return d
+
+
+def _report(rid):
+    with open(os.path.join(_result_dir(rid), "report.json"), encoding="utf-8") as fh:
+        return _json_safe(json.load(fh))   # older reports may contain NaN, which browsers cannot parse
+
+
+# ====================================================================== pages & media
 @app.route("/")
 def index():
     return render_template("index.html")
 
 
-@app.route("/media/<path:name>")
-def media(name):
-    path = resolve_video(name)
-    return send_from_directory(os.path.dirname(path), os.path.basename(path), conditional=True)
+@app.route("/media/moves/<mid>/<path:name>")
+def media_move(mid, name):
+    _move(mid)
+    return send_from_directory(os.path.join(MOVES, mid), name, conditional=True)
 
 
-@app.route("/results/<path:name>")
-def results_file(name):
-    p = _result_path(name)
-    return send_from_directory(RESULT_DIR, os.path.basename(p), conditional=True,
-                               as_attachment=request.args.get("dl") == "1")
+@app.route("/media/uploads/<mid>/<name>")
+def media_upload(mid, name):
+    return send_from_directory(os.path.join(UPLOADS, _safe(mid)), _safe(name), conditional=True)
 
 
-# ------------------------------------------------------------------ video API
-@app.route("/api/videos")
-def api_videos():
-    items = []
-    for name, path in list_videos().items():
+@app.route("/media/results/<rid>/aligned.mp4")
+def media_result(rid):
+    return send_from_directory(_result_dir(rid), "aligned.mp4", conditional=True, max_age=0)
+
+
+@app.route("/media/results/<rid>/<name>.mp4")
+def media_result_overlay(rid, name):
+    fname = f"{name}.mp4"
+    if fname not in VARIANT_FILES.values():
+        raise UserError("unknown_result", 404)
+    d = _result_dir(rid)
+    if not os.path.isfile(os.path.join(d, fname)):
+        raise UserError("unknown_result", 404)
+    return send_from_directory(d, fname, conditional=True, max_age=0)
+
+
+# ====================================================================== config & moves
+@app.route("/api/config")
+def api_config():
+    return jsonify({"features": feature_meta(),
+                    "tolerances": {k: v._asdict() for k, v in TOLERANCES.items()},
+                    "device": "GPU (CUDA)" if posedet.BACKEND == "yolo" and pick_device() != "cpu" else "CPU",
+                    "backend": posedet.BACKEND, "backends": posedet.available_backends(),
+                    "input_size": posedet.INPUT_SIZE,
+                    "model": posedet.MODEL_NAMES["accurate"], "model_live": posedet.MODEL_NAMES["fast"]})
+
+
+@app.route("/api/backend", methods=["POST"])
+def api_backend():
+    """Switch the pose model (settings dialog). Waits for a running analysis, then prepares the
+    references again with the new model in the background."""
+    global _analysis_det
+    name = str(_json_body().get("backend", "")).lower()
+    if name not in posedet.available_backends():
+        raise UserError("bad_backend")
+    with analysis_slot:
+        if name != posedet.BACKEND:
+            posedet.set_backend(name)
+            if _analysis_det is not None:
+                _analysis_det.close()
+            _analysis_det = None
+            library.reset()
+            library.warm(PoseDetector)
+    return api_config()
+
+
+@app.route("/api/moves")
+def api_moves():
+    return jsonify([library.summary(m, UPLOADS) for m in library.ids()])
+
+
+@app.route("/api/moves/<mid>/motion")
+def api_move_motion(mid):
+    _move(mid)
+    if not os.path.exists(library.reference_path(mid)):
+        raise UserError("reference_missing", 404)
+    return jsonify(library.motion_payload(mid))
+
+
+def _video_thumb(video_path, sec=1.0, max_w=360):
+    if not os.path.isfile(video_path):
+        raise UserError("reference_missing", 404)
+    st = os.stat(video_path)
+    key = hashlib.sha1(f"{os.path.abspath(video_path)}|{st.st_mtime_ns}|{st.st_size}|{sec}|{max_w}".encode()).hexdigest()[:16] + ".jpg"
+    out = os.path.join(THUMBS, key)
+    if not os.path.isfile(out):
+        cap = cv2.VideoCapture(video_path)
         try:
-            info = video_info(path)
-        except Exception:
-            info = {"duration": 0, "width": 0, "height": 0, "fps": 0}
-        items.append({"name": name, "size_mb": round(os.path.getsize(path) / 1e6, 1),
-                      "deletable": os.path.dirname(path) == VIDEO_DIR,
-                      "recording": name.startswith("kayit_"), "mtime": os.path.getmtime(path), **info})
-    return jsonify(items)
-
-
-@app.route("/api/thumb/<path:name>")
-def api_thumb(name):
-    path = resolve_video(name)
-    key = re.sub(r"[^A-Za-z0-9\-_.]", "_", name.translate(_TR))
-    tp = os.path.join(THUMB_DIR, f"{key}_{int(os.path.getmtime(path))}.jpg")
-    if not os.path.exists(tp):
-        cap = open_video(path)
-        n = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 1
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(n * 0.3))
-        ok, fr = cap.read()
-        if not ok:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-            ok, fr = cap.read()
-        cap.release()
-        if not ok:
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+            n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            idx = int(sec * fps)
+            if n > 0 and idx >= n:
+                idx = n // 3
+            if idx > 0:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ok, img = cap.read()
+            if not ok or img is None:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ok, img = cap.read()
+        finally:
+            cap.release()
+        if not ok or img is None:
             abort(404)
-        s = 360 / max(fr.shape[:2])
-        fr = cv2.resize(fr, (int(fr.shape[1] * s), int(fr.shape[0] * s)))
-        imwrite(tp, fr, [cv2.IMWRITE_JPEG_QUALITY, 80])
-    return send_from_directory(THUMB_DIR, os.path.basename(tp))
+        h, w = img.shape[:2]
+        if w > max_w:
+            img = cv2.resize(img, (max_w, max(1, round(h * max_w / w))), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        if not ok:
+            abort(500)
+        tmp = f"{out}.{uuid.uuid4().hex[:6]}.tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(buf.tobytes())
+        os.replace(tmp, out)
+    return send_from_directory(THUMBS, key, conditional=True, max_age=86400)
 
 
-@app.route("/api/upload", methods=["POST"])
-def api_upload():
+@app.route("/api/moves/<mid>/thumb.jpg")
+def api_move_thumb(mid):
+    _move(mid)
+    attempt = request.args.get("attempt")
+    if attempt:
+        path, _ = _attempt_path(mid, attempt)
+        return _video_thumb(path, sec=1.2)
+    return _video_thumb(library.reference_path(mid), sec=1.0)
+
+
+@app.route("/api/moves/custom", methods=["POST"])
+def api_custom_move():
     f = request.files.get("file")
-    if not f or not f.filename:
-        return jsonify({"error": "Dosya seçilmedi"}), 400
-    if not f.filename.lower().endswith(VIDEO_EXT):
-        return jsonify({"error": "Desteklenmeyen dosya türü. mp4, mov, avi, mkv, webm veya m4v yükleyin."}), 400
-    name = safe_name(f.filename)
-    path = os.path.join(VIDEO_DIR, name)
-    f.save(path)
-    cap = open_video(path)
-    ok = cap.isOpened() and cap.read()[0]
-    cap.release()
-    if not ok:
-        os.remove(path)
-        return jsonify({"error": "Video okunamadı (bozuk dosya veya desteklenmeyen codec)."}), 400
-    return jsonify({"name": name})
+    if not f or not f.filename.lower().endswith(VIDEO_EXT):
+        raise UserError("bad_video")
+    ext = os.path.splitext(f.filename)[1].lower()
+    raw_name = (request.form.get("name") or os.path.splitext(f.filename)[0]).strip()[:48] or "Custom reference"
+    slug = re.sub(r"[^\w\-]+", "-", raw_name.lower()).strip("-")[:24] or "move"
+    mid = f"custom-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}-{slug}"
+    mdir = os.path.join(MOVES, mid)
+    os.makedirs(mdir, exist_ok=True)
+    ref_file = f"reference{ext}"
+    f.save(os.path.join(mdir, ref_file))
+    manifest = {
+        "order": 50,
+        "custom": True,
+        "name": {"tr": raw_name, "en": raw_name},
+        "summary": {"tr": "Kullanıcı tarafından yüklenen özel referans video.", "en": "Custom reference video uploaded by the user."},
+        "key_joints": ["right_elbow", "right_shoulder", "left_knee", "right_knee"],
+        "focus": "full",
+        "mirror": "auto",
+        "reference": ref_file,
+        "attempts": [],
+    }
+    atomic_write_text(os.path.join(mdir, "move.json"), json.dumps(manifest, ensure_ascii=False, indent=2))
 
-
-@app.route("/api/videos/<path:name>", methods=["DELETE"])
-def api_delete_video(name):
-    path = resolve_video(name)
-    if os.path.dirname(path) != VIDEO_DIR:
-        return jsonify({"error": "Yalnızca yüklenen / kaydedilen videolar silinebilir."}), 400
-    os.remove(path)
-    return jsonify({"ok": True})
-
-
-@app.route("/api/trim", methods=["POST"])
-def api_trim():
-    """Videonun bir bölümünü yeni bir video olarak kaydeder (uzun referanslardan tek hareketi ayırmak için)."""
-    data = request.get_json(force=True)
-    src = resolve_video(data.get("name"))
-    start, end = float(data.get("start", 0)), float(data.get("end", 0))
-    if end - start < 0.3:
-        return jsonify({"error": "Seçilen bölüm çok kısa (en az 0,3 sn)."}), 400
-    import imageio_ffmpeg
-    stem = os.path.splitext(os.path.basename(src))[0]
-    out_name = safe_name(f"{stem}_kesit_{start:.1f}-{end:.1f}".replace(".", "_") + ".mp4")
-    out = os.path.join(VIDEO_DIR, out_name)
-    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-ss", f"{start:.3f}", "-i", src, "-t", f"{end - start:.3f}",
-           "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20",
-           "-movflags", "+faststart", out]
-    r = subprocess.run(cmd, capture_output=True, timeout=600,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if r.returncode != 0 or not os.path.exists(out):
-        return jsonify({"error": "Kesme başarısız: " + r.stderr.decode("utf-8", "ignore")[-300:]}), 500
-    return jsonify({"name": out_name})
-
-
-APP_VERSION = "3.2"
-
-
-@app.route("/api/system")
-def api_system():
-    """Arayüzdeki 'Sistem' bilgisi: donanım, model dosyaları, disk kullanımı."""
-    from core.pose_detector import MODEL_FILES, pick_device
-    dev = pick_device()
-    name = "CPU"
-    if dev != "cpu":
+    def _warm_custom():
         try:
-            import torch
-            name = "GPU · " + torch.cuda.get_device_name(0)
-        except Exception:
-            name = "GPU"
+            with analysis_slot:
+                library.motion(mid, _get_analysis_detector())
+        except Exception as e:  # pragma: no cover
+            library.set_error(mid, e)
+            print(f"[moves] custom {mid}: {e}")
 
-    def folder_mb(d):
-        total = 0
-        for root, _, files in os.walk(d):
-            for f in files:
-                try:
-                    total += os.path.getsize(os.path.join(root, f))
-                except OSError:
-                    pass
-        return round(total / 1e6, 1)
-    return jsonify({
-        "version": APP_VERSION, "device": name,
-        "models": {k: os.path.exists(os.path.join(BASE_DIR, v)) for k, v in MODEL_FILES.items()},
-        "storage_mb": {"videos": folder_mb(VIDEO_DIR), "results": folder_mb(RESULT_DIR), "cache": folder_mb(CACHE_DIR)},
-    })
+    threading.Thread(target=_warm_custom, daemon=True).start()
+    return jsonify(library.summary(mid, UPLOADS)), 201
 
 
-@app.route("/api/cameras")
-def api_cameras():
-    s = live["session"]
-    if s and s.is_alive():
-        return jsonify({"error": "Canlı oturum açıkken kameralar taranamaz."}), 409
-    return jsonify(list_cameras())
+@app.route("/api/moves/<mid>/upload", methods=["POST"])
+def api_upload(mid):
+    _move(mid)
+    f = request.files.get("file")
+    if not f or not f.filename.lower().endswith(VIDEO_EXT):
+        raise UserError("bad_video")
+    stem = re.sub(r"[^\w\-]+", "_", os.path.splitext(f.filename)[0]).strip("_")[:40] or "video"
+    name = f"{time.strftime('%Y%m%d-%H%M%S')}-{stem}{os.path.splitext(f.filename)[1].lower()}"
+    d = os.path.join(UPLOADS, mid)
+    os.makedirs(d, exist_ok=True)
+    f.save(os.path.join(d, name))
+    return jsonify({"id": "upload:" + name, "name": name})
 
 
-# ------------------------------------------------------------------ çevrimdışı analiz
-def _run_job(job_id, ref_path, user_path, opts):
-    def cb(stage, p):
-        with jobs_lock:
-            jobs[job_id].update(stage=stage, progress=round(p, 3))
+# ====================================================================== analysis jobs
+def _attempt_path(mid, attempt):
+    kind, _, name = (attempt or "").partition(":")
+    if kind == "bundled":
+        for a in library.attempts(mid):
+            if a["id"] == attempt:
+                return a["path"], "video"
+    elif kind == "upload":
+        p = os.path.join(UPLOADS, mid, _safe(name))
+        if os.path.exists(p):
+            return p, "upload"
+    elif kind == "recording":
+        p = os.path.join(RECORDINGS, _safe(name))
+        if os.path.exists(p):
+            return p, "live"
+    raise UserError("unknown_attempt", 404)
 
+
+def _run_job(job_id, mid, user_path, source, opts):
     def cancelled():
-        return jobs[job_id].get("cancel", False)
+        with jobs_lock:
+            return jobs.get(job_id, {}).get("cancel", False)
+
+    def cb(stage, p, info):
+        with jobs_lock:
+            if job_id in jobs:
+                jobs[job_id].update(stage=stage, progress=round(p, 3), info=info)
+
     try:
         with jobs_lock:
-            jobs[job_id]["stage"] = "Sırada bekliyor (başka bir analiz sürüyor)"
+            jobs[job_id]["stage"] = "queued"
         with analysis_slot:
+            with jobs_lock:
+                jobs[job_id]["info"] = {}
             if cancelled():
                 raise Cancelled()
-            report = analyze_videos(ref_path, user_path, RESULT_DIR, CACHE_DIR, cb, should_stop=cancelled, **opts)
-        _attach_previous(report)
+            ref_motion = library.motion(mid) if library.ready(mid) else None
+            report = analyze(library.reference_path(mid), user_path, RESULTS, CACHE, cb, should_stop=cancelled,
+                             move_id=mid, source=source, detector=_get_analysis_detector, ref_motion=ref_motion,
+                             **opts)
         with jobs_lock:
-            jobs[job_id].update(status="done", result=report, progress=1.0, stage="Tamamlandı")
+            jobs[job_id].update(status="done", result=report["id"], stage="done", progress=1.0)
     except Cancelled:
         with jobs_lock:
-            jobs[job_id].update(status="cancelled", stage="İptal edildi")
+            jobs[job_id].update(status="cancelled")
     except Exception as e:
         import traceback
         traceback.print_exc()
         with jobs_lock:
-            jobs[job_id].update(status="error", error=str(e))
+            jobs[job_id].update(status="error", error=str(e).split(":")[0] if ":" in str(e) else str(e))
+
+
+def _start_job(mid, user_path, source, strictness, lang=None):
+    move = _move(mid)
+    opts = {"strictness": strictness if strictness in TOLERANCES else "normal",
+            "overlay_lang": lang if lang in ("tr", "en") else "tr",
+            "focus": move.get("focus", "full"), "mirror": move.get("mirror", "auto")}
+    job_id = uuid.uuid4().hex[:10]
+    with jobs_lock:
+        for k in [k for k, v in jobs.items() if v["status"] != "running" and time.time() - v["created"] > 3600]:
+            jobs.pop(k, None)
+        # the same attempt already waiting or running (a second click): follow that job instead of
+        # queueing the same analysis again behind it
+        key = (mid, os.path.abspath(user_path), opts["strictness"], opts["overlay_lang"])
+        for k, v in jobs.items():
+            if v["status"] == "running" and v.get("key") == key and not v.get("cancel"):
+                return k
+        ahead = sum(1 for v in jobs.values() if v["status"] == "running")
+        jobs[job_id] = {"status": "running", "stage": "queued", "progress": 0.0, "info": {"ahead": ahead},
+                        "result": None, "error": None, "created": time.time(), "key": key}
+    threading.Thread(target=_run_job, args=(job_id, mid, user_path, source, opts), daemon=True).start()
+    return job_id
 
 
 @app.route("/api/analyze", methods=["POST"])
 def api_analyze():
-    data = request.get_json(force=True)
-    ref_path = resolve_video(data.get("reference"))
-    user_path = resolve_video(data.get("user"))
-    opts = {
-        "mirror": data.get("mirror", "auto") if data.get("mirror") in ("auto", "on", "off") else "auto",
-        "strictness": data.get("strictness") if data.get("strictness") in ("easy", "normal", "hard") else "normal",
-        "slow": min(1.0, max(0.1, float(data.get("slow", 0.5)))),
-        "pause_on_errors": bool(data.get("pause", True)),
-        "focus": data.get("focus") if data.get("focus") in ("full", "upper", "lower") else "full",
-        "quality": data.get("quality") if data.get("quality") in ("fast", "accurate") else "fast",
-    }
-    job_id = uuid.uuid4().hex[:10]
-    with jobs_lock:
-        # eski işleri temizle
-        for k in [k for k, v in jobs.items() if time.time() - v["created"] > 3600 and v["status"] != "running"]:
-            jobs.pop(k, None)
-        jobs[job_id] = {"status": "running", "stage": "Başlatılıyor", "progress": 0.0,
-                        "result": None, "error": None, "created": time.time()}
-    threading.Thread(target=_run_job, args=(job_id, ref_path, user_path, opts), daemon=True).start()
-    return jsonify({"job_id": job_id})
+    data = _json_body()
+    mid = data.get("move")
+    _move(mid)
+    path, source = _attempt_path(mid, data.get("attempt"))
+    return jsonify({"job": _start_job(mid, path, source, data.get("strictness"), data.get("lang"))})
 
 
 @app.route("/api/jobs/<job_id>")
@@ -385,8 +398,8 @@ def api_job(job_id):
     with jobs_lock:
         job = jobs.get(job_id)
         if not job:
-            return jsonify({"error": "İş bulunamadı (sunucu yeniden başlatılmış olabilir)."}), 404
-        return jsonify(job)
+            raise UserError("unknown_job", 404)
+        return jsonify({k: v for k, v in job.items() if k not in ("cancel", "key")})
 
 
 @app.route("/api/jobs/<job_id>/cancel", methods=["POST"])
@@ -397,140 +410,161 @@ def api_job_cancel(job_id):
     return jsonify({"ok": True})
 
 
-@app.route("/api/history")
-def api_history():
-    items = []
-    for p in sorted(glob.glob(os.path.join(RESULT_DIR, "*.json")), key=os.path.getmtime, reverse=True)[:200]:
-        try:
-            r = _load_report(p)
-        except Exception:
+# ====================================================================== results
+@app.route("/api/results")
+def api_results():
+    move = request.args.get("move")
+    out = []
+    for rid in sorted(os.listdir(RESULTS), reverse=True):
+        p = os.path.join(RESULTS, rid, "report.json")
+        if not os.path.isfile(p):
             continue
-        for k in ("timeline", "video_times", "joints", "phases", "series", "key_poses", "events"):
-            r.pop(k, None)
-        items.append(r)
-    return jsonify(items)
-
-
-@app.route("/api/history/<path:name>", methods=["DELETE"])
-def api_delete_history(name):
-    p = _result_path(name)
-    if not p.endswith(".json"):
-        abort(400)
-    base = os.path.splitext(os.path.basename(p))[0]
-    for f in glob.glob(os.path.join(RESULT_DIR, glob.escape(base) + "*")):
         try:
-            os.remove(f)
-        except OSError:
-            pass
-    return jsonify({"ok": True})
+            with open(p, encoding="utf-8") as fh:
+                r = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if move and r.get("move") != move:
+            continue
+        out.append({"id": r["id"], "created": r["created"], "move": r.get("move"), "source": r.get("source"),
+                    "scores": r["scores"], "reps": len(r.get("reps", [])),
+                    "user": os.path.basename(r["user"]["path"])})
+        if len(out) >= 40:
+            break
+    return jsonify(out)
 
 
-@app.route("/api/report/<path:name>")
-def api_report(name):
-    p = _result_path(name)
-    if not p.endswith(".json"):
+@app.route("/api/results/<rid>")
+def api_result(rid):
+    return jsonify(_report(rid))
+
+
+@app.route("/api/results/<rid>", methods=["DELETE"])
+def api_result_delete(rid):
+    d = _result_dir(rid)
+    shutil.rmtree(d)
+    return jsonify({"ok": True, "id": rid})
+
+
+@app.route("/api/results/<rid>/frame/<who>/<int:i>.jpg")
+def api_result_frame(rid, who, i):
+    r = _report(rid)
+    if who not in ("user", "reference"):
         abort(404)
-    return jsonify(_load_report(p))
+    fr = read_frame(os.path.join(BASE, r[who]["path"]), i)
+    return _jpeg(fr)
 
 
-@app.route("/api/report_pdf/<path:name>")
-def api_report_pdf(name):
-    p = _result_path(name)
-    if not p.endswith(".json"):
+@app.route("/api/results/<rid>/inspect/<who>/<int:i>")
+def api_inspect(rid, who, i):
+    r = _report(rid)
+    if who not in ("user", "reference"):
         abort(404)
-    rep = _load_report(p)
-    if rep.get("type") == "live":
-        abort(400, "Canlı oturumlar için PDF rapor yok.")
-    pdf = os.path.splitext(p)[0] + ".pdf"
-    if not os.path.exists(pdf) or os.path.getmtime(pdf) < os.path.getmtime(p):
-        try:
-            from core.report_pdf import build_pdf
-        except ImportError:
-            abort(500, "PDF için 'reportlab' gerekli: pip install reportlab")
-        build_pdf(rep, pdf, RESULT_DIR)
-    return send_from_directory(RESULT_DIR, os.path.basename(pdf), as_attachment=True)
+    mirrored = (who == "user") and bool(r.get("mirrored"))
+    return jsonify(inspector.inspect(os.path.join(BASE, r[who]["path"]), i, mirrored=mirrored))
 
 
-# ------------------------------------------------------------------ canlı mod
+@app.route("/api/results/<rid>/input/<who>/<int:i>.jpg")
+def api_network_input(rid, who, i):
+    r = _report(rid)
+    if who not in ("user", "reference"):
+        abort(404)
+    return _jpeg(Inspector.network_input(os.path.join(BASE, r[who]["path"]), i))
+
+
+@app.route("/api/results/<rid>/ball-mask/<kind>/<who>/<int:i>.jpg")
+def api_ball_mask(rid, kind, who, i):
+    r = _report(rid)
+    if who not in ("user", "reference") or kind not in ("hsv", "morph"):
+        abort(404)
+    return _jpeg(Inspector.ball_mask(os.path.join(BASE, r[who]["path"]), i, kind=kind))
+
+
+def _jpeg(img):
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not ok:
+        raise ValueError("encode_failed")
+    resp = app.response_class(buf.tobytes(), mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "max-age=3600"
+    return resp
+
+
+# ====================================================================== live
 @app.route("/api/live/start", methods=["POST"])
 def api_live_start():
-    data = request.get_json(force=True)
-    ref_path = resolve_video(data.get("reference"))
-    src = str(data.get("source", "camera:0"))
-    is_cam = src.startswith("camera:")
-    source = int(src.split(":", 1)[1]) if is_cam else resolve_video(src)
-    record_path = None
-    if is_cam and data.get("record"):
-        record_path = os.path.join(VIDEO_DIR, f"kayit_{time.strftime('%Y%m%d_%H%M%S')}.mp4")
+    data = _json_body()
+    mid = data.get("move")
+    move = _move(mid)
+    ref = library.motion(mid)
+    strict = data.get("strictness") if data.get("strictness") in TOLERANCES else "normal"
+    session = LiveSession(ref, strictness=strict, focus=move.get("focus", "full"), mirror=move.get("mirror", "auto"))
+    sid = uuid.uuid4().hex[:10]
+    now = time.time()
     with live_lock:
-        old = live["session"]
-        if old:
-            old.stop()
-        s = LiveSession(ref_path, source, speed=float(data.get("speed", 1.0)),
-                        mirror=data.get("mirror", "auto"), loop=bool(data.get("loop", True)),
-                        cache_dir=CACHE_DIR, strictness=data.get("strictness", "normal"),
-                        focus=data.get("focus", "full"), record_path=record_path, results_dir=RESULT_DIR)
-        s.start()
-        live["session"] = s
-    return jsonify({"ok": True, "recording": bool(record_path)})
+        for k in [k for k, v in live_sessions.items() if now - v["touched"] > LIVE_TTL_SEC]:
+            live_sessions.pop(k, None)
+        while len(live_sessions) >= LIVE_MAX_SESSIONS:
+            oldest = min(live_sessions, key=lambda k: live_sessions[k]["touched"])
+            live_sessions.pop(oldest, None)
+        live_sessions[sid] = {"session": session, "move": mid, "strictness": strict, "touched": now}
+    return jsonify({"session": sid})
+
+
+def _live(sid):
+    with live_lock:
+        entry = live_sessions.get(sid)
+        if not entry:
+            raise UserError("live_session_ended", 409)
+        entry["touched"] = time.time()
+        return entry["session"]
+
+
+@app.route("/api/live/frame", methods=["POST"])
+def api_live_frame():
+    s = _live(request.args.get("sid"))
+    try:
+        t = float(request.args.get("t", 0))
+        rep = int(request.args.get("rep", 1))
+    except (TypeError, ValueError):
+        raise UserError("bad_request")
+    if not math.isfinite(t):
+        raise UserError("bad_request")
+    try:
+        return jsonify(s.process(request.get_data(), t, request.args.get("active") == "1", rep))
+    except ValueError as e:
+        raise UserError(str(e))
 
 
 @app.route("/api/live/stop", methods=["POST"])
 def api_live_stop():
+    data = _json_body()
+    sid = data.get("session")
     with live_lock:
-        s = live["session"]
-        if s:
-            s.stop()
-            return jsonify({"ok": True, "summary": s.status(touch=False).get("summary")})
-    return jsonify({"ok": True, "summary": None})
+        entry = live_sessions.pop(sid, None)
+    if not entry:
+        raise UserError("live_session_ended", 409)
+    s, mid, strict = entry["session"], entry["move"], entry["strictness"]
+    out = {"summary": s.summary(), "job": None}
+    if data.get("analyze") and out["summary"]["reps"]:
+        name = f"live-{time.strftime('%Y%m%d-%H%M%S')}-{sid}.mp4"
+        path = s.save_recording(os.path.join(RECORDINGS, name), CACHE)
+        if path:
+            out["recording"] = "recording:" + name
+            out["job"] = _start_job(mid, path, "live", strict, data.get("lang"))
+    return jsonify(out)
 
 
-@app.route("/api/live/status")
-def api_live_status():
-    s = live["session"]
-    if not s:
-        return jsonify({"phase": "idle"})
-    return jsonify(s.status())
-
-
-def _mjpeg(which, session):
-    last, idle_since = -1, time.time()
-    while True:
-        if live["session"] is not session:
-            return  # yeni oturum başladı: bu yayın biter, tarayıcı yenisini açar
-        fid, ref_jpg, user_jpg = session.frames()
-        jpg = ref_jpg if which == "ref" else user_jpg
-        if fid == last or jpg is None:
-            if not session.is_alive() and time.time() - idle_since > 2.0:
-                return
-            time.sleep(0.02)
-            continue
-        last, idle_since = fid, time.time()
-        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-
-
-@app.route("/live/<which>.mjpg")
-def live_feed(which):
-    if which not in ("ref", "user"):
-        abort(404)
-    s = live["session"]
-    if not s:
-        abort(404)
-    return Response(_mjpeg(which, s), mimetype="multipart/x-mixed-replace; boundary=frame",
-                    headers={"Cache-Control": "no-store"})
+# ====================================================================== main
+def main():
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "5050"))
+    library.warm(PoseDetector)
+    url = f"http://127.0.0.1:{port}"
+    print(f"\n  HareketKoçu  ->  {url}\n")
+    if not os.environ.get("NO_BROWSER") and not os.environ.get("WERKZEUG_RUN_MAIN"):
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    app.run(host=host, port=port, debug=False, threaded=True)
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    host = os.environ.get("HOST", "127.0.0.1")
-    url = f"http://127.0.0.1:{port}"
-    print("\n=======================================================")
-    print("  HareketKoçu web arayüzü başlatıldı")
-    print(f"  Tarayıcıda aç: {url}")
-    if host != "127.0.0.1":
-        print("  UYARI: Sunucu ağdaki diğer cihazlara açık (kamera görüntüsü dahil).")
-    print("  Kapatmak için bu pencerede Ctrl+C")
-    print("=======================================================\n")
-    if not os.environ.get("NO_BROWSER"):
-        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    app.run(host=host, port=port, debug=False, threaded=True)
+    main()

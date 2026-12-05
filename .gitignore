@@ -1,16 +1,38 @@
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-.Python
-env/
+.venv/
 venv/
-*.pt
+env/
 .vscode/
 .idea/
 .pytest_cache/
+*.pt
+*.task
+
+# generated at runtime
 cache/
 results/
+uploads/
+recordings/
 videos/
+eval_report/
+
+# stock clips are downloaded by tools/fetch_moves.py (their license allows use, not redistribution)
+moves/.downloads/
+moves/custom-*/
+moves/**/*.mp4
+!moves/jump-shot/**/*.mp4
+# fitness clips: MIT licensed (Exercise-Correction), small, kept in the repository
+!moves/squat/**/*.mp4
+!moves/biceps-curl/**/*.mp4
+!moves/lunge/**/*.mp4
+!moves/plank/**/*.mp4
 Claude outputs/
-.venv/
+
+# voice studio work files (design takes)
+build/
+
+# macOS, and the voice studio hand-off archives (their content is unpacked into static/audio/)
+.DS_Store
+voice_job.zip
+voice_pack.zip

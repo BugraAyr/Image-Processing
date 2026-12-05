@@ -9,7 +9,17 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-python -c "import flask, ultralytics, cv2, imageio_ffmpeg, reportlab" >nul 2>nul
+if not exist ".venv\Scripts\python.exe" (
+  echo Sanal ortam olusturuluyor ^(.venv^)...
+  python -m venv .venv
+  if errorlevel 1 (
+    echo Sanal ortam olusturulamadi.
+    pause
+    exit /b 1
+  )
+)
+call ".venv\Scripts\activate.bat"
+python -c "import flask, ultralytics, cv2, imageio_ffmpeg" >nul 2>nul
 if errorlevel 1 (
   echo Gerekli paketler kuruluyor, bu ilk seferde birkac dakika surebilir...
   python -m pip install -r requirements.txt
@@ -19,5 +29,13 @@ if errorlevel 1 (
     exit /b 1
   )
 )
+python -c "import mediapipe" >nul 2>nul
+if errorlevel 1 (
+  echo MediaPipe kuruluyor ^(poz modeli^)...
+  python -m pip install "mediapipe>=0.10.14"
+  if errorlevel 1 echo MediaPipe kurulamadi, YOLOv8-Pose ile devam ediliyor.
+)
+rem eksik ornek videolari indirir (var olanlari atlar, bir sey eksik degilse hemen biter)
+python tools\fetch_moves.py
 python app.py
 pause

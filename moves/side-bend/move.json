@@ -1,0 +1,65 @@
+{
+  "order": 4,
+  "category": "yoga",
+  "name": {
+    "tr": "Yoga: oturarak yana esneme (iki kişi)",
+    "en": "Yoga: seated side bend (two people)"
+  },
+  "summary": {
+    "tr": "Aynı derste aynı esnemeyi yapan iki kişi: bir el yerde, diğer kol başın üstünden yana uzanır. Referans sağdaki kadın, deneme soldaki adam. Kamera yavaşça hareket ediyor ve iki kişi farklı açıdan görünüyor, bu yüzden zor bir örnek.",
+    "en": "Two people doing the same stretch in one class: one hand on the floor, the other arm reaching over the head to the side. Reference: the woman on the right; attempt: the man on the left. The camera moves slowly and the two are seen from different angles, so this is a hard case."
+  },
+  "key_joints": [
+    "right_shoulder",
+    "right_elbow",
+    "torso"
+  ],
+  "focus": "upper",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {
+      "file": "attempts/second-person.mp4",
+      "label": {
+        "tr": "İkinci kişi (soldaki adam)",
+        "en": "Second person (the man on the left)"
+      },
+      "note": {
+        "tr": "Mixkit #43737, 0–5 s, görüntünün sol yarısı",
+        "en": "Mixkit #43737, 0–5 s, left half of the frame"
+      }
+    }
+  ],
+  "sources": {
+    "reference.mp4": {
+      "url": "https://assets.mixkit.co/videos/43737/43737-720.mp4",
+      "start": 0.0,
+      "end": 5.0,
+      "crop": [
+        720,
+        0,
+        560,
+        720
+      ]
+    },
+    "attempts/second-person.mp4": {
+      "url": "https://assets.mixkit.co/videos/43737/43737-720.mp4",
+      "start": 0.0,
+      "end": 5.0,
+      "crop": [
+        0,
+        0,
+        560,
+        720
+      ]
+    }
+  },
+  "credit": {
+    "text": {
+      "tr": "Mixkit #43737 (0–5 s, iki kırpım)",
+      "en": "Mixkit #43737 (0–5 s, two crops)"
+    },
+    "url": "https://mixkit.co/license/#videoFree",
+    "license": "Mixkit Stock Video Free License"
+  }
+}
