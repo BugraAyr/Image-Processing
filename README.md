@@ -209,6 +209,22 @@ correct take scores above every wrong one:
 python scripts/benchmark.py <folder> --backend mediapipe --json bench.json
 ```
 
+Result on our set (4 exercises, 13 takes; 9 basketball cases), CPU only:
+
+| Check | MediaPipe (heavy) | YOLOv8m-pose |
+|---|---|---|
+| squat: correct > every wrong (margin) | pass (19.6) | pass (18.2) |
+| biceps curl | pass (1.5) | pass (2.9) |
+| lunge | pass (20.6) | pass (20.7) |
+| plank | pass (29.1) | pass (2.9) |
+| basketball 01/02/04 above 06/07/09; 09 lowest | pass; pass | pass; pass |
+| run time for the whole set | 500 s | 2931 s |
+
+Both rank every correct take first; MediaPipe is about six times faster on a CPU and separates the
+plank faults far more clearly, so it is the default. Its weak spot is a small, distant person, which
+the crop search covers. A biceps curl that stops short is caught by both only narrowly: the elbow
+differs by about 16° at the top, close to the tolerance.
+
 ## Tests
 
 ```bash
