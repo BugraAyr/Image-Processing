@@ -20,7 +20,9 @@ export function runJob(host, jobId) {
       </li>`).join('')}
     </ol>
     <div class="foot"><button type="button" class="btn" data-act="cancel" autofocus>${t('analyzing.cancel')}</button></div>`;
-  host.appendChild(el);
+  // on the document body, not inside the view: the moves view re-renders itself while references
+  // are still being prepared, which used to remove the dialog the moment it opened
+  (document.body || host).appendChild(el);
   el.showModal();
   const ctrl = new AbortController();
   const cancelBtn = el.querySelector('[data-act=cancel]');

@@ -36,11 +36,13 @@ export async function mount(root, [mid], signal) {
   }
   async function refreshReady() {
     if (stale()) return;
+    const sig = (list) => JSON.stringify(list.map((x) => [x.id, x.ready, x.available, x.error, x.attempts.length]));
+    const before = sig(moves);
     moves = await get('/api/moves');
     if (stale()) return;
     const curM = current();
     if (curM?.ready && motionFor !== curM.id) await select(curM.id);
-    else render();
+    else if (sig(moves) !== before) render();   // redraw only when a reference became ready or failed
     if (!stale() && moves.some(isPending)) readyTimer = setTimeout(refreshReady, 1500);
   }
 
@@ -103,6 +105,11 @@ export async function mount(root, [mid], signal) {
     const m = current();
     if (!m) return;
     const keepCanvas = el.querySelector('.move-video canvas');
+    // scroll positions survive a redraw (same move): the list, the side column, the attempt row, results
+    const SCROLLERS = ['.move-nav', '.move-side', 'ul.attempts', 'ul.history'];
+    const sameMove = el.dataset.move === m.id;
+    const kept = sameMove ? SCROLLERS.map((q) => { const x = el.querySelector(q); return x ? [x.scrollTop, x.scrollLeft] : null; }) : [];
+    el.dataset.move = m.id;
     const status = (x) => (x.error ? t('moves.failed') : x.available ? t('moves.preparing') : t('moves.missing_short'));
     const time = (s) => new Date(s * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     const off = m.ready ? '' : 'disabled';
@@ -167,6 +174,17 @@ export async function mount(root, [mid], signal) {
         </div>
       </div>`;
     if (keepCanvas) el.querySelector('.move-video canvas')?.replaceWith(keepCanvas);
+    SCROLLERS.forEach((q, k) => { const x = el.querySelector(q); if (x && kept[k]) [x.scrollTop, x.scrollLeft] = kept[k]; });
+    // the attempt row scrolls sideways: let the mouse wheel do that while pointing at it
+    const row = el.querySelector('ul.attempts');
+    row?.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const max = row.scrollWidth - row.clientWidth;
+      const next = Math.max(0, Math.min(max, row.scrollLeft + e.deltaY));
+      if (max <= 0 || next === row.scrollLeft) return;   // nothing to scroll: the column scrolls instead
+      e.preventDefault();
+      row.scrollLeft = next;
+    }, { passive: false });
 
     el.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => select(b.dataset.id)));
     el.querySelector('[data-act=live]')?.addEventListener('click', () => go('perform', m.id));

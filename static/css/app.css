@@ -198,9 +198,11 @@ dl.kv dd { margin: 0; text-align: right; font-weight: 550; }
 .move-nav .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .move-nav .mt { font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.move-main { min-height: 0; display: grid; grid-template-columns: auto minmax(24rem, 1fr); gap: 1.5rem; }
+/* the side column may shrink to 20rem and the video gives way first, so the page never needs a
+   sideways scrollbar (a ~1100 px window used to overflow by 50 px) */
+.move-main { min-height: 0; display: grid; grid-template-columns: auto minmax(20rem, 1fr); gap: 1.5rem; }
 .move-figure { margin: 0; min-height: 0; display: flex; flex-direction: column; }
-.move-video { flex: none; height: calc(100vh - 6rem); height: calc(100dvh - 6rem); min-height: 22rem; aspect-ratio: 3 / 4; max-width: 38vw; }
+.move-video { flex: none; height: calc(100vh - 6rem); height: calc(100dvh - 6rem); min-height: 22rem; aspect-ratio: 3 / 4; max-width: min(38vw, calc(100vw - 15rem - 20rem - 6.5rem)); }
 /* clip facts sit on the footage, like the live view's meta labels: the video gets the full height */
 .move-video-foot {
   position: absolute; left: .5rem; right: .5rem; bottom: .5rem; z-index: 2; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem;
@@ -877,3 +879,15 @@ input[type="checkbox"][switch] { accent-color: var(--accent); margin: 0; flex: n
   min-width: 0; text-align: center; box-shadow: none; background: var(--panel); color: var(--muted); }
 .analyzing .queue-note { margin: 0 0 .75rem; padding: .5rem .75rem; border-radius: var(--radius, 8px);
   background: var(--warn-soft, rgba(240,170,40,.15)); font-size: .9rem; }
+
+/* v5: narrower windows (≈1000–1450 px): the four sub-scores used to be squeezed between the score
+   and the buttons until their numbers ran into each other; they get their own row instead */
+@media (max-width: 1450px) and (min-width: 1001px) {
+  .summary { grid-template-columns: minmax(0, 1fr) auto; row-gap: .75rem; }
+  .summary .acts { grid-column: 2; grid-row: 1; flex-wrap: wrap; justify-content: flex-end; }
+  .summary .subscores { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* key/value facts in narrow panels: long values (file names) wrap instead of running out of the panel */
+dl.kv { grid-template-columns: auto minmax(0, 1fr); }
+dl.kv dd { min-width: 0; overflow-wrap: anywhere; }
+.notes { min-width: 0; overflow-x: hidden; }
