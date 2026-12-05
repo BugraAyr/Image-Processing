@@ -11,6 +11,13 @@ other players), two yoga moves (a Warrior I → II flow; a seated side bend done
 in the same class), and four exercises with labelled correct and deliberately wrong takes (squat,
 biceps curl, lunge, plank). The interface and the spoken feedback are bilingual (Turkish / English).
 
+> **Türkçe özet.** HareketKoçu, bir hareketi referans videoyla kıyaslayan bir Görüntü İşleme dersi
+> projesidir. Kamerada ya da kayıtlı videoda kişinin iskeleti çıkarılır (MediaPipe Pose, istenirse
+> YOLOv8), hareket zamanda DTW ile, uzayda kalça merkezi ve gövde ölçeğiyle referansa hizalanır, fark
+> anları eklem açıları ve duruş kontrolleriyle bulunur ve düzeltme Türkçe yazılı ve sesli söylenir.
+> Kütüphanede basketbol şutları, yoga hareketleri ve doğru/yanlış örnekli egzersizler var.
+> Çalıştırmak için Windows'ta `baslat.bat`, macOS/Linux'ta `./baslat.command`.
+
 ## Quick start
 
 | | |
@@ -18,8 +25,10 @@ biceps curl, lunge, plank). The interface and the spoken feedback are bilingual 
 | **Windows** | double-click `baslat.bat` |
 | **macOS / Linux** | run `./baslat.command` (Finder: double-click) |
 
-The first start installs the packages (about 1–2 GB, mostly PyTorch), downloads the two pose models
-(about 60 MB) and the sample clips, and analyses the references once (up to a minute on a laptop); then the browser opens `http://127.0.0.1:5050`. By hand:
+The first start installs the packages (about 1–2 GB, mostly PyTorch for the optional YOLO model),
+downloads the MediaPipe pose models (about 40 MB) and the sample clips, and analyses the references
+once (a few minutes on a laptop CPU); then the browser opens `http://127.0.0.1:5050`. Later starts take
+seconds. By hand:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
@@ -42,12 +51,27 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 | `Enter` | finish the live attempt and analyze |
 | `←` `→` | one frame (with `Shift`: ten) |
 | `N` `P` | next / previous moment of difference |
-| `G` | guided replay: stops at the 3 largest differences and says the correction |
+| `G` | guided replay: stops at every moment of difference (up to 12) and says the corrections |
 | `V` | video view: side by side → aligned overlay → unaligned overlay |
 | `R` | play the current segment on repeat (again: stop) |
 | `L` | Turkish ⇄ English |
 | `M` | sound: voice + tones → tones only → off |
 | `F` | full screen |
+
+## Using the results screen
+
+- **Score and sub-scores** at the top; a warning appears when the attempt hardly resembles the
+  reference ("this may not be the reference movement") or the camera angle differs.
+- **Video**: side by side, aligned overlay or unaligned overlay (`V`). With speech on, playback stops
+  on each moment of difference, reads its correction (and those of the joints that differ at the
+  same moment), then plays on; Play / `Space` skips the sentence.
+- **Segment strip** under the video: grey = not judged, green = correct, red / amber = a numbered
+  moment of difference. Click a segment to play it on repeat (`R`); *Copy link* gives an address
+  (`#/results/<id>/s<k>`) that opens the result right at that segment.
+- **Moments of difference** on the right: the correction, the joint or body measure, your value
+  against the reference's (degrees, or % of a body length for position checks); ↻ loops that moment.
+- **Settings** (top right): strictness, camera, repetitions, reference speed, and the **pose model**
+  (MediaPipe or YOLOv8); switching the model prepares the references again.
 
 ## How it works
 
@@ -126,11 +150,12 @@ python scripts/alignment_check.py   # -> eval_report/alignment.md, alignment.jso
 
 | Case | Measure | Without alignment | With alignment |
 |---|---|---|---|
-| Slower, with a 0.6 s pause (182 vs 147 frames) | frames from the true reference frame, mean (max) | 14.7 (45), equal frame numbers | 0.32 (2), DTW |
-| Shrunk to 0.6× and moved to the lower right | drawn reference joint to user joint, in torso lengths | 4.77 | 0.061 (scale found 0.598) |
+| Slower, with a 0.6 s pause (182 vs 147 frames) | frames from the true reference frame, mean (max) | 14.7 (45), equal frame numbers | 0.24 (2), DTW |
+| Shrunk to 0.6× and moved to the lower right | drawn reference joint to user joint, in torso lengths | 4.63 | 0.105 (scale found 0.596) |
 
-The aligned error equals the detector noise floor (same person, true timing): 0.045 and 0.060 torso
-lengths. Both clips are synthetic (the reference person against themself) and are labelled so in the
+Measured with MediaPipe. The aligned error equals the detector noise floor (same person, true
+timing): 0.052 and 0.104 torso lengths; the small, distant copy is noisier for MediaPipe than for
+YOLO (0.061 in v4). Both clips are synthetic (the reference person against themself) and are labelled so in the
 app; they test the alignment, not the coaching.
 
 ## Sound
@@ -161,8 +186,9 @@ A sentence without a rendered clip (for example a newly added warning) is read b
 speech synthesis (Web Speech API) instead of staying silent.
 
 Spoken warnings on the results screen: the score and verdict when it opens (plus a warning when the
-attempt hardly resembles the reference), the correction of each moment of difference as playback
-reaches it, the correction of a segment when it is opened from the strip, and the guided replay (`G`).
+attempt hardly resembles the reference); during playback the video pauses on each moment of
+difference until its correction and those of the joints differing at the same moment have been read;
+the correction of a segment when it is opened from the strip; and the guided replay (`G`).
 
 ## Adding a movement
 
@@ -181,7 +207,9 @@ core/                 pose detection, features, comparison, DTW, analysis, live 
 moves/                the movement library
 static/               interface (vanilla ES modules, no build step), fonts, i18n, voice clips
 templates/index.html  page shell
-tools/                fetch_moves.py, voice_studio.py (+ Colab notebook), build_voice.py
+tools/                fetch_moves.py, make_cases.py, build_one_page.py, build_report.py, voice tools
+scripts/              alignment_check.py, benchmark.py, preflight.py
+docs/                 one-page report, detailed report (Turkish), demo run sheet, filming guide
 tests/                python -m pytest -q
 ```
 
@@ -225,8 +253,13 @@ Result on our set (4 exercises, 13 takes; 9 basketball cases), CPU only:
 
 Both rank every correct take first; MediaPipe is about seven times faster on a CPU and separates the
 plank and lunge faults far more clearly, so it is the default. Its weak spot is a small, distant person, which
-the crop search covers. A biceps curl that stops short is caught by both only narrowly: the elbow
-differs by about 16° at the top, close to the tolerance.
+the crop search covers.
+
+Every labelled position fault is named by the form checks (`core/form_checks.py`): knees caving in,
+feet too narrow or too wide, front knee past the toes, lower back sagging, hips too high; correct takes
+get no warning. A biceps curl that stops about 14° short at the top is not reported as a moment: at
+turning points, two copies of the same clip already differ by 20–30° (fast arms, small person), so
+such a check raised false alarms; the stop-short still lowers the score (89 against 94).
 
 ## Tests
 
@@ -243,10 +276,16 @@ API, and that the score recomputed in the "Scoring" view matches the server's.
 
 - **One-page report** (the course template, English): `docs/report_one_page.docx`, built from
   `docs/course_brief_template.docx` by `python tools/build_one_page.py docs/course_brief_template.docx docs/report_one_page.docx`.
-  The yellow sentence is a placeholder for the deliberate-difference clip.
+  The deliberate difference is the biceps curl with the upper arm swinging forward.
 - **Detailed report** (Turkish): `docs/HareketKocu_Rapor.pdf`, rebuilt with `python tools/build_report.py`
   (needs `pip install reportlab`).
 - **Demo run sheet** (5 minutes, the four evidence cases): `docs/DEMO.md`.
+
+## Versions
+
+`main` holds the current version (v5). The branches `v3`, `v4` and `v5` keep the earlier states: v4
+used YOLOv8-Pose and basketball only; v5 added MediaPipe, the form checks, the segment strip, yoga
+and the exercises.
 
 ## What we implemented and what we reused
 
