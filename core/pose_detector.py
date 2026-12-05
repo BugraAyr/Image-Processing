@@ -72,6 +72,11 @@ def ensure_mp_model(path):
     return path
 
 
+def _read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
 class _MediaPipeModel:
     """MediaPipe Pose Landmarker in IMAGE mode (each frame on its own, so any frame can be inspected)."""
 
@@ -80,7 +85,9 @@ class _MediaPipeModel:
         from mediapipe.tasks.python import BaseOptions, vision
         self._mp = mp
         opts = vision.PoseLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=ensure_mp_model(model_path)),
+            # the model is read here and handed over as bytes: MediaPipe's own file opening fails on
+            # Windows for a path with non-ASCII characters (e.g. "Masaüstü")
+            base_options=BaseOptions(model_asset_buffer=_read_bytes(ensure_mp_model(model_path))),
             running_mode=vision.RunningMode.IMAGE, num_poses=max_poses,
             min_pose_detection_confidence=0.4, min_pose_presence_confidence=0.4, min_tracking_confidence=0.4)
         self._lm = vision.PoseLandmarker.create_from_options(opts)
