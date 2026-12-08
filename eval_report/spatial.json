@@ -1,0 +1,78 @@
+{
+ "arm": {
+  "ours": {
+   "visible_pct": 100.0,
+   "false_torso": 0.0
+  },
+  "procrustes": {
+   "visible_pct": 75.7,
+   "false_torso": 0.062,
+   "rotation_deg": 0.9
+  },
+  "per_limb": {
+   "visible_pct": 0.0,
+   "false_torso": 0.0
+  },
+  "none": {
+   "visible_pct": 611.2,
+   "false_torso": 1.941
+  },
+  "frames": 23,
+  "scale_found": 0.7,
+  "scale_true": 0.7
+ },
+ "lean": {
+  "ours": {
+   "visible_pct": 100.0,
+   "false_torso": 0.0
+  },
+  "procrustes": {
+   "visible_pct": 43.8,
+   "false_torso": 0.074,
+   "rotation_deg": 6.5
+  },
+  "per_limb": {
+   "visible_pct": 1.0,
+   "false_torso": 0.015
+  },
+  "none": {
+   "visible_pct": 952.3,
+   "false_torso": 2.112
+  },
+  "frames": 23,
+  "scale_found": 0.7,
+  "scale_true": 0.7
+ },
+ "real": {
+  "move": "biceps-curl",
+  "attempt": "attempts/test3_YANLIS_ust_kol_one_kalkiyor.mp4",
+  "frames": 84,
+  "peak_user_frame": 28,
+  "peak_ref_frame": 28,
+  "event": {
+   "id": "right_shoulder",
+   "user": 103.1,
+   "ref": 4.4
+  },
+  "methods": {
+   "ours": {
+    "arm_offset_torso": 0.71,
+    "leg_offset_torso": 0.026
+   },
+   "procrustes": {
+    "arm_offset_torso": 0.503,
+    "leg_offset_torso": 0.104,
+    "rotation_deg": 2.4
+   },
+   "per_limb": {
+    "arm_offset_torso": 0.033,
+    "leg_offset_torso": 0.012
+   },
+   "none": {
+    "arm_offset_torso": 0.691,
+    "leg_offset_torso": 0.023
+   }
+  }
+ },
+ "figure": "docs/media/spatial_transforms.png"
+}

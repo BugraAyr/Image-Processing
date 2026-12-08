@@ -1,0 +1,632 @@
+{
+ "min_conf": 0.35,
+ "total": {
+  "raw": {
+   "blinks": 2334,
+   "short_runs": 1712,
+   "flashes": 1349,
+   "wobble_p95_median": 0.0604
+  },
+  "drawn": {
+   "blinks": 528,
+   "short_runs": 89,
+   "flashes": 61,
+   "wobble_p95_median": 0.0094
+  }
+ },
+ "videos": [
+  {
+   "video": "biceps-curl/attempts/test1_dogru.mp4",
+   "move": "biceps-curl",
+   "frames": 90,
+   "raw": {
+    "blinks": 52,
+    "short_runs": 40,
+    "flashes": 16,
+    "wobble_p95": 0.0479
+   },
+   "drawn": {
+    "blinks": 8,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0031
+   }
+  },
+  {
+   "video": "biceps-curl/attempts/test2_YANLIS_yeterince_yukari_kaldirmiyor.mp4",
+   "move": "biceps-curl",
+   "frames": 83,
+   "raw": {
+    "blinks": 30,
+    "short_runs": 24,
+    "flashes": 10,
+    "wobble_p95": 0.0386
+   },
+   "drawn": {
+    "blinks": 4,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0031
+   }
+  },
+  {
+   "video": "biceps-curl/attempts/test3_YANLIS_ust_kol_one_kalkiyor.mp4",
+   "move": "biceps-curl",
+   "frames": 84,
+   "raw": {
+    "blinks": 70,
+    "short_runs": 51,
+    "flashes": 6,
+    "wobble_p95": 0.0604
+   },
+   "drawn": {
+    "blinks": 18,
+    "short_runs": 1,
+    "flashes": 0,
+    "wobble_p95": 0.0061
+   }
+  },
+  {
+   "video": "biceps-curl/attempts/test4_YANLIS_geriye_yaslanma_1.mp4",
+   "move": "biceps-curl",
+   "frames": 120,
+   "raw": {
+    "blinks": 75,
+    "short_runs": 58,
+    "flashes": 13,
+    "wobble_p95": 0.0647
+   },
+   "drawn": {
+    "blinks": 17,
+    "short_runs": 9,
+    "flashes": 0,
+    "wobble_p95": 0.0058
+   }
+  },
+  {
+   "video": "biceps-curl/attempts/test5_YANLIS_geriye_yaslanma_2.mp4",
+   "move": "biceps-curl",
+   "frames": 98,
+   "raw": {
+    "blinks": 69,
+    "short_runs": 48,
+    "flashes": 13,
+    "wobble_p95": 0.0573
+   },
+   "drawn": {
+    "blinks": 13,
+    "short_runs": 2,
+    "flashes": 0,
+    "wobble_p95": 0.0047
+   }
+  },
+  {
+   "video": "biceps-curl/reference.mp4",
+   "move": "biceps-curl",
+   "frames": 120,
+   "raw": {
+    "blinks": 40,
+    "short_runs": 27,
+    "flashes": 29,
+    "wobble_p95": 0.0426
+   },
+   "drawn": {
+    "blinks": 10,
+    "short_runs": 2,
+    "flashes": 0,
+    "wobble_p95": 0.0028
+   }
+  },
+  {
+   "video": "jump-shot/attempts/synthetic-slow-pause.mp4",
+   "move": "jump-shot",
+   "frames": 182,
+   "raw": {
+    "blinks": 108,
+    "short_runs": 74,
+    "flashes": 154,
+    "wobble_p95": 0.3779
+   },
+   "drawn": {
+    "blinks": 34,
+    "short_runs": 4,
+    "flashes": 9,
+    "wobble_p95": 0.0479
+   },
+   "known_answer": {
+    "raw": {
+     "mean": 0.0903,
+     "p95": 0.4547,
+     "joints": 1592
+    },
+    "drawn": {
+     "mean": 0.0924,
+     "p95": 0.3783,
+     "joints": 1578
+    },
+    "kind": "time_warp"
+   }
+  },
+  {
+   "video": "jump-shot/attempts/synthetic-small-offcentre.mp4",
+   "move": "jump-shot",
+   "frames": 147,
+   "raw": {
+    "blinks": 181,
+    "short_runs": 138,
+    "flashes": 241,
+    "wobble_p95": 1.4582
+   },
+   "drawn": {
+    "blinks": 38,
+    "short_runs": 4,
+    "flashes": 5,
+    "wobble_p95": 0.0873
+   },
+   "known_answer": {
+    "raw": {
+     "mean": 0.1228,
+     "p95": 0.5589,
+     "joints": 997
+    },
+    "drawn": {
+     "mean": 0.0614,
+     "p95": 0.2307,
+     "joints": 1054
+    },
+    "kind": "similarity"
+   }
+  },
+  {
+   "video": "jump-shot/attempts/teammate-take.mp4",
+   "move": "jump-shot",
+   "frames": 129,
+   "raw": {
+    "blinks": 76,
+    "short_runs": 55,
+    "flashes": 57,
+    "wobble_p95": 0.2688
+   },
+   "drawn": {
+    "blinks": 27,
+    "short_runs": 5,
+    "flashes": 3,
+    "wobble_p95": 0.0624
+   }
+  },
+  {
+   "video": "jump-shot/reference.mp4",
+   "move": "jump-shot",
+   "frames": 147,
+   "raw": {
+    "blinks": 130,
+    "short_runs": 99,
+    "flashes": 131,
+    "wobble_p95": 0.5129
+   },
+   "drawn": {
+    "blinks": 30,
+    "short_runs": 4,
+    "flashes": 7,
+    "wobble_p95": 0.1183
+   }
+  },
+  {
+   "video": "lunge/attempts/test1_dogru.mp4",
+   "move": "lunge",
+   "frames": 78,
+   "raw": {
+    "blinks": 14,
+    "short_runs": 7,
+    "flashes": 0,
+    "wobble_p95": 0.054
+   },
+   "drawn": {
+    "blinks": 4,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0094
+   }
+  },
+  {
+   "video": "lunge/attempts/test2_YANLIS_diz_ayak_ucunu_geciyor_govde_one_egik.mp4",
+   "move": "lunge",
+   "frames": 78,
+   "raw": {
+    "blinks": 43,
+    "short_runs": 35,
+    "flashes": 0,
+    "wobble_p95": 0.0596
+   },
+   "drawn": {
+    "blinks": 7,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0089
+   }
+  },
+  {
+   "video": "lunge/reference.mp4",
+   "move": "lunge",
+   "frames": 78,
+   "raw": {
+    "blinks": 17,
+    "short_runs": 11,
+    "flashes": 0,
+    "wobble_p95": 0.0609
+   },
+   "drawn": {
+    "blinks": 5,
+    "short_runs": 1,
+    "flashes": 0,
+    "wobble_p95": 0.0092
+   }
+  },
+  {
+   "video": "plank/attempts/test1_dogru.mp4",
+   "move": "plank",
+   "frames": 69,
+   "raw": {
+    "blinks": 5,
+    "short_runs": 3,
+    "flashes": 0,
+    "wobble_p95": 0.0556
+   },
+   "drawn": {
+    "blinks": 1,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0021
+   }
+  },
+  {
+   "video": "plank/attempts/test2_YANLIS_bel_cokuk.mp4",
+   "move": "plank",
+   "frames": 84,
+   "raw": {
+    "blinks": 62,
+    "short_runs": 49,
+    "flashes": 0,
+    "wobble_p95": 0.0377
+   },
+   "drawn": {
+    "blinks": 10,
+    "short_runs": 1,
+    "flashes": 0,
+    "wobble_p95": 0.0024
+   }
+  },
+  {
+   "video": "plank/attempts/test3_YANLIS_kalca_cok_yuksek.mp4",
+   "move": "plank",
+   "frames": 72,
+   "raw": {
+    "blinks": 26,
+    "short_runs": 21,
+    "flashes": 0,
+    "wobble_p95": 0.06
+   },
+   "drawn": {
+    "blinks": 2,
+    "short_runs": 1,
+    "flashes": 0,
+    "wobble_p95": 0.0022
+   }
+  },
+  {
+   "video": "plank/reference.mp4",
+   "move": "plank",
+   "frames": 120,
+   "raw": {
+    "blinks": 16,
+    "short_runs": 11,
+    "flashes": 0,
+    "wobble_p95": 0.0574
+   },
+   "drawn": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0036
+   }
+  },
+  {
+   "video": "set-shot/attempts/next-shot.mp4",
+   "move": "set-shot",
+   "frames": 96,
+   "raw": {
+    "blinks": 80,
+    "short_runs": 49,
+    "flashes": 3,
+    "wobble_p95": 0.0612
+   },
+   "drawn": {
+    "blinks": 26,
+    "short_runs": 2,
+    "flashes": 0,
+    "wobble_p95": 0.0153
+   }
+  },
+  {
+   "video": "set-shot/attempts/other-player-front.mp4",
+   "move": "set-shot",
+   "frames": 664,
+   "raw": {
+    "blinks": 555,
+    "short_runs": 430,
+    "flashes": 252,
+    "wobble_p95": 0.254
+   },
+   "drawn": {
+    "blinks": 120,
+    "short_runs": 27,
+    "flashes": 9,
+    "wobble_p95": 0.0418
+   }
+  },
+  {
+   "video": "set-shot/attempts/other-player.mp4",
+   "move": "set-shot",
+   "frames": 168,
+   "raw": {
+    "blinks": 129,
+    "short_runs": 94,
+    "flashes": 57,
+    "wobble_p95": 0.1672
+   },
+   "drawn": {
+    "blinks": 47,
+    "short_runs": 14,
+    "flashes": 27,
+    "wobble_p95": 0.0272
+   }
+  },
+  {
+   "video": "set-shot/attempts/wide-camera.mp4",
+   "move": "set-shot",
+   "frames": 96,
+   "raw": {
+    "blinks": 6,
+    "short_runs": 3,
+    "flashes": 0,
+    "wobble_p95": 0.0583
+   },
+   "drawn": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0128
+   }
+  },
+  {
+   "video": "set-shot/attempts/young-player.mp4",
+   "move": "set-shot",
+   "frames": 180,
+   "raw": {
+    "blinks": 128,
+    "short_runs": 92,
+    "flashes": 40,
+    "wobble_p95": 0.1111
+   },
+   "drawn": {
+    "blinks": 34,
+    "short_runs": 4,
+    "flashes": 1,
+    "wobble_p95": 0.0194
+   }
+  },
+  {
+   "video": "set-shot/reference.mp4",
+   "move": "set-shot",
+   "frames": 96,
+   "raw": {
+    "blinks": 72,
+    "short_runs": 56,
+    "flashes": 0,
+    "wobble_p95": 0.0575
+   },
+   "drawn": {
+    "blinks": 14,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0124
+   }
+  },
+  {
+   "video": "side-bend/attempts/second-person.mp4",
+   "move": "side-bend",
+   "frames": 120,
+   "raw": {
+    "blinks": 84,
+    "short_runs": 61,
+    "flashes": 11,
+    "wobble_p95": 0.1298
+   },
+   "drawn": {
+    "blinks": 20,
+    "short_runs": 2,
+    "flashes": 0,
+    "wobble_p95": 0.0113
+   }
+  },
+  {
+   "video": "side-bend/reference.mp4",
+   "move": "side-bend",
+   "frames": 120,
+   "raw": {
+    "blinks": 69,
+    "short_runs": 50,
+    "flashes": 28,
+    "wobble_p95": 0.1358
+   },
+   "drawn": {
+    "blinks": 11,
+    "short_runs": 3,
+    "flashes": 0,
+    "wobble_p95": 0.0091
+   }
+  },
+  {
+   "video": "squat/attempts/test1_dogru.mp4",
+   "move": "squat",
+   "frames": 66,
+   "raw": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0396
+   },
+   "drawn": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0121
+   }
+  },
+  {
+   "video": "squat/attempts/test2_YANLIS_dizler_ice_kapaniyor.mp4",
+   "move": "squat",
+   "frames": 60,
+   "raw": {
+    "blinks": 4,
+    "short_runs": 3,
+    "flashes": 5,
+    "wobble_p95": 0.0715
+   },
+   "drawn": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0115
+   }
+  },
+  {
+   "video": "squat/attempts/test3_YANLIS_ayaklar_cok_dar.mp4",
+   "move": "squat",
+   "frames": 66,
+   "raw": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0454
+   },
+   "drawn": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0125
+   }
+  },
+  {
+   "video": "squat/attempts/test4_YANLIS_ayaklar_cok_genis.mp4",
+   "move": "squat",
+   "frames": 52,
+   "raw": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0429
+   },
+   "drawn": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0097
+   }
+  },
+  {
+   "video": "squat/reference.mp4",
+   "move": "squat",
+   "frames": 63,
+   "raw": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0377
+   },
+   "drawn": {
+    "blinks": 0,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.0114
+   }
+  },
+  {
+   "video": "warrior-ii/attempts/synthetic-slow-pause.mp4",
+   "move": "warrior-ii",
+   "frames": 226,
+   "raw": {
+    "blinks": 35,
+    "short_runs": 20,
+    "flashes": 36,
+    "wobble_p95": 0.0778
+   },
+   "drawn": {
+    "blinks": 10,
+    "short_runs": 1,
+    "flashes": 0,
+    "wobble_p95": 0.0081
+   },
+   "known_answer": {
+    "raw": {
+     "mean": 0.0129,
+     "p95": 0.0322,
+     "joints": 2549
+    },
+    "drawn": {
+     "mean": 0.0086,
+     "p95": 0.0229,
+     "joints": 2535
+    },
+    "kind": "time_warp"
+   }
+  },
+  {
+   "video": "warrior-ii/attempts/synthetic-small-offcentre.mp4",
+   "move": "warrior-ii",
+   "frames": 276,
+   "raw": {
+    "blinks": 110,
+    "short_runs": 68,
+    "flashes": 175,
+    "wobble_p95": 0.2463
+   },
+   "drawn": {
+    "blinks": 8,
+    "short_runs": 0,
+    "flashes": 0,
+    "wobble_p95": 0.006
+   },
+   "known_answer": {
+    "raw": {
+     "mean": 0.0591,
+     "p95": 0.0487,
+     "joints": 3109
+    },
+    "drawn": {
+     "mean": 0.0121,
+     "p95": 0.0269,
+     "joints": 3137
+    },
+    "kind": "similarity"
+   }
+  },
+  {
+   "video": "warrior-ii/reference.mp4",
+   "move": "warrior-ii",
+   "frames": 276,
+   "raw": {
+    "blinks": 48,
+    "short_runs": 35,
+    "flashes": 72,
+    "wobble_p95": 0.0737
+   },
+   "drawn": {
+    "blinks": 10,
+    "short_runs": 2,
+    "flashes": 0,
+    "wobble_p95": 0.0049
+   }
+  }
+ ]
+}

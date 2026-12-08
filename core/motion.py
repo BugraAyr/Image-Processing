@@ -10,11 +10,11 @@ import time
 import cv2
 import numpy as np
 
-from core.features import select_subject, sequence_features, smooth_keypoints
+from core.features import select_subject, sequence_features, short_gaps, smooth_keypoints
 from core.io_utils import atomic_save_npz, open_video
 from core.pose_detector import PoseDetector, backend_tag
 
-CACHE_VERSION = 9  # v5: MediaPipe off-image landmarks = invisible
+CACHE_VERSION = 10  # v10: a collapsed pose is detected again in a crop around the person
 REFINE_MARGIN_SEC = 0.3   # re-detected around each live repetition as well
 
 
@@ -35,6 +35,9 @@ class Motion:
         self.kpts_raw = np.where(self.detected[:, None, None], kpts, 0).astype(np.float32)
         # zero-lag smoothed trajectories: what is drawn and what the angles are computed from
         self.kpts = smooth_keypoints(self.kpts_raw, self.detected, self.fps)
+        # a detection gap of a few frames inside the performance is bridged by the smoothing (drawn and
+        # judged from the frames on either side) instead of the skeleton vanishing for a moment
+        self.detected = self.detected | short_gaps(self.detected, self.fps)
         self.features_raw, self.features, self.unreliable = sequence_features(
             self.kpts_raw, self.detected, self.fps, smoothed=self.kpts)
         self._mirrored = None

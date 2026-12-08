@@ -122,6 +122,13 @@ def test_http_api(tmp_path, monkeypatch):
     assert c.get(f"/api/results/{rid}/frame/user/10.jpg").mimetype == "image/jpeg"
     assert c.get(f"/api/results/{rid}/input/reference/3.jpg").status_code == 200
     assert c.get("/api/results/..%2f..%2fapp/frame/user/1.jpg").status_code in (400, 404)
+    # the evidence page: a still of the side-by-side video, the four cases, files of docs/media only
+    still = c.get(f"/api/results/{rid}/still/compare/5.jpg?w=320")
+    assert still.status_code == 200 and still.mimetype == "image/jpeg"
+    assert c.get(f"/api/results/{rid}/still/nope/5.jpg").status_code == 404
+    ev = c.get("/api/evidence?lang=en").get_json()
+    assert [x["key"] for x in ev["cases"]] == ["speed", "space", "difference", "difficult"]
+    assert c.get("/media/docs/app.py").status_code == 404
 
 
 @need

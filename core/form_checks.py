@@ -64,10 +64,12 @@ def measures(k):
             if ad > 5:
                 out["knees_in"] = abs(k[LK, 0] - k[RK, 0]) / ad
     elif view == "side":
-        side = [(LS, LH, LK, LA), (RS, RH, RK, RA)]
+        # the line needs shoulder, hip and ankle only: in a plank the knee is often hidden (dark
+        # clothes against the floor), and requiring it hid the sag on all but a few frames
+        side = [(LS, LH, LA), (RS, RH, RA)]
         vis = [s for s in side if _ok(k, *s)]
         if vis:
-            s, h, kn, a = max(vis, key=lambda s: sum(k[i, 2] for i in s))
+            s, h, a = max(vis, key=lambda s: sum(k[i, 2] for i in s))
             S, H, A = k[s, :2], k[h, :2], k[a, :2]
             torso = np.linalg.norm(S - H)
             d = A - S
@@ -135,13 +137,15 @@ def _form_events(ref, user, reps, u2r, uf, frames, weights, tol, mirrored, own_i
         def span(i):
             return max(s, i - half), min(e, i + half)
 
-        # stance width: steady over the repetition, compared by its median
-        u, rr = np.nanmedian(um["stance"]) if np.isfinite(um["stance"]).sum() >= 3 else np.nan, \
-            np.nanmedian(rm["stance"]) if np.isfinite(rm["stance"]).sum() >= 3 else np.nan
+        # stance width: steady over the repetition, compared by its median over the frame pairs where
+        # it is measurable in both (front view in both): two medians over different frames compared
+        # different moments, and a slowed copy of the reference itself was told its feet were too wide
+        both = np.isfinite(um["stance"]) & np.isfinite(rm["stance"])
+        u, rr = (np.median(um["stance"][both]), np.median(rm["stance"][both])) if both.sum() >= 3 else (np.nan, np.nan)
         if np.isfinite(u) and np.isfinite(rr) and rr > 0.2:
             rel = (u - rr) / rr
             if abs(rel) > POS_WARN["stance"]:
-                i = int(ui[np.nanargmax(np.abs(um["stance"] - rr))])
+                i = int(ui[both][np.argmax(np.abs(um["stance"][both] - rr))])
                 out.append(_event(rep, i, frames, "position", "stance", "high" if rel > 0 else "low",
                                   u * 100, rr * 100, abs(rel) * 100,
                                   "bad" if abs(rel) > POS_BAD["stance"] else "warn", "%", span(i)))

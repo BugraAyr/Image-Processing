@@ -54,7 +54,7 @@ kbd {
 [hidden] { display: none !important; }
 
 /* ------------------------------------------------------------------ shell */
-.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; height: 100dvh; }
+.app { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: 100vh; height: 100dvh; }
 .topbar {
   display: flex; align-items: center; gap: 2rem; padding: 0 1.25rem; min-height: 3.5rem;
   background: var(--panel); border-bottom: 1px solid var(--line);
@@ -814,6 +814,68 @@ input[type="checkbox"][switch] { accent-color: var(--accent); margin: 0; flex: n
 @media (hover: hover) and (pointer: fine) { .toast-close:hover { background: rgba(255,255,255,.15); color: #fff; } }
 .toast-close:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 
+/* ------------------------------------------------------------------ evidence (the brief's test cases) */
+/* not a step of the flow: set apart from the numbered tabs by a rule */
+.tabs button.aside { position: relative; margin-left: .75rem; }
+.tabs button.aside::before { content: ""; position: absolute; left: -.45rem; top: 32%; bottom: 32%; border-left: 1px solid var(--line-strong); }
+
+/* a block of text with its other translation stacked behind it: as tall as the longer one */
+.fxb { display: grid; }
+.fxb > * { grid-area: 1 / 1; }
+.fxb > .alt { visibility: hidden; }
+
+.view-evidence { max-width: 80rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-content: start; padding-bottom: 2.5rem; }
+.ev-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.5rem; padding-top: .25rem; }
+.ev-lead { color: var(--muted); max-width: 68ch; margin-top: .35rem; }
+.ev-head-acts { display: flex; gap: .5rem; flex-wrap: wrap; }
+.ev-head-acts a.btn { text-decoration: none; color: var(--text); }
+.ev-cases { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+
+.ev-case { display: grid; grid-template-columns: minmax(0, 38rem) minmax(0, 1fr); overflow: hidden; }
+/* the evidence itself: the frame, left half without alignment, right half aligned */
+.ev-still { display: flex; align-items: center; background: var(--video); align-self: stretch; min-height: 12rem; }
+.ev-still img { display: block; width: 100%; height: auto; }
+a.ev-still:focus-visible { outline-offset: -3px; outline-color: #fff; }
+.ev-still.empty-still { display: grid; place-items: center; color: #E8EAED; text-align: center; padding: 1rem; }
+.ev-still.empty-still .btn { margin-top: .75rem; }
+
+.ev-body { padding: 1rem 1.25rem 1.1rem; display: grid; gap: .65rem; align-content: start; min-width: 0; }
+.ev-body h2 { font-size: 1.125rem; }
+.ev-brief { margin: 0; padding-left: .75rem; border-left: 3px solid var(--line-strong); color: var(--muted); font-size: .9rem; }
+.ev-brief b { color: var(--text); font-weight: 600; margin-right: .2rem; }
+.ev-rec { font-size: .9rem; max-width: 72ch; }
+
+table.ev-facts { font-size: .875rem; }
+table.ev-facts :is(th, td) { padding: .4rem .75rem; vertical-align: top; }
+table.ev-facts :is(th, td):first-child { padding-left: 0; }
+table.ev-facts thead th { font-size: .8rem; }
+table.ev-facts tbody th { text-align: left; font-weight: 500; color: var(--muted); width: 30%; }
+table.ev-facts td.w { font-weight: 600; }
+table.ev-facts tbody tr:last-child :is(th, td) { border-bottom: 0; }
+table.ev-facts .sub { display: block; font-size: .8rem; font-weight: 400; color: var(--muted); }
+
+.ev-note { font-size: .85rem; border-radius: 6px; padding: .45rem .7rem; }
+.ev-note.ok { background: var(--ok-soft); color: var(--ok); }
+.ev-note.warn { background: var(--warn-soft); color: #6B4500; }
+.ev-note ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+.ev-acts { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-top: .15rem; }
+
+.ev-checks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.ev-check h2 { font-size: 1.05rem; }
+.ev-lead-s { color: var(--muted); font-size: .9rem; max-width: 80ch; margin-top: .35rem; }
+.ev-check .tbl-scroll { overflow-x: auto; border-top: 1px solid var(--line); }
+.ev-check table.data th { white-space: nowrap; }
+.ev-check .ev-foot { font-size: .8rem; color: var(--muted); border-top: 1px solid var(--line); }
+.ev-fig { margin: 0; padding: 1rem; border-top: 1px solid var(--line); }
+.ev-fig img { display: block; width: 100%; max-width: 64rem; height: auto; border-radius: 4px; }
+.ev-fig figcaption { font-size: .85rem; color: var(--muted); margin-top: .5rem; max-width: 90ch; }
+.ev-repro { text-align: center; }
+
+@media (max-width: 1000px) {
+  .ev-case { grid-template-columns: minmax(0, 1fr); }
+  .ev-head { flex-direction: column; align-items: flex-start; }
+}
+
 /* ------------------------------------------------------------------ smaller screens */
 @media (max-width: 1280px) {
   .view-perform { grid-template-columns: min(calc((100dvh - 11.5rem) * var(--ref-aspect, .75)), 32vw) minmax(0, 1fr) 16rem; }
@@ -823,6 +885,7 @@ input[type="checkbox"][switch] { accent-color: var(--accent); margin: 0; flex: n
   .app { height: auto; min-height: 100vh; min-height: 100dvh; }
   .topbar { flex-wrap: wrap; height: auto; padding: .5rem 1rem; gap: .5rem 1rem; }
   .tabs { order: 3; width: 100%; overflow-x: auto; height: 2.75rem; }
+  .top-tools { flex-wrap: wrap; justify-content: flex-end; }
   .view-moves, .move-main, .view-results, .view-pipeline, .view-perform { grid-template-columns: 1fr; height: auto; }
   .live-side, .steps-nav, .notes, .cue-bar, .view-pipeline .figure, .view-pipeline .frame-bar,
   .view-results .stage-box, .view-results .result-side, .view-results .transport { grid-column: auto; grid-row: auto; }

@@ -139,10 +139,15 @@ def blend_result(tmp_path_factory):
 def test_report_has_every_overlay_variant(blend_result):
     r, out = blend_result
     assert r["blend"] == r["blends"]["aligned"]
-    modes = {k: (b["temporal"], b["spatial"]) for k, b in r["blends"].items()}
+    blends = dict(r["blends"])
+    cmp_ = blends.pop("compare")                         # unaligned | aligned, side by side
+    modes = {k: (b["temporal"], b["spatial"]) for k, b in blends.items()}
     assert modes == {"aligned": ("dtw", "pelvis"), "raw": ("index", "none"),
                      "time_only": ("dtw", "none"), "space_only": ("index", "pelvis")}
-    for name, b in r["blends"].items():
+    assert cmp_["error"] is None and (cmp_["left"], cmp_["right"]) == ("raw", "aligned")
+    assert cmp_["size"] == [2 * blends["aligned"]["size"][0], blends["aligned"]["size"][1]]
+    assert cmp_["frames"] == r["user"]["frames"]
+    for name, b in blends.items():
         assert b["error"] is None and b["video"].startswith(r["id"] + "/"), name
         path = os.path.join(out, b["video"])
         assert os.path.getsize(path) > 10_000

@@ -11,6 +11,7 @@ This module is language-neutral. Every feature has an ``id``; the browser maps
   high = user's value is LARGER than the reference
 """
 import os
+import warnings
 
 import numpy as np
 
@@ -141,8 +142,15 @@ def smooth_features(seq, window=5):
     return out
 
 
+# points that count for the size of a detection in select_subject: also the doubtful ones. With only the
+# confident points the size halves whenever one extremity dips below MIN_CONF (a plank seen from the
+# side: the box around the upper body when the ankle is at 0.33, around the whole body at 0.36), and
+# the same person would count as somebody else every other frame
+SIZE_CONF = 0.1
+
+
 def _extent(k, thr=MIN_CONF):
-    """Centre and size (larger side of the box around the confident points) of one pose."""
+    """Centre and size (larger side of the box around the points above thr) of one pose."""
     c = k[:, 2] > thr
     if c.sum() < 4:
         return None
@@ -159,29 +167,35 @@ def select_subject(kpts, detected, fps, max_gap_sec=0.12, min_run_sec=0.3):
     camera follows the ball) it starts reporting whatever looks most like a person: a figure
     printed on the backboard, the hoop and net, a pattern in the fence. Those detections are
     small, short-lived and appear somewhere else in the frame. Detections are chained into runs
-    (consecutive within max_gap_sec, centre moving less than one body size, size changing less
-    than ×1.7); the longest run is the subject. Another run is kept only if its size matches the
+    (within max_gap_sec, centre moving less than one body size, size changing less than ×1.7; a
+    detection that does not fit in between does not break a run); the longest run is the subject. Another run is kept only if its size matches the
     subject's and it is either long (≥ min_run_sec) or starts/ends next to the subject's track.
     Returns a (T,) bool mask of the detections to keep.
     """
     T = len(kpts)
-    ext = [(_extent(kpts[t]) if detected[t] else None) for t in range(T)]
+    ext = [(_extent(kpts[t], SIZE_CONF) if detected[t] else None) for t in range(T)]
     idx = [t for t in range(T) if ext[t] is not None]
     keep = np.zeros(T, bool)
     if not idx:
         return keep
     gap = max(1, int(round(max_gap_sec * fps)))
-    runs, cur = [], [idx[0]]
-    for a, b in zip(idx, idx[1:]):
+
+    def linked(a, b):
         (ca, sa), (cb, sb) = ext[a], ext[b]
-        linked = (b - a <= gap + 1 and np.linalg.norm(cb - ca) <= max(sa, sb)
-                  and max(sa, sb) / min(sa, sb) <= 1.7)
-        if linked:
-            cur.append(b)
+        return (b - a <= gap + 1 and np.linalg.norm(cb - ca) <= max(sa, sb)
+                and max(sa, sb) / min(sa, sb) <= 1.7)
+
+    # a detection continues the longest run it links to among those still open (last frame within the
+    # gap), so one wrong frame in between (a pose collapsed onto part of the body) does not cut the
+    # performer's run in pieces: the wrong frame starts a run of its own and the next good frame
+    # continues the performer's
+    runs = []
+    for b in idx:
+        open_ = [r for r in runs if b - r[-1] <= gap + 1 and linked(r[-1], b)]
+        if open_:
+            max(open_, key=len).append(b)
         else:
-            runs.append(cur)
-            cur = [b]
-    runs.append(cur)
+            runs.append([b])
     main = max(runs, key=len)
     size = float(np.median([ext[t][1] for t in main]))
     track = {t: ext[t][0] for t in main}
@@ -203,7 +217,87 @@ def select_subject(kpts, detected, fps, max_gap_sec=0.12, min_run_sec=0.3):
     return keep
 
 
-def smooth_keypoints(kpts, detected, fps, half_sec=0.1, min_w=0.2):
+GLITCH_TORSO = 0.4    # a frame whose joints sit this far (median, in torso lengths) from their neighbours' is a glitch
+LOW_W = 0.01          # fitting weight of a low-confidence point: it counts only where no confident one is near
+MIN_SHOWN_SEC = 0.2   # a joint that becomes visible for a shorter time than this between hidden stretches is noise
+# where the long fit gives way to the short one: from BLEND_NOISE[0] to BLEND_NOISE[1] times the local
+# noise apart. Chosen on the known-answer copies (tools/make_cases.py): lower error on all four, and the
+# jump apex, highest wrist point and top wrist speed of the jump and set shots within 2 px of the short fit
+BLEND_NOISE = (3.0, 6.0)
+
+
+def _torso_scale(kpts, detected):
+    """Median shoulder-centre to hip-centre distance over the frames where all four are confident."""
+    k = np.asarray(kpts, np.float64)
+    ok = np.asarray(detected, bool) & (k[:, [5, 6, 11, 12], 2] >= MIN_CONF).all(axis=1)
+    if not ok.any():
+        return float("nan")
+    t = np.linalg.norm((k[ok, 5, :2] + k[ok, 6, :2]) / 2 - (k[ok, 11, :2] + k[ok, 12, :2]) / 2, axis=1)
+    return float(np.median(t))
+
+
+def glitch_frames(kpts, detected, scale, thr=GLITCH_TORSO, k=2, min_joints=4, edge=2.5):
+    """
+    Frames in which the detector put the whole body somewhere else for a frame or two, with full
+    confidence (e.g. a yoga pose with the arms overhead, read for one frame with the shoulders on the
+    hips and the hands on the feet). Each confident body joint is compared with the median of the same
+    joint over the frames t-k..t+k (t itself left out): a person moves smoothly, so in a real pose most
+    joints sit close to that median, also in fast movement. A glitch frame is one where the median
+    distance over at least min_joints joints exceeds thr torso lengths. At the first or last frames
+    of a detection run (neighbours on one side only, e.g. the last frame before the player leaves the
+    picture) the one-sided median lags behind real movement, so there the limit is edge × thr.
+    Returns a (T,) bool mask.
+    """
+    k_ = np.asarray(kpts, np.float64)
+    T = len(k_)
+    det = np.asarray(detected, bool)
+    out = np.zeros(T, bool)
+    if T < 3 or not np.isfinite(scale) or scale <= 1:
+        return out
+    ok = (k_[:, :, 2] >= MIN_CONF) & det[:, None]
+    xy = np.where(ok[..., None], k_[:, :, :2], np.nan)
+    nb_b, nb_a = [], []
+    for d in range(1, k + 1):
+        b, a = np.full_like(xy, np.nan), np.full_like(xy, np.nan)
+        b[d:], a[:T - d] = xy[:T - d], xy[d:]
+        nb_b.append(b)
+        nb_a.append(a)
+    before = np.isfinite(np.stack(nb_b)[..., 0]).any(axis=0)
+    after = np.isfinite(np.stack(nb_a)[..., 0]).any(axis=0)
+
+    def median_dist(nb, m):
+        """Median over the body joints of each joint's distance from the median of its neighbours `nb`,
+        over the joints selected by `m`; and how many joints that was."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)   # all-NaN neighbourhoods
+            dist = np.linalg.norm(xy - np.nanmedian(np.stack(nb), axis=0), axis=-1) / scale
+            m = m & ok & np.isfinite(dist)
+            n = m[:, 5:].sum(axis=1)
+            md = np.nanmedian(np.where(m, dist, np.nan)[:, 5:], axis=1)
+        return np.nan_to_num(md), n
+
+    md, n = median_dist(nb_b + nb_a, before & after)
+    out = (n >= min_joints) & (md > thr)
+    for nb, side in ((nb_b, before & ~after), (nb_a, after & ~before)):   # edges of a detection run
+        md1, n1 = median_dist(nb, side)
+        out |= (n < min_joints) & (n1 >= min_joints) & (md1 > edge * thr)
+    return out
+
+
+def short_gaps(detected, fps, max_sec=0.15):
+    """Frames of a detection gap of at most max_sec with the person detected on both sides: the
+    detector missed them for a moment (motion blur, a small figure); they are bridged, not shown empty."""
+    det = np.asarray(detected, bool)
+    T = len(det)
+    g = max(1, int(round(max_sec * fps)))
+    out = np.zeros(T, bool)
+    for a, b in spans(~det):
+        if a > 0 and b < T - 1 and b - a + 1 <= g:
+            out[a:b + 1] = True
+    return out
+
+
+def smooth_keypoints(kpts, detected, fps, half_sec=0.1, min_w=0.2, long_sec=0.3):
     """
     Zero-lag temporal smoothing of keypoint trajectories for recorded video.
 
@@ -213,10 +307,28 @@ def smooth_keypoints(kpts, detected, fps, half_sec=0.1, min_w=0.2):
     quadratic over ±half_sec (a Savitzky-Golay style fit) instead of a causal filter: no delay,
     and peaks such as the top of a jump keep their height. Each sample is weighted by its
     keypoint confidence times a tricube kernel; one robust pass (bisquare on the residuals)
-    stops a single wrong detection from bending the fit. A point that was below the confidence
-    threshold but has confident neighbours on both sides is filled in and marked as usable.
+    stops a single wrong detection from bending the fit. Where fewer than three confident
+    samples fall inside the window a quadratic is not determined; there the confidence-weighted
+    mean of the same window is used instead (it cannot overshoot, and it keeps a fast peak that
+    a longer window would flatten, e.g. the wrist at the release of a jump shot). Where the
+    movement is slow (a yoga pose, a hold) a second fit over ±long_sec takes over, blended by how
+    well the two agree relative to the local noise, so a still pose does not wobble and a fast
+    one does not lag.
 
-    kpts: (T, 17, 3) with conf = 0 where nobody was detected. Returns a new (T, 17, 3) array.
+    What is shown and judged is kept steady as well:
+      - glitch frames (glitch_frames: the whole body misplaced for a frame or two) and short
+        detection gaps (short_gaps) are rebuilt from the frames on either side;
+      - confidence is a running median over ±half_sec, so a joint does not blink on or off for
+        a single frame (also the dashed hidden limbs);
+      - a point that is below the confidence threshold with confident neighbours on both sides
+        (within half_sec) is filled in and marked as usable;
+      - a point that is confident only for a moment (< MIN_SHOWN_SEC) while the person is seen
+        before and after is marked as not usable (it would blink on for a few frames);
+      - low-confidence points (drawn dashed as hidden limbs) are fitted too, with a small weight,
+        and take the ±long_sec fit, so they do not jump with the detector's guesses.
+
+    kpts: (T, 17, 3) with conf = 0 where nobody was detected. Returns a new (T, 17, 3) array, which
+    also covers the bridged gaps (short_gaps(detected, fps)).
     """
     kpts = np.asarray(kpts, np.float32)
     T = len(kpts)
@@ -226,23 +338,34 @@ def smooth_keypoints(kpts, detected, fps, half_sec=0.1, min_w=0.2):
     h = max(2, int(round(half_sec * fps)))
     xy = kpts[:, :, :2].astype(np.float64)
     conf = kpts[:, :, 2].astype(np.float64)
-    base_w = np.where((conf >= min_w) & det[:, None], conf, 0.0)
+    scale = _torso_scale(kpts, det)
+    glitch = glitch_frames(kpts, det, scale)
+    use = det & ~glitch                       # frames whose detection is used
+    rebuild = glitch | short_gaps(det, fps)   # frames drawn from their neighbours
+    shown_frames = use | rebuild
+    base_w = np.where(use[:, None], np.where(conf >= min_w, conf, LOW_W), 0.0)
     offs = np.arange(-h, h + 1)
-    kern = (1 - (np.abs(offs) / (h + 1)) ** 3) ** 3
 
-    def shifted(a, d):  # a[t + d], zero padded
-        out = np.zeros_like(a)
+    def shifted(a, d, fill=0):  # a[t + d], padded
+        out = np.full_like(a, fill)
+        if abs(d) >= T:   # a window longer than the clip: nothing to shift in (a slice would wrap around)
+            return out
         if d >= 0:
             out[:T - d] = a[d:]
         else:
             out[-d:] = a[:T + d]
         return out
 
-    def fit(w):
+    def fit(w, hw):
+        """Weighted local quadratic over ±hw frames (tricube kernel), value at the centre. Also returns
+        the support (sum of the weights), the effective number of samples behind it, the share of
+        the centre sample in its own fitted value (its leverage) and the weighted mean of the window."""
         S = np.zeros((5, T, 17))
         B = np.zeros((3, T, 17, 2))
-        for d, k in zip(offs, kern):
-            wd = shifted(w, d) * k
+        sq = np.zeros((T, 17))
+        for d in range(-hw, hw + 1):
+            wd = shifted(w, d) * (1 - (abs(d) / (hw + 1)) ** 3) ** 3
+            sq += wd ** 2
             xd = shifted(xy, d)
             for p in range(5):
                 S[p] += wd * float(d) ** p
@@ -252,34 +375,116 @@ def smooth_keypoints(kpts, detected, fps, half_sec=0.1, min_w=0.2):
                       np.stack([S[2], S[3], S[4]], -1)], -2)            # (T, 17, 3, 3)
         ok = np.abs(np.linalg.det(A)) > 1e-6 * np.maximum(S[0], 1e-9) ** 3
         A[~ok] = np.eye(3)
+        Ai = np.linalg.inv(A)
         out = np.empty((T, 17, 2))
         for c in range(2):
             rhs = np.stack([B[0][..., c], B[1][..., c], B[2][..., c]], -1)[..., None]
-            out[..., c] = np.linalg.solve(A, rhs)[..., 0, 0]
+            out[..., c] = (Ai @ rhs)[..., 0, 0]
         mean = np.divide(B[0], np.maximum(S[0], 1e-9)[..., None])   # weighted mean fallback
         out[~ok] = mean[~ok]
-        return out, S[0]
+        lev = np.where(ok, w * Ai[..., 0, 0], np.divide(w, np.maximum(S[0], 1e-9)))
+        n_eff = np.divide(S[0] ** 2, np.maximum(sq, 1e-12))
+        return out, S[0], n_eff, np.clip(lev, 0.0, 1.0), mean
 
-    sm, support = fit(base_w)
-    # robust pass: down-weight samples far from the first fit (bisquare, scale from the residuals)
-    torso = np.linalg.norm((xy[:, 5] + xy[:, 6]) / 2 - (xy[:, 11] + xy[:, 12]) / 2, axis=1)
-    scale = np.nanmedian(np.where(det & (torso > 1), torso, np.nan))
-    if np.isfinite(scale) and scale > 1:
-        r = np.linalg.norm(xy - sm, axis=2) / (0.25 * scale)
-        sm, support = fit(base_w * np.where(r < 1, (1 - r ** 2) ** 2, 0.0))
+    def robust_fit(hw):
+        """The fit, then once more with samples far from it down-weighted (bisquare, zero beyond half a
+        torso length). The distance is measured from the fit its neighbours give without the sample
+        (leave-one-out: residual divided by 1 - leverage): with few confident frames in the window a
+        quadratic would otherwise pass right through a wrong detection and keep it (a wrist the
+        detector places alternately up and collapsed onto the forearm)."""
+        sm, support, n_eff, lev, mean = fit(base_w, hw)
+        if np.isfinite(scale) and scale > 1:
+            r = np.linalg.norm(xy - sm, axis=2) / np.maximum(1 - lev, 0.1) / (0.5 * scale)
+            sm2, support2, n_eff2, _, _ = fit(base_w * np.where(r < 1, (1 - r ** 2) ** 2, 0.0), hw)
+            keep = support2 > 0
+            sm = np.where(keep[..., None], sm2, sm)
+            support = np.where(keep, support2, support)
+            n_eff = np.where(keep, n_eff2, n_eff)
+        # fewer than three confident samples cannot carry a quadratic: the weighted mean of the window,
+        # with the plain confidence weights (with so few samples the robust weights are not reliable:
+        # the fit without a sample is made of the doubtful ones and would reject a confident one)
+        g = np.clip(n_eff - 2.0, 0.0, 1.0)[..., None]
+        return g * sm + (1 - g) * mean, support, n_eff
 
-    out = kpts.copy()
-    good = (support > 0) & det[:, None]
-    out[:, :, :2] = np.where(good[..., None], sm, xy).astype(np.float32)
+    sm, support, _ = robust_fit(h)
+    # slow movement (a yoga pose, a hold): the same fit over ±long_sec averages the detector's noise
+    # over three times as many frames. It is used where it agrees with the short fit to within a few
+    # times the local noise (the scatter of the detections around the short fit), and blended back to
+    # the short fit as they part: in fast movement (a jump, a release) the short fit stays, with no lag.
+    hl = int(round(long_sec * fps))
+    if hl > h and np.isfinite(scale) and scale > 1:
+        sml, supl, _ = robust_fit(hl)
+        res = np.where(((support > 0) & (base_w > 0))[..., None], xy - sm, np.nan)
+        res = np.linalg.norm(res, axis=2)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            noise = np.nanmedian(np.stack([shifted(res, d, np.nan) for d in range(-hl, hl + 1)]), axis=0)
+        noise = np.maximum(np.nan_to_num(noise, nan=0.0), 0.003 * scale)
+        gap = np.linalg.norm(sml - sm, axis=2)
+        a = np.clip((gap / noise - BLEND_NOISE[0]) / (BLEND_NOISE[1] - BLEND_NOISE[0]), 0.0, 1.0)
+        # the short fit is kept around a fast moment as well, and the blend changes over a few frames
+        # instead of switching from one frame to the next (which would itself make the joint jitter)
+        a = np.max(np.stack([shifted(a, d) for d in range(-h, h + 1)]), axis=0)
+        a = np.mean(np.stack([shifted(a, d) for d in range(-h, h + 1)]), axis=0)
+        a = a[..., None]
+        sm = np.where((supl > 0)[..., None], (1 - a) * sml + a * sm, sm)
+    pos = np.where(((support > 0) & use[:, None])[..., None], sm, xy)
+    c = np.where(use[:, None], conf, np.nan)
+
+    # rebuilt frames: straight line between the nearest used frames, the lower confidence of the two
+    idx = np.flatnonzero(use)
+    for a, b in spans(rebuild):
+        j = np.searchsorted(idx, a)
+        if j == 0 or j >= len(idx):
+            shown_frames[a:b + 1] = False
+            continue
+        p, n = idx[j - 1], idx[j]
+        al = ((np.arange(a, b + 1) - p) / (n - p))[:, None, None]
+        pos[a:b + 1] = (1 - al) * pos[p] + al * pos[n]
+        c[a:b + 1] = np.minimum(conf[p], conf[n])
+
+    # confidence: running median over ±h of the frames shown, so it does not flicker frame to frame;
+    # the window stays centred, so it narrows towards the ends of a run (the last frame before the
+    # person leaves keeps its own confidence instead of taking the earlier frames')
+    reach = np.zeros(T, int)
+    for a, b in spans(shown_frames):
+        reach[a:b + 1] = np.minimum(np.arange(a, b + 1) - a, b - np.arange(a, b + 1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        cs = np.nanmedian(np.stack([np.where((np.abs(d) <= reach)[:, None], shifted(c, d, np.nan), np.nan)
+                                    for d in offs]), axis=0)
+    cs = np.where(shown_frames[:, None] & np.isfinite(cs), cs, 0.0)
+
+    valid = cs >= MIN_CONF
     # fill short dropouts: confident neighbours on both sides within the window
-    valid = base_w >= MIN_CONF
     left = np.zeros((T, 17), bool)
     right = np.zeros((T, 17), bool)
     for d in range(1, h + 1):
-        left |= shifted(valid.astype(float), -d) > 0
-        right |= shifted(valid.astype(float), d) > 0
-    fill = det[:, None] & ~(conf >= MIN_CONF) & left & right
-    out[:, :, 2] = np.where(fill, MIN_CONF + 0.05, conf).astype(np.float32)
+        left |= shifted(valid, -d, False)
+        right |= shifted(valid, d, False)
+    fill = shown_frames[:, None] & ~valid & left & right
+    cs[fill] = MIN_CONF + 0.05
+    # drop moments: visible for less than MIN_SHOWN_SEC with the person seen and the joint hidden around it
+    r_min = max(2, int(round(MIN_SHOWN_SEC * fps)))
+    for j in range(17):
+        for a, b in spans(valid[:, j] | fill[:, j]):
+            if b - a + 1 < r_min and a > 0 and b < T - 1 and shown_frames[a - 1] and shown_frames[b + 1]:
+                cs[a:b + 1, j] = np.minimum(cs[a:b + 1, j], MIN_CONF - 0.05)
+
+    # a hidden point (drawn dashed) is the detector's guess for a joint it cannot see, e.g. the far leg
+    # of a person filmed from the side; it is never measured, only drawn, so it takes the ±long_sec
+    # fit, blended in as the confidence falls from MIN_CONF to min_w: a guess that hops between two
+    # places (the far ankle read at knee height every few frames) is drawn steady instead of jumping.
+    # The plain fit, not the robust one: with two clusters of guesses the robust pass follows whichever
+    # has more frames in the window and glides across when that changes.
+    hid, _, n_hid, _, mean_hid = fit(base_w, max(hl, h))
+    g = np.clip(n_hid - 2.0, 0.0, 1.0)[..., None]
+    hid = g * hid + (1 - g) * mean_hid
+    hb = np.clip((MIN_CONF - cs) / (MIN_CONF - min_w), 0.0, 1.0)[..., None]
+    pos = np.where(use[:, None, None], (1 - hb) * pos + hb * hid, pos)
+    out = kpts.copy()
+    out[:, :, :2] = np.where(shown_frames[:, None, None], pos, xy).astype(np.float32)
+    out[:, :, 2] = cs.astype(np.float32)
     return out
 
 

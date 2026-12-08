@@ -79,10 +79,11 @@ def register_fonts():
 # ---------------------------------------------------------------- kaynak tablosu (iddia -> dosya:satır)
 SOURCES = [
     ("MediaPipe Pose Landmarker (33 nokta → 17 vücut noktası); kayıtlı videoda heavy, canlıda full model; YOLOv8 isteğe bağlı", "core/pose_detector.py"),
-    ("Ağ girişi 640 px; küçük kişide kırpıp ikinci kez çıkarım", "core/pose_detector.py:79,176-178"),
-    ("8 eklem açısı + gövde eğimi (9 özellik), üç noktadan arccos", "core/features.py:21-39,67-73,75-97"),
-    ("Açılar piksel konumuna değil açıya bağlı: boy/uzaklık değişmez", "core/features.py:67-73"),
-    ("Kayıtlı videoda gecikmesiz yerel ikinci derece uyum (±0,1 sn), güvenle ağırlıklı", "core/features.py:194-205"),
+    ("Ağ girişi 640 px; küçük kişide kırpıp ikinci kez çıkarım", "core/pose_detector.py:233,356-358"),
+    ("8 eklem açısı + gövde eğimi (9 özellik), üç noktadan arccos", "core/features.py:31-51,77-111"),
+    ("Açılar piksel konumuna değil açıya bağlı: boy/uzaklık değişmez", "core/features.py:77-84"),
+    ("Kayıtlı videoda gecikmesiz yerel ikinci derece uyum (±0,1 sn, yavaş harekette ±0,3 sn), güvenle ağırlıklı; hatalı kare ve kısa boşluk onarımı, güvenin kayan medyanı; gizli eklemler ±0,3 sn düz eğriyle", "core/features.py:239-487; scripts/keypoint_stability.py"),
+    ("Aynı kişi kararı: güveni en az 0,1 olan noktaların boyu ve konumu", "core/features.py:144-217"),
     ("Canlı modda One Euro filtresi", "core/filters.py:1-6; core/live.py:28,92"),
     ("DTW: maliyet = ağırlıklı ortalama açı farkı (en çok 90°), Sakoe-Chiba bandı, geri izleme", "core/comparator.py:139-151,190-204,232-268"),
     ("Altdizi DTW: referansın tekrarlarını kullanıcı dizisinde bulur", "core/comparator.py:336-366"),
@@ -259,8 +260,15 @@ def build_story(st, width):
               "noktadan hesaplanır: θ = arccos((A−B)·(C−B) / |A−B||C−B|). Açılar kişinin boyuna, kameraya uzaklığına ve "
               "kadrajdaki yerine bağlı değildir (core/features.py)."))
     m.append(("3.3 Filtreleme (One Euro ve yerel uyum)",
-              "Anahtar noktalar kare kare titrer. Kayıtlı videoda her koordinata ±0,1 sn içinde, güvenle ağırlıklı yerel ikinci "
-              "derece eğri uydurulur (gecikme yok, sıçramanın tepe noktası korunur). Canlı modda sonraki kareler henüz "
+              "Anahtar noktalar kare kare titrer; bazı kliplerde (yoga akışları, küçük ya da kısmen görünen kişi) MediaPipe "
+              "tüm vücudu tek bir karede başka yere koyar, kişiyi birkaç kare kaybeder ya da bir eklemin güveni 0,35 eşiği "
+              "çevresinde gidip gelir. Kayıtlı videoda böyle kareler ve 0,15 sn'ye kadar boşluklar komşu karelerden kurulur. "
+              "Her koordinata ±0,1 sn içinde, güvenle ağırlıklı yerel ikinci derece eğri uydurulur (gecikme yok, sıçramanın "
+              "tepe noktası korunur); yavaş harekette ±0,3 sn'lik eğri karıştırılır. Güven kayan medyanla düzeltilir, böylece "
+              "eklemler yanıp sönmez. Kesik çizilen gizli eklemler (yandan çekimde uzak bacak) ölçülmez, sıçramasın diye "
+              "±0,3 sn'lik eğriyle çizilir. Aynı kişi kararı güveni en az 0,1 olan noktaların boyuyla verilir (yalnız güvenli "
+              "noktalarla yandan plankta kişi her iki karede bir yarı boya düşüyordu). Kütüphanenin 33 videosunda bir eklemin çizim biçiminin değişmesi 2334'ten 528'e, tek "
+              "karelik sıçramalar 1349'dan 61'e iner (scripts/keypoint_stability.py). Canlı modda sonraki kareler henüz "
               "olmadığından One Euro filtresi kullanılır: yavaşken çok, hızlıyken az yumuşatır (core/features.py, core/filters.py)."))
     m.append(("3.4 DTW ile zaman hizalama",
               "İki kişi aynı hareketi farklı hızda yapar. Dinamik Zaman Bükmesi (DTW), kullanıcının her karesini referanstaki "
@@ -290,11 +298,13 @@ def build_story(st, width):
               "kısalması ölçeği bozmaz (tüm klip medyanı bir duraklamada 1,14 veriyordu, çift medyanı 1,00). F yalnız "
               "kullanıcı referansın aynası ise yatay yansımadır. Dönme yoktur: kameralar düz, dönme de karşılaştırmak "
               "istediğimiz gövde eğimini silerdi. Uzuvlar tek tek taşınmaz, fark görünür kalır. Referans %55 opaklıkla "
-              "cv2.addWeighted ile çizilir, kullanıcı turuncu, tolerans dışı eklemler kırmızı; her karede \"Ref k82 = "
-              "Kullanıcı k98\" etiketi ve DTW yolu küçük bir grafikte görünür. Aynı analiz hizasız bir sürüm de üretir "
-              "(aynı kare numarası, referans kendi konumunda). Bilinen doğruya karşı: duraklamalı kopyada DTW ortalama "
-              "0,32 kare (aynı kare no: 14,7), küçültülmüş kopyada eklem hatası 0,061 gövde boyu (hizasız 4,77) "
-              "(core/overlay.py, scripts/alignment_check.py)."))
+              "cv2.addWeighted ile çizilir, kullanıcı turuncu, tolerans dışı eklemler kırmızı; her karede \"Ref k84 = "
+              "Kullanıcı k104\" etiketi ve DTW yolu küçük bir grafikte görünür. Aynı analiz hizasız bir sürüm ve ikisini "
+              "kare kare yan yana koyan bir video da üretir (aynı kare numarası, referans kendi konumunda). Bilinen doğruya "
+              "karşı (MediaPipe heavy): duraklamalı kopyada DTW ortalama 0,49 kare (aynı kare no: 13,9), küçültülmüş "
+              "kopyada ölçek 0,587 (doğrusu 0,6) ve eklem uzaklığı 0,07 gövde boyu (hizasız 4,66); yoga akışında 0,68 kare "
+              "ve 0,597. Tüm vücut dönüşümü bilinen bir kol farkının %100'ünü gösterir; her karede Procrustes %76'sını, "
+              "uzuv uzuv oturtma %0'ını (core/overlay.py, scripts/alignment_check.py, scripts/spatial_ablation.py)."))
     m.append(("3.8 Top takibi ve parabolik atış yayı",
               "Yalnızca klasik görüntü işleme: HSV uzayında turuncu/deri rengi eşiği, elips çekirdekli morfolojik açma ve kapama "
               "(gürültüyü siler, topun siyah dikişlerini kapatır), sonra kontur süzgeci (alan, yarıçap aralığı, çember "

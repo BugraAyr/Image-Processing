@@ -11,6 +11,7 @@ const VIEWS = {
   perform: () => import('./views/perform.js'),
   results: () => import('./views/results.js'),
   pipeline: () => import('./views/pipeline.js'),
+  evidence: () => import('./views/evidence.js'),
 };
 let active = null, activeName = null, navSeq = 0, navAbort = null;
 
@@ -268,7 +269,7 @@ function onKey(e) {
   if (k === 'l') { setLang(i18n.lang === 'tr' ? 'en' : 'tr'); return; }
   if (k === 'm') { cycleSound(); return; }
   if (k === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); return; }
-  if (['1', '2', '3', '4'].includes(k)) {
+  if (['1', '2', '3', '4', '5'].includes(k)) {
     const b = document.querySelectorAll('.tabs button')[+k - 1];
     if (!b.disabled) b.click();
     return;
@@ -290,6 +291,7 @@ async function boot() {
     if (s === 'perform') go('perform', store.move);
     if (s === 'results') go('results', store.result);
     if (s === 'pipeline') go('pipeline', store.result);
+    if (s === 'evidence') go('evidence');
   }));
   window.addEventListener('hashchange', route);
   window.addEventListener('keydown', onKey);

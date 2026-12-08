@@ -22,7 +22,9 @@ const ICON = {
   next: '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 4v12M5 5l6 5-6 5"/></svg>',
 };
 
-export async function mount(root, [rid, segArg], signal) {
+// Route: #/results/<id>[/s<segment> | /f<frame>[/<view>]]: a frame and a video view open the result
+// at that moment (the evidence page links its cases this way).
+export async function mount(root, [rid, segArg, viewArg], signal) {
   rid = rid || store.result;
   const el = document.createElement('section');
   el.className = 'view view-results';
@@ -324,7 +326,7 @@ export async function mount(root, [rid, segArg], signal) {
       </section>
       <div class="player">
         <div class="stage-box"><div class="video stage${blendOn ? ' blend' : ''}" id="stage">
-          ${keep ? '<span id="vid"></span>' : `<video id="vid" muted playsinline preload="auto" src="/media/results/${R.video}"></video>`}
+          ${keep ? '<span id="vid"></span>' : `<video id="vid" muted playsinline preload="auto" src="/media/results/${VIEW_SRC[view]()}"></video>`}
           <canvas id="ov"></canvas>
           <div class="divider"></div>
           <span class="tag"><span class="swatch ref"></span>${t('legend.ref')}</span>
@@ -491,9 +493,14 @@ export async function mount(root, [rid, segArg], signal) {
   });
 
   const $ = (s) => el.querySelector(s);
-  // video view: side-by-side panels, or the overlay video with both alignments ('blend') or none ('raw')
+  // video view: side-by-side panels, or the overlay video with both alignments ('blend') or none ('raw'),
+  // or both overlays next to each other, frame for frame ('compare': what the alignment contributes)
   let vid, clock, view = 'side', blendOn = false;
-  const VIEW_SRC = { side: () => R.video, blend: () => R.blend?.video, raw: () => R.blends?.raw?.video };
+  const VIEW_SRC = {
+    side: () => R.video, blend: () => R.blend?.video, raw: () => R.blends?.raw?.video, compare: () => R.blends?.compare?.video,
+  };
+  // a link may open the result in another view (#/results/<id>/f104/compare): start in it, one video load
+  if (viewArg && VIEW_SRC[viewArg]?.()) { view = viewArg; blendOn = view !== 'side'; }
   const views = () => Object.keys(VIEW_SRC).filter((m) => VIEW_SRC[m]());
   function bind(first) {
     if (first) {
@@ -874,8 +881,10 @@ export async function mount(root, [rid, segArg], signal) {
       g.restore();
       angleArc(g, A, B, T, `${int(b.release_angle_deg)}°`, { color, scale: sc });
     }
-    // the current moment of difference, if the playhead is inside one
-    const ev = R.events.find((e) => i >= e.start_i && i <= e.end_i);
+    // the current moment of difference, if the playhead is inside one; where moments overlap, the one
+    // whose peak is nearest (the one just jumped to from the list)
+    const ev = R.events.filter((e) => i >= e.start_i && i <= e.end_i)
+      .reduce((a, e) => (!a || Math.abs(e.peak_i - i) < Math.abs(a.peak_i - i) ? e : a), null);
     const off = Object.entries(status).filter(([, s]) => s !== 'o').map(([id]) => id);
     if (store.layers.angles && up) {
       const ids = new Set(ev ? [ev.id, ...ev.also.map((a) => a.id)] : off);
@@ -892,7 +901,8 @@ export async function mount(root, [rid, segArg], signal) {
     const co = $('#callout');
     if (ev && up) {
       const f = feats[ev.id];
-      if (i === ev.peak_i || vid.paused) correction(g, Rr, f, ev.ref, { scale: sc });
+      // form checks (stance width, ...) have no joint angle to rotate: only angle moments get the arrow
+      if (f && (i === ev.peak_i || vid.paused)) correction(g, Rr, f, ev.ref, { scale: sc });
       co.hidden = false;
       co.className = `callout ${ev.severity}`;
       co.innerHTML = `<span class="mk ${ev.severity}">${R.events.indexOf(ev) + 1}</span><span class="txt"><b>${cueText(ev.id, ev.dir)}</b>${pair(ev.user, ev.ref, ev.unit)}</span>`;
@@ -950,9 +960,10 @@ export async function mount(root, [rid, segArg], signal) {
 
   render();
   // open on the first moment of difference: the most informative still for an audience
-  const segOpen = /^s(\d+)$/.exec(segArg || '');
+  const segOpen = /^s(\d+)$/.exec(segArg || ''), frameOpen = /^f(\d+)$/.exec(segArg || '');
   const jumpFirst = () => {
     if (segOpen && SEGS[+segOpen[1] - 1]) playSegment(+segOpen[1]);
+    else if (frameOpen) seekFrame(+frameOpen[1]);
     else if (R.events.length) showEvent(0); else seekFrame(0);
   };
   if (vid.readyState >= 2) jumpFirst(); else vid.addEventListener('loadeddata', jumpFirst, { once: true });

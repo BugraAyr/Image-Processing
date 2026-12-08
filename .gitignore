@@ -15,7 +15,14 @@ results/
 uploads/
 recordings/
 videos/
-eval_report/
+eval_report/*
+# ... except the measured summaries the README and the evidence screen cite (the runs stay local)
+!eval_report/alignment.md
+!eval_report/alignment.json
+!eval_report/spatial.md
+!eval_report/spatial.json
+!eval_report/stability.md
+!eval_report/stability.json
 
 # stock clips are downloaded by tools/fetch_moves.py (their license allows use, not redistribution)
 moves/.downloads/

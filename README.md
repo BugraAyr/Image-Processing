@@ -11,6 +11,28 @@ other players), two yoga moves (a Warrior I → II flow; a seated side bend done
 in the same class), and four exercises with labelled correct and deliberately wrong takes (squat,
 biceps curl, lunge, plank). The interface and the spoken feedback are bilingual (Turkish / English).
 
+For the course: the [submission checklist](#submission-checklist) maps every requirement of the
+brief to a file, and the **Evidence** screen of the app (`5`) opens each of the brief's four test
+cases on the frame that shows it. The output video is
+[`docs/media/showreel_en.mp4`](docs/media/showreel_en.mp4) (57 s; Turkish: `showreel_tr.mp4`).
+
+## Submission checklist
+
+| The brief asks for | Where |
+|---|---|
+| One-page report | [`docs/report_one_page.docx`](docs/report_one_page.docx), built by `tools/build_one_page.py` (save as PDF from Word for the upload) |
+| Runnable source code | this repository; run with `python app.py` or `python main.py analyze …` ([Quick start](#quick-start)) |
+| README with setup and run commands | this file |
+| Short output video | [`docs/media/showreel_en.mp4`](docs/media/showreel_en.mp4), rendered by `python tools/make_showreel.py` from the four evidence results |
+| Input videos | in the repository: `moves/jump-shot/` (our own recordings) and the MIT-licensed exercise clips; downloaded by `python tools/fetch_moves.py`: the Mixkit clips (license forbids redistribution) |
+| Model downloads and key parameters | [Tested environment](#tested-environment): MediaPipe Pose Landmarker *heavy* / *full*, confidence 0.35, DTW band 60%, … |
+| Python and package versions | [`requirements-lock.txt`](requirements-lock.txt) (exact) and [Tested environment](#tested-environment) |
+| Low-confidence or missing landmarks | [Overlay](#overlay-the-reference-drawn-on-your-video): not drawn or compared below 0.35, short gaps interpolated, long gaps marked |
+| Own code vs existing code; generative AI | [What we implemented and what we reused](#what-we-implemented-and-what-we-reused) |
+| Sources of videos, models, borrowed code | [Credits and licenses](#credits-and-licenses), [Sources](#sources) |
+| Both alignments visible; unaligned vs aligned | every analysis renders `overlay.mp4`, `overlay_raw.mp4` and both side by side, `overlay_compare.mp4`; [the four test cases](#the-four-test-cases-of-the-brief) |
+| Frame correspondence ("reference frame 42 = user frame 57") | burned into every overlay frame (`Ref f84 = User f104`) and on the evidence screen |
+
 ## Quick start
 
 | | |
@@ -37,13 +59,13 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 
 | Key | |
 |---|---|
-| `1` – `4` | Movement · Perform · Results · How it works |
+| `1` – `5` | Movement, Perform, Results, How it works, Evidence |
 | `Space` | start a live attempt / play–pause |
 | `Enter` | finish the live attempt and analyze |
 | `←` `→` | one frame (with `Shift`: ten) |
 | `N` `P` | next / previous moment of difference |
 | `G` | guided replay: stops at the 3 largest differences and says the correction |
-| `V` | video view: side by side → aligned overlay → unaligned overlay |
+| `V` | video view: side by side → aligned overlay → unaligned overlay → unaligned and aligned next to each other |
 | `R` | play the current segment on repeat (again: stop) |
 | `L` | Turkish ⇄ English |
 | `M` | sound: voice + tones → tones only → off |
@@ -55,10 +77,10 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 |---|---|---|
 | 1 Input | OpenCV decodes the video frame by frame | `core/motion.py` |
 | 2 Network input | letterbox to the detector input (MediaPipe 224 × 224, YOLO 640 × 640) | `core/pose_detector.py` |
-| 3 Person detection | **MediaPipe Pose Landmarker** (default): *heavy* model for recorded video (detected once, cached), *full* for the live camera; YOLOv8m/n-pose with `POSE_BACKEND=yolo`. Main person chosen by area, confidence and continuity; if MediaPipe misses a small person, square crops are searched at a larger scale | `core/pose_detector.py` |
+| 3 Person detection | **MediaPipe Pose Landmarker** (default): *heavy* model for recorded video (detected once, cached), *full* for the live camera; YOLOv8m/n-pose with `POSE_BACKEND=yolo`. Main person chosen by area, confidence and continuity; if MediaPipe misses a small person, square crops are searched at a larger scale; a pose that collapses onto part of the body is detected again in a crop around where the person was | `core/pose_detector.py`, `core/features.py` (`select_subject`) |
 | 4 Keypoints | MediaPipe's 33 landmarks mapped onto the 17 COCO body points (visibility = confidence); small subjects are cropped and re-inferred; left/right swaps repaired | `core/pose_detector.py` |
 | 5 Joint angles | 8 joint angles + torso lean: scale- and position-invariant features | `core/features.py` |
-| 6 Signal cleaning | keypoint trajectories smoothed without lag (confidence-weighted local quadratic fit over ±0.1 s, one robust pass), impossible-speed angle spikes rejected, short gaps interpolated | `core/features.py` |
+| 6 Signal cleaning | a frame the detector got wrong (the whole body misplaced for a frame) and detection gaps up to 0.15 s are rebuilt from the frames around them; trajectories smoothed without lag (confidence-weighted local quadratic over ±0.1 s, over ±0.3 s where the movement is slow; robust leave-one-out pass); confidence smoothed so a joint does not blink on or off; impossible-speed angle spikes rejected, short gaps interpolated ([details](#steady-keypoints)) | `core/features.py` |
 | 7 Time alignment | subsequence DTW finds every repetition; DTW aligns each frame-to-frame | `core/comparator.py` |
 | 8 Scoring | tolerance curve per joint, weighted RMS per frame; pose × range of motion + timing | `core/comparator.py`, `core/analysis.py` |
 | 8b Form checks | faults angles miss or misname: stance width, knees caving in (front view), hip line in a plank, front knee past the toes (side view); ratios of body lengths, on the DTW-matched frames, as extra moments of difference | `core/form_checks.py` |
@@ -100,38 +122,131 @@ visible" and draws no reference. With no usable pelvis in the whole clip the ref
 its own image position and the video says "NO SPATIAL ALIGNMENT".
 
 The analysis renders two versions: **aligned** (`overlay.mp4`) and **unaligned** (`overlay_raw.mp4`:
-equal frame numbers, reference at its own image position), so the contribution of the alignment is
-visible. The results screen switches between side by side, aligned and unaligned (`V`). The command
-line can also render each stage on its own:
+equal frame numbers, reference at its own image position), and puts them next to each other, frame
+for frame (`overlay_compare.mp4`: left without alignment, right with both), so the contribution of
+the alignment is visible on the same user frame. The results screen switches between side by side,
+aligned, unaligned and the two next to each other (`V`); `#/results/<id>/f<frame>/compare` opens a
+result on one frame in that view. The command line can also render each stage on its own:
 
 ```bash
 python main.py analyze jump-shot moves/jump-shot/attempts/teammate-take.mp4 --overlays all --lang en
-# -> results/<id>/overlay.mp4, overlay_raw.mp4, overlay_time_only.mp4, overlay_space_only.mp4
+# -> results/<id>/overlay.mp4, overlay_raw.mp4, overlay_time_only.mp4, overlay_space_only.mp4,
+#    overlay_compare.mp4
 ```
 
 Labels in the overlay videos are burned in, in the interface language at the time of the analysis
 (command line: `--lang`, default English). If a render fails, the analysis still succeeds and
 `blends.<variant>.error` in the report says why.
 
+### The four test cases of the brief
+
+The **Evidence** screen (`5`, `core/evidence.py`) shows the brief's four cases, each on one recording
+of the library, as a still of `overlay_compare.mp4` on the frame that demonstrates it, with its
+numbers; *Open at this frame* opens the result there. *Analyze all four again* prepares them (one
+minute on a laptop), and `python tools/make_showreel.py` turns the same four results into the output
+video.
+
+| Case (brief) | Recording | Result |
+|---|---|---|
+| Different movement speeds | jump shot, synthetic copy: the dip at half speed, a 0.6 s hold, the release at 0.7× (6.1 s instead of 4.9 s) | user frame 104 shows reference frame 84 (correct: 84); equal frame numbers would show 104. On average 0.5 frames from the correct frame (max 5) against 13.9 (max 45) |
+| Different position or scale | jump shot, synthetic copy at 0.6× the size, moved to the lower right | scale found ×0.587 (correct ×0.6); reference joint to user joint 0.07 torso lengths, against 4.66 without alignment |
+| A visible movement difference | biceps curl, a take where the upper arm swings forward and up | right shoulder 103° against 4° in the reference at user frame 28 = reference frame 28: drawn red, with the correction; the whole-body transform keeps 0.71 torso lengths of arm offset, a per-limb fit would leave 0.03 |
+| A difficult frame or sequence | jump shot by a teammate, another camera angle | at the release (user frame 77) the right arm crosses in front of the head: the elbow's confidence drops to 0.27, so the right elbow and shoulder angles are not measured in frames 72–94 and the release elbow angle is shown as – rather than guessed; the player walks out of the picture after frame 94, so the reference is placed by estimate for a few frames and then not drawn from frame 109 |
+
+The two synthetic copies are the reference itself, so every warning on them is false, and the
+evidence screen says so. Their known answer lets it check the cause: on the slowed copy the one
+warning (right knee, frame 128) comes from MediaPipe swapping the left and right leg at take-off for a
+few frames, a detector failure the alignment cannot fix (the difficult-frame story of the demo).
+
 ### Checking the alignment against a known answer
 
-`tools/make_cases.py` makes two edited copies of the jump-shot reference for which the right
-alignment is known, and `scripts/alignment_check.py` measures both stages against it
-(`eval_report/alignment.md`, plus all four overlay videos of each case):
+`tools/make_cases.py` makes two edited copies of a reference for which the right alignment is known,
+and `scripts/alignment_check.py` measures both stages against it (`eval_report/alignment.md`, plus
+all overlay videos of each case):
 
 ```bash
-python tools/make_cases.py          # moves/jump-shot/attempts/synthetic-*.mp4 + ground truth .json
-python scripts/alignment_check.py   # -> eval_report/alignment.md, alignment.json
+python tools/make_cases.py --move jump-shot      # moves/<move>/attempts/synthetic-*.mp4 + ground truth .json
+python tools/make_cases.py --move warrior-ii
+python scripts/alignment_check.py                # -> eval_report/alignment.md, alignment.json
 ```
 
-| Case | Measure | Without alignment | With alignment |
-|---|---|---|---|
-| Slower, with a 0.6 s pause (182 vs 147 frames) | frames from the true reference frame, mean (max) | 14.7 (45), equal frame numbers | 0.32 (2), DTW |
-| Shrunk to 0.6× and moved to the lower right | drawn reference joint to user joint, in torso lengths | 4.77 | 0.061 (scale found 0.598) |
+| Move | Copy | DTW error, frames: mean (max) | equal frame numbers | scale found (true) | joint distance, aligned / unaligned |
+|---|---|---|---|---|---|
+| Jump shot | slower, with a hold | **0.49** (5) | 13.88 (45) | 0.993 (1.0) | **0.095** / 0.313 |
+| Jump shot | smaller, off-centre | 0.46 (2) | 0 (timing unchanged) | **0.587** (0.6) | **0.068** / 4.656 |
+| Warrior I → II | slower, with a hold | **0.68** (5) | 20.65 (50) | 0.999 (1.0) | **0.009** / 0.155 |
+| Warrior I → II | smaller, off-centre | 1.70 (9) | 0 (timing unchanged) | **0.597** (0.6) | **0.015** / 2.222 |
 
-The aligned error equals the detector noise floor (same person, true timing): 0.045 and 0.060 torso
-lengths. Both clips are synthetic (the reference person against themself) and are labelled so in the
-app; they test the alignment, not the coaching.
+Joint distance: mean distance from each drawn reference joint to the detected user joint, in torso
+lengths (MediaPipe *heavy*, 2026-12-08). The aligned values sit at the detector's noise floor
+(same person, true timing: 0.092, 0.067, 0.009, 0.014); the jump shot copies are 0.003 and 0.001 above it.
+Warrior II is a held pose: many frames look alike, so DTW may pick a neighbouring frame (1.70
+frames) without moving the drawing. The copies are labelled
+"Synthetic" in the app; they test the alignment, not the coaching.
+
+### Why one transform for the whole body
+
+The brief asks for a consistent whole-body transform and warns against moving each limb to force
+agreement. `scripts/spatial_ablation.py` measures what the alternatives would hide: a known change is
+added to a synthetic copy (0.7×, moved), and each transform is asked how much of it the overlay still
+shows (`eval_report/spatial.md`, figure `docs/media/spatial_transforms.png`):
+
+| Transform | arm raised 35°: shown | upper body leaning 15°: shown | false offset on unchanged joints |
+|---|---|---|---|
+| **Ours**: pelvis + median torso scale, no rotation | **100%** | **100%** | **0.00** torso lengths |
+| Procrustes (Umeyama similarity fit) per frame | 76% | 44% | 0.06–0.07 (rotates by 0.9° / 6.5°) |
+| Each limb fitted on its own | 0% | 1% | 0.00–0.02 |
+
+A per-frame Procrustes fit spends part of a real difference on rotating the whole skeleton (a lean
+becomes a 6.5° tilt of everything); a per-limb fit removes it. On the real biceps-curl take (above),
+ours keeps 0.71 torso lengths of arm offset with 0.03 on the legs; Procrustes 0.50 with 0.10 on the
+legs; per limb 0.03.
+
+![The biceps-curl take at user frame 28, three transforms](docs/media/spatial_transforms.png)
+
+### Steady keypoints
+
+MediaPipe looks at each frame on its own, so its output jitters, and on some clips (the yoga flows, a
+small or partly hidden person) it misplaces the whole body for a single frame, loses the person for a
+few frames, or lets a joint's confidence hover around the 0.35 threshold, which would make limbs blink
+on and off. `smooth_keypoints` in `core/features.py` cleans each track before anything is drawn or
+measured:
+
+- a frame where most joints jump away from both neighbours (more than 0.4 torso lengths) and gaps
+  of up to 0.15 s are rebuilt from the frames around them;
+- each coordinate is fitted with a confidence-weighted local quadratic over ±0.1 s, which follows a
+  jump without lag (with fewer than three confident frames in that window, their weighted mean);
+  where the movement is slow (a held pose) a ±0.3 s fit is blended in, judged by how far the two
+  fits differ against the local noise, so a fast movement keeps the short window; a robust pass
+  compares each frame with a fit made without it, so one wrong frame cannot pull the curve towards
+  itself;
+- the confidence is a running median, so a joint does not blink, and a joint shown for less than
+  0.2 s is not shown at all;
+- a joint drawn dashed is MediaPipe's guess for a joint it cannot see (the far leg of someone filmed
+  from the side). It is never measured, and it takes a plain ±0.3 s fit, so it stays steady instead
+  of hopping between guesses. Its shape is still a guess: on the biceps-curl reference the hidden
+  shin is drawn folded at knee height on some frames;
+- a detection counts as the same person if its size, measured over every point with confidence of at
+  least 0.1, matches. Measured over the confident points only, a plank filmed from the side shrank
+  to half whenever an ankle dipped below 0.35, and every other frame of the sagging-hip take was
+  thrown away;
+- a pose that collapses onto part of the body is detected again in a crop around where the person
+  was a moment ago (`core/pose_detector.py`).
+
+`scripts/keypoint_stability.py` measures the result on all 33 videos of the library
+(`eval_report/stability.md`):
+
+| | style changes of a joint ("blinks") | styles shorter than 0.2 s | one-frame jumps | wobble, median of videos |
+|---|---:|---:|---:|---:|
+| detector output | 2334 | 1712 | 1349 | 0.060 |
+| drawn | **528** | **89** | **61** | **0.009** |
+
+On the warrior copy at 0.6× the size, the drawn joints of the copy are 0.012 torso lengths from the
+reference's drawn joints carried over by the known scale and offset, against 0.059 for the detector
+output (jump shot: 0.061 against 0.123). Peaks are kept: the highest hip position of the jump moves
+by 1 px on the reference and 4 px on the teammate's take. At the release, where MediaPipe reads the
+shooting wrist confidently only every other frame, that wrist is drawn dashed, 10 px below its one
+confident reading.
 
 ## Sound
 
@@ -177,11 +292,16 @@ explains how to record clips that compare well.
 ```
 app.py                Flask server: pages, API, live frames
 main.py               command line (python main.py analyze set-shot attempt.mp4)
-core/                 pose detection, features, comparison, DTW, analysis, live session
+core/                 pose detection, features, comparison, DTW, analysis, overlay, live session,
+                      evidence (the brief's four test cases)
 moves/                the movement library
 static/               interface (vanilla ES modules, no build step), fonts, i18n, voice clips
 templates/index.html  page shell
-tools/                fetch_moves.py, voice_studio.py (+ Colab notebook), build_voice.py
+scripts/              alignment_check.py, spatial_ablation.py, keypoint_stability.py, benchmark.py, evaluate.py,
+                      preflight.py
+tools/                fetch_moves.py, make_cases.py, make_showreel.py, build_one_page.py, voice tools
+docs/                 one-page report, detailed report, demo run sheet, filming guide, media/ (video, figures)
+eval_report/          measured results (alignment.md, spatial.md, stability.md, …)
 tests/                python -m pytest -q
 ```
 
@@ -194,6 +314,10 @@ tests/                python -m pytest -q
   installs MediaPipe on first start).
 - v4 (YOLO): macOS 27 on Apple Silicon (MPS), Python 3.14.10, opencv-python 5.1.0, ultralytics
   8.4.219 (YOLOv8m-pose / YOLOv8n-pose weights), torch 2.15.0, numpy 2.5.5.
+
+- Evidence numbers, output video and figures (2026-12-08): macOS 27.2 on Apple Silicon, CPU
+  inference, Python 3.13.18, mediapipe 0.10.32, opencv-python 5.1.0.95, numpy 2.5.5, Flask 3.1.3,
+  imageio-ffmpeg 0.8.2, Pillow 13.0.0: pinned in [`requirements-lock.txt`](requirements-lock.txt).
 
 `requirements.txt` gives minimum versions so the project installs on Windows, macOS and Linux
 (Python 3.10+). Where MediaPipe has no wheel, the app falls back to YOLOv8-Pose by itself.
@@ -238,15 +362,18 @@ python -m pytest -q
 `tests/test_core.py` covers the engine with synthetic data. `tests/test_pipeline.py` runs on the
 real clips: self-comparison, score ordering, the live session and its recording cache, the HTTP
 API, and that the score recomputed in the "Scoring" view matches the server's.
+`tests/test_overlay.py` covers the spatial transform and every overlay video (including the
+side-by-side one); `tests/test_evidence.py` checks the evidence cases, among them the slowed
+jump shot against its known answer. 77 tests, about 30 s with the keypoint cache.
 
 ## Course report
 
 - **One-page report** (the course template, English): `docs/report_one_page.docx`, built from
   `docs/course_brief_template.docx` by `python tools/build_one_page.py docs/course_brief_template.docx docs/report_one_page.docx`.
-  The yellow sentence is a placeholder for the deliberate-difference clip.
 - **Detailed report** (Turkish): `docs/HareketKocu_Rapor.pdf`, rebuilt with `python tools/build_report.py`
   (needs `pip install reportlab`).
 - **Demo run sheet** (5 minutes, the four evidence cases): `docs/DEMO.md`.
+- **Output video** (57 s): `docs/media/showreel_en.mp4`, `showreel_tr.mp4` (`python tools/make_showreel.py [--lang tr]`).
 
 ## What we implemented and what we reused
 
@@ -256,7 +383,8 @@ API, and that the score recomputed in the "Scoring" view matches the server's.
 | OpenCV: video decoding, resize, `addWeighted`, colour conversion, morphology, contours | keypoint smoothing, joint angles, reliability masks (`core/features.py`, `core/filters.py`) |
 | NumPy | DTW and subsequence DTW, written from scratch, no DTW library (`core/comparator.py`) |
 | imageio-ffmpeg (H.264 writing), Pillow (text with Turkish letters) | spatial alignment and overlay rendering (`core/overlay.py`), side-by-side video (`core/aligned.py`) |
-| Flask (web server) | scoring, events, biomechanics, ball tracking, evaluation and alignment check, the web interface |
+| Flask (web server) | scoring, events, form checks, biomechanics, ball tracking, the web interface |
+| published methods we implemented ourselves: DTW with a Sakoe-Chiba band (Sakoe & Chiba 1978), similarity fit (Umeyama 1991, used only for the comparison) | alignment check against a known answer, spatial-transform comparison, evidence screen and output video (`scripts/`, `core/evidence.py`, `tools/make_showreel.py`) |
 
 **Generative AI:** Claude Code (Anthropic) was used as a programming assistant: to write and refactor
 code, tests and documentation drafts and to review the code against the course brief. The group chose
@@ -270,3 +398,16 @@ the movement, recorded the videos, decided the method and checked the results.
 - Yoga clips: Mixkit #1053 (warrior flow) and #43737 (side bend, two people; two crops), same license, downloaded by `tools/fetch_moves.py`. The two synthetic warrior clips: `python tools/make_cases.py --move warrior-ii`
 - Squat, biceps curl, lunge and plank clips (correct and deliberately wrong takes): demo videos of [Exercise-Correction](https://github.com/NgoQuocBao1010/Exercise-Correction) (MIT), cut to single repetitions, kept in the repository
 - Voice clips: generated with the open model [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache-2.0) by `tools/voice_studio.py`, every take checked with [Whisper](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT)
+
+## Sources
+
+1. Google, *MediaPipe Pose Landmarker* (documentation and models),
+   https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker, accessed 2026-12-08.
+2. H. Sakoe and S. Chiba, "Dynamic programming algorithm optimization for spoken word recognition",
+   *IEEE Trans. ASSP* 26(1), 1978: the DTW recursion and the band constraint in `core/comparator.py`.
+3. S. Umeyama, "Least-squares estimation of transformation parameters between two point patterns",
+   *IEEE Trans. PAMI* 13(4), 1991: the similarity fit compared against in `scripts/spatial_ablation.py`.
+4. OpenCV, *Operations on arrays: addWeighted* (image blending),
+   https://docs.opencv.org/4.x/d2/de8/group__core__array.html, accessed 2026-12-08.
+5. NgoQuocBao1010, *Exercise-Correction* (demo videos, MIT), https://github.com/NgoQuocBao1010/Exercise-Correction,
+   accessed 2026-12-08: the exercise clips; the jump-shot reference video was recorded by the group.

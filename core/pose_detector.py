@@ -93,6 +93,9 @@ def set_backend(name, save=True):
 # MediaPipe landmark index for each COCO keypoint (nose, eyes, ears, shoulders ... ankles)
 MP_TO_COCO = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
 MP_NUM_POSES = 3   # several people may be in the frame; the main person is chosen below
+# a pose whose box is smaller than this share of the person's box a moment ago has collapsed (all
+# points on a small part of the body): it is detected again in a crop around the person
+COLLAPSED = 0.6
 _ARM_PAIRS = [(5, 6), (7, 8), (9, 10)]
 _LEG_PAIRS = [(11, 12), (13, 14), (15, 16)]
 
@@ -202,6 +205,7 @@ class PoseDetector:
     backend = BACKEND
     last_full = None
     _full_all = None
+    _prev_box = None
 
     def __init__(self, model_path=None, conf_threshold=0.35, device=None, quality="accurate", refine=True,
                  backend=None):
@@ -229,12 +233,14 @@ class PoseDetector:
         self.imgsz = 640
         self._prev_center = None
         self._prev_kpts = None
+        self._prev_box = None
         self._prev_gap = 0
         self._full_all = None
 
     def reset_tracking(self):
         self._prev_center = None
         self._prev_kpts = None
+        self._prev_box = None
         self._prev_gap = 0
 
     def _load(self, model_path):
@@ -337,10 +343,18 @@ class PoseDetector:
             self._prev_gap += 1
             return (None, info) if trace else None
         k, (x1, y1, x2, y2) = best
+        # ---- a collapsed pose: all points squeezed into a fraction of the size the person had a
+        # moment ago (MediaPipe on a small figure with the arms overhead, for a frame here and there).
+        # The crop below then starts from where the person was, not from the collapsed box.
+        collapsed = False
+        pb = self._prev_box if self._prev_gap <= 3 else None
+        if pb is not None and max(x2 - x1, y2 - y1) < COLLAPSED * max(pb[2] - pb[0], pb[3] - pb[1]):
+            collapsed = True
+            x1, y1, x2, y2 = pb
         self._prev_center = ((x1 + x2) / 2 / w, (y1 + y2) / 2 / h)
 
         # ---- small person in a high-resolution frame: crop around them and infer again
-        if self.refine and max(h, w) > self.imgsz * 1.25:
+        if self.refine and (max(h, w) > self.imgsz * 1.25 or collapsed):
             side = max(x2 - x1, y2 - y1) * 1.6
             if 32 < side < max(h, w) * 0.8:
                 cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
@@ -373,7 +387,7 @@ class PoseDetector:
                             accepted = True
                 if trace:
                     info["ms"]["refine_pass"] = round((time.perf_counter() - t1) * 1000, 1)
-                    info["refine"] = {"crop": [X1, Y1, X2, Y2], "accepted": accepted,
+                    info["refine"] = {"crop": [X1, Y1, X2, Y2], "accepted": accepted, "collapsed": collapsed,
                                       "conf_before": round(conf_before, 3),
                                       "conf_after": None if conf_after is None else round(conf_after, 3)}
 
@@ -384,6 +398,10 @@ class PoseDetector:
             info["ms"]["total"] = round((time.perf_counter() - t0) * 1000, 1)
         self._prev_kpts = fixed
         self._prev_gap = 0
+        box = self._box(fixed, None, 0)
+        # the size the person had: only a pose that is not itself collapsed sets it
+        if box is not None and not (collapsed and max(box[2] - box[0], box[3] - box[1]) < COLLAPSED * max(x2 - x1, y2 - y1)):
+            self._prev_box = box
         self.last_full = full
         return (fixed, info) if trace else fixed
 

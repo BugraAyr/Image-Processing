@@ -29,7 +29,8 @@ def main():
     a.add_argument("--mirror", choices=["auto", "on", "off"], default="auto")
     a.add_argument("--no-video", action="store_true", help="skip the aligned comparison video")
     a.add_argument("--overlays", default="aligned,raw",
-                   help="overlay videos to render: comma list of aligned, raw, time_only, space_only, or 'all'")
+                   help="overlay videos to render: comma list of aligned, raw, time_only, space_only, or 'all' "
+                        "(with aligned and raw, overlay_compare.mp4 shows the two side by side)")
     a.add_argument("--lang", choices=["en", "tr"], default="en", help="language of the labels in the overlay videos")
     a.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = ap.parse_args()
@@ -73,7 +74,9 @@ def main():
     for e in r["events"]:
         print(f"  frame {e['peak_i']:4d}  {e['severity']:4s}  {e['id']}.{e['dir']:4s}  you {e['user']}°  ref {e['ref']}°")
     for name, b in (r.get("blends") or {}).items():
-        if b.get("video"):
+        if b.get("video") and "temporal" not in b:
+            print(f"overlay {name:<10} results/{b['video']}  ({b['left']} | {b['right']}, side by side)")
+        elif b.get("video"):
             print(f"overlay {name:<10} results/{b['video']}  (time {b['temporal']}, space {b['spatial']}"
                   + (f", torso scale x{b['scale']}" if b.get("scale") else "") + (", reflected" if b.get("reflected") else "") + ")")
         else:

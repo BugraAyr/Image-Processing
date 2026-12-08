@@ -63,7 +63,10 @@ SPATIAL = ("pelvis", "none")
 VARIANTS = {"aligned": ("dtw", "pelvis"), "raw": ("index", "none"),
             "time_only": ("dtw", "none"), "space_only": ("index", "pelvis")}
 VARIANT_FILES = {"aligned": "overlay.mp4", "raw": "overlay_raw.mp4",
-                 "time_only": "overlay_time_only.mp4", "space_only": "overlay_space_only.mp4"}
+                 "time_only": "overlay_time_only.mp4", "space_only": "overlay_space_only.mp4",
+                 "compare": "overlay_compare.mp4"}
+# videos made from two rendered variants: name -> (left, right), shown side by side frame for frame
+COMPOSITES = {"compare": ("raw", "aligned")}
 
 L_HIP, R_HIP, L_SH, R_SH = KP["LEFT_HIP"], KP["RIGHT_HIP"], KP["LEFT_SHOULDER"], KP["RIGHT_SHOULDER"]
 
@@ -205,7 +208,8 @@ LABELS = {
            "estimate": "position estimated (hips not visible)",
            "absent": "user not visible: no reference drawn",
            "absent.ref": "reference not visible: nothing drawn",
-           "no_align": "NO SPATIAL ALIGNMENT", "plot": "DTW path", "plot.x": "user frame", "plot.y": "ref frame"},
+           "no_align": "NO SPATIAL ALIGNMENT", "plot": "DTW path", "plot.x": "user frame", "plot.y": "ref frame",
+           "cmp.raw": "Without alignment", "cmp.aligned": "With alignment: time + space"},
     "tr": {"ref": "Referans", "user": "Kullanıcı", "bad": "kırmızı: tolerans dışı",
            "pair": "Ref k{j}  =  Kullanıcı k{i}",
            "time.dtw": "Zaman: DTW eşleşmesi", "time.index": "Zaman: aynı kare numarası (hizalama yok)",
@@ -215,7 +219,8 @@ LABELS = {
            "estimate": "konum tahmini (kalçalar görünmüyor)",
            "absent": "kullanıcı görünmüyor: referans çizilmedi",
            "absent.ref": "referans görünmüyor: çizilmedi",
-           "no_align": "UZAYSAL HİZALAMA YOK", "plot": "DTW yolu", "plot.x": "kullanıcı karesi", "plot.y": "ref karesi"},
+           "no_align": "UZAYSAL HİZALAMA YOK", "plot": "DTW yolu", "plot.x": "kullanıcı karesi", "plot.y": "ref karesi",
+           "cmp.raw": "Hizalama yok", "cmp.aligned": "Hizalı: zaman + konum"},
 }
 
 
@@ -541,3 +546,54 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             "align": {"measured": int((astat == ALIGN_OK).sum()), "estimated": int((astat == ALIGN_ESTIMATE).sum()),
                       "none": int((astat == ALIGN_NONE).sum()),
                       "absent": int((astat == ALIGN_ABSENT).sum())}}
+
+
+# ------------------------------------------------------------------ composite
+def render_compare(left_path, right_path, out_path, lang="tr", progress_cb=None, should_stop=None,
+                   labels=("cmp.raw", "cmp.aligned")):
+    """
+    Two rendered overlay videos side by side, frame for frame: both halves show the same user
+    frame, the left one without alignment, the right one with both stages. Two 3:4 overlays make a
+    3:2 picture, the shape of the results player. Returns metadata; raises Cancelled or ValueError.
+    """
+    L = LABELS.get(lang, LABELS["en"])
+    ca, cb = open_video(left_path), open_video(right_path)
+    fps = ca.get(cv2.CAP_PROP_FPS) or 30.0
+    total = max(1, int(ca.get(cv2.CAP_PROP_FRAME_COUNT) or 1))
+    writer, written, W, H = None, 0, 0, 0
+    try:
+        while True:
+            if should_stop and should_stop():
+                raise Cancelled()
+            ok_a, a = ca.read()
+            ok_b, b = cb.read()
+            if not (ok_a and ok_b):
+                break
+            if b.shape != a.shape:
+                b = cv2.resize(b, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_AREA)
+            frame = np.hstack([a, b])
+            H, W = frame.shape[:2]
+            half = W // 2
+            cv2.line(frame, (half, 0), (half, H), (16, 16, 16), 4)
+            items = []
+            for x0, key in ((0, labels[0]), (half, labels[1])):
+                text, size = L[key], 17
+                tw = text_width(text, size)
+                x1 = int(x0 + half - 12 - tw - 20)
+                _shade(frame, x1, 10, x0 + half - 12, 40, 0.78)
+                items.append((text, (x1 + 10, 15), size, (255, 255, 255)))
+            draw_texts(frame, items)
+            if writer is None:
+                writer = video_writer(out_path, W, H, fps)
+            writer.send(np.ascontiguousarray(frame))
+            written += 1
+            if progress_cb and written % 10 == 0:
+                progress_cb(min(1.0, written / total))
+    finally:
+        ca.release()
+        cb.release()
+        if writer is not None:
+            writer.close()
+    if written == 0:
+        raise ValueError("cannot_open_video:overlay")
+    return {"size": [W, H], "frames": written, "lang": lang, "left": labels[0].removeprefix("cmp."), "right": labels[1].removeprefix("cmp.")}

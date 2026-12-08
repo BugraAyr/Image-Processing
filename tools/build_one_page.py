@@ -6,7 +6,7 @@ Fill the course's one-page report template (Word) with this project's answers.
 
 Keeps the template's styles and table, replaces the prompts, and drops the brief pages (not part of
 the report). Edit the texts below and rebuild; check in Word that it still fits on one page.
-The yellow-highlighted sentence is a placeholder until the deliberate-difference clip is recorded.
+The numbers come from eval_report/alignment.md and eval_report/spatial.md (2026-12-08, MediaPipe heavy).
 """
 import re
 import sys
@@ -57,8 +57,8 @@ CELLS = {
         "torso-length ratio over DTW-matched pairs (one per clip), F = reflection only if the user mirrors the "
         "reference. No rotation (level cameras; it would hide torso lean).",
     "Language and package versions; video sources and recording setup":
-        "Python 3.13.18 (also 3.11.9 on Windows); mediapipe 0.10.32, opencv-python 5.0.0, numpy 2.5.3, imageio-ffmpeg "
-        "0.6.0. Own phone videos (still camera, full body, 30 fps), Mixkit yoga/basketball clips, MIT exercise clips.",
+        "Python 3.13.18; mediapipe 0.10.32, opencv-python 5.1.0, numpy 2.5.5, imageio-ffmpeg 0.8.2 "
+        "(requirements-lock.txt). Own phone videos (still camera, full body, 30 fps); MIT exercise clips; Mixkit yoga clips.",
 }
 for k, v in CELLS.items():
     assert k in table, k
@@ -78,16 +78,17 @@ STEPS = [
     ("6. Draw the aligned overlay and indicate differences: ",
      "reference at 0.55 opacity (addWeighted), wrong joints red."),
     ("7. Run the application and save the result: ",
-     "python main.py analyze jump-shot <video> --overlays all"),
+     "python app.py (Evidence screen) or main.py analyze jump-shot <video> --overlays all"),
 ]
 SOURCES = [
     "Project group, jump-shot reference and attempt videos (own recordings, 2026).",
     "Google, “MediaPipe Pose Landmarker”, https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker, accessed 5 Dec 2026.",
     "H. Sakoe, S. Chiba, “Dynamic programming algorithm optimization for spoken word recognition,” "
     "IEEE Trans. ASSP 26(1), 43–49, 1978.",
+    "S. Umeyama, “Least-squares estimation of transformation parameters between two point patterns,” "
+    "IEEE Trans. PAMI 13(4), 376–380, 1991.",
     "OpenCV, “Adding (blending) two images,” https://docs.opencv.org/4.x/d5/dc4/tutorial_adding_images.html, "
     "accessed 3 Dec 2026.",
-    "Mixkit clips #2284, #44451, #1053, #43737 (mixkit.co, free license); Exercise-Correction demo videos (MIT).",
 ]
 
 doc = [
@@ -100,24 +101,23 @@ doc = [
     para("A user’s jump shot is compared with a jump shot our group recorded (still camera, whole body). "
          "One output video shows the user’s frames with the reference skeleton (blue) moved into the user’s "
          "coordinates at the DTW-matched moment, the user’s skeleton (orange), differing joints in red and "
-         "the frame pair (“Ref f101 = User f146”)."),
+         "the frame pair (“Ref f84 = User f104”)."),
     heading("2 Technologies and Data"),
     table,
     heading("3 Reproduction Steps"),
     *[para([(lead, "b"), (text, "")], after=40) for lead, text in STEPS],
     heading("4 Results Limitations and Sources"),
     para([
-        ("Output: ", "b"), ("an aligned and an unaligned overlay video per analysis. ", ""),
+        ("Output: ", "b"), ("aligned, unaligned and side-by-side overlay videos; docs/media/showreel_en.mp4. ", ""),
         ("Evidence ", "b"),
-        ("(known ground truth, scripts/alignment_check.py): a copy slowed with a 0.6 s pause is matched 0.24 frames "
-         "off on average by DTW (equal frame numbers: 14.7); for a copy shrunk "
-         "to 0.6× and moved, the scale found is 0.596 and the joint error 0.11 torso lengths (4.63 unaligned). ", ""),
+        ("(known ground truth, alignment_check.py): a copy slowed with a 0.6 s hold is matched 0.49 frames off "
+         "on average by DTW (equal frames: 13.9); a copy shrunk to 0.6× and moved: scale 0.587 found, joint "
+         "error 0.07 torso lengths (4.66 unaligned); the yoga flow gives 0.68 frames and 0.597. Our whole-body "
+         "transform shows 100% of a known arm change; a per-frame Procrustes fit 76%, a per-limb fit 0%. ", ""),
         ("Deliberate difference: ", "b"),
-        ("biceps curl with the upper arm swinging forward: the aligned reference arm stays at the side, a "
-         "red line marks the gap (shoulder 104° vs 8°). Every correct exercise take outscores "
-         "all wrong ones; stance, knee and hip faults are named (form_checks.py). ", ""),
+        ("biceps curl with the upper arm swinging forward: shoulder 103° vs 4°, drawn red. ", ""),
         ("Limitation: ", "b"),
-        ("one 2D camera: another angle keeps projection errors; errors near the tolerance cost few points.", ""),
+        ("one 2D camera: another angle keeps projection errors; MediaPipe briefly swaps the legs at take-off.", ""),
     ], after=40),
     para([("Sources: ", "b")] + [(f"[{k + 1}] {s} ", "") for k, s in enumerate(SOURCES)], after=0, sz=19),
 ]

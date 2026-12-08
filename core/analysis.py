@@ -2,7 +2,7 @@
 Video <-> video analysis.
 
 Pipeline
-  1. Pose extraction    YOLOv8-Pose on every frame of both videos (cached)
+  1. Pose extraction    MediaPipe Pose Landmarker (or YOLOv8-Pose) on every frame of both videos (cached)
   2. Features           9 joint angles per frame, cleaned (unreliable-segment rejection,
                         gap filling, smoothing)
   3. Alignment          subsequence DTW finds every repetition of the reference movement inside
@@ -12,7 +12,7 @@ Pipeline
   6. Output             report JSON + an aligned side-by-side video (raw pixels; the browser
                         draws all overlays from the keypoints stored in the report) + the overlay
                         videos (core/overlay.py): the reference skeleton drawn on the user's video
-                        with both alignments, and without them ("raw") for comparison
+                        with both alignments, without them ("raw"), and the two side by side
 
 The report is language-neutral: joints are ids, corrections are "<id>.<low|high>", phases and
 verdicts are keys. The browser localizes everything.
@@ -36,7 +36,7 @@ from core.features import FEATURES, sequence_features, spans
 from core.form_checks import form_events
 from core.io_utils import atomic_write_text
 from core.motion import Cancelled, extract_motion
-from core.overlay import VARIANT_FILES, VARIANTS, render_overlay
+from core.overlay import COMPOSITES, VARIANT_FILES, VARIANTS, render_compare, render_overlay
 from core.pose_detector import PoseDetector
 
 PHASES = ["start", "prep", "main", "finish"]
@@ -361,16 +361,19 @@ def _render_blends(ref, user, frames, events, u2r, mirrored, rdir, rid, progress
     """
     The overlay videos (core/overlay.py) are extras: if one fails the analysis still succeeds, its
     half-written file is removed and the error is stored ({"video": None, "error": ...}) so the
-    browser can show it. Only cancellation propagates. Returns {variant: meta}.
+    browser can show it. Only cancellation propagates. With both "aligned" and "raw" rendered, the
+    "compare" video puts the two side by side. Returns {variant: meta}.
     """
     out = {}
+    composites = [c for c, (a, b) in COMPOSITES.items() if a in variants and b in variants]
+    steps = len(variants) + 0.3 * len(composites)          # a composite only copies frames: cheaper
     for k, name in enumerate(variants):
         temporal, spatial = VARIANTS[name]
         fname = VARIANT_FILES[name]
         path = os.path.join(rdir, fname)
         try:
             meta = render_overlay(ref, user, frames, events, u2r, mirrored, path, should_stop=should_stop,
-                                  progress_cb=lambda p, k=k: progress_cb((k + p) / len(variants)),
+                                  progress_cb=lambda p, k=k: progress_cb((k + p) / steps),
                                   temporal=temporal, spatial=spatial, lang=lang)
             out[name] = {"video": f"{rid}/{fname}", "error": None, **meta}
         except Cancelled:
@@ -382,6 +385,25 @@ def _render_blends(ref, user, frames, events, u2r, mirrored, rdir, rid, progress
                 pass
             out[name] = {"video": None, "error": f"{type(e).__name__}: {e}"[:200], "temporal": temporal,
                          "spatial": spatial}
+    # the unaligned and the aligned overlay side by side, frame for frame
+    for k, name in enumerate(composites):
+        left, right = COMPOSITES[name]
+        if not (out[left].get("video") and out[right].get("video")):
+            continue
+        path = os.path.join(rdir, VARIANT_FILES[name])
+        try:
+            meta = render_compare(os.path.join(rdir, VARIANT_FILES[left]), os.path.join(rdir, VARIANT_FILES[right]),
+                                  path, lang, should_stop=should_stop,
+                                  progress_cb=lambda p, k=k: progress_cb((len(variants) + 0.3 * (k + p)) / steps))
+            out[name] = {"video": f"{rid}/{VARIANT_FILES[name]}", "error": None, **meta}
+        except Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            out[name] = {"video": None, "error": f"{type(e).__name__}: {e}"[:200], "left": left, "right": right}
     return out
 
 

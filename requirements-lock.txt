@@ -1,0 +1,12 @@
+# Exact versions of the environment that produced the numbers in README.md, eval_report/ and the
+# evidence page (macOS 27.2, Apple Silicon, CPU inference, Python 3.13.18), 2026-12-08.
+# requirements.txt holds the minimum versions that install on Windows, macOS and Linux.
+#   pip install -r requirements-lock.txt
+mediapipe==0.10.32
+opencv-python==5.1.0.95
+numpy==2.5.5
+flask==3.1.3
+imageio-ffmpeg==0.8.2
+pillow==13.0.0
+ultralytics==8.4.230
+torch==2.15.0

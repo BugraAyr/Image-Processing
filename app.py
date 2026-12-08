@@ -24,6 +24,7 @@ from flask import Flask, abort, jsonify, render_template, request, send_from_dir
 from werkzeug.exceptions import HTTPException
 
 from core.analysis import _json_safe, analyze
+from core.evidence import evidence
 from core.comparator import TOLERANCES
 from core.features import feature_meta
 from core.io_utils import atomic_write_text
@@ -166,6 +167,41 @@ def media_result_overlay(rid, name):
     if not os.path.isfile(os.path.join(d, fname)):
         raise UserError("unknown_result", 404)
     return send_from_directory(d, fname, conditional=True, max_age=0)
+
+
+@app.route("/media/docs/<name>")
+def media_docs(name):
+    """Figures and the output video committed under docs/media (shown on the evidence page)."""
+    name = _safe(name)
+    if os.path.splitext(name)[1].lower() not in (".png", ".jpg", ".mp4"):
+        abort(404)
+    return send_from_directory(os.path.join(BASE, "docs", "media"), name, conditional=True)
+
+
+# ====================================================================== evidence (the brief's test cases)
+def _eval_json(name):
+    try:
+        with open(os.path.join(BASE, "eval_report", name), encoding="utf-8") as fh:
+            return _json_safe(json.load(fh))
+    except (OSError, ValueError):
+        return None
+
+
+@app.route("/api/evidence")
+def api_evidence():
+    lang = request.args.get("lang") if request.args.get("lang") in ("tr", "en") else "en"
+    return jsonify({"cases": _json_safe(evidence(RESULTS, lang, BASE, library)),
+                    "alignment": _eval_json("alignment.json"), "spatial": _eval_json("spatial.json"),
+                    "figure": _figures("spatial_transforms"), "reel": _figures("showreel", ".mp4", en="_en")})
+
+
+def _figures(stem, ext=".png", en=""):
+    """{lang: file name} of a file under docs/media made per language (<stem><en><ext> is English)."""
+    out = {}
+    for lang, name in (("en", f"{stem}{en}{ext}"), ("tr", f"{stem}_tr{ext}")):
+        if os.path.isfile(os.path.join(BASE, "docs", "media", name)):
+            out[lang] = name
+    return out or None
 
 
 # ====================================================================== config & moves
@@ -452,6 +488,21 @@ def api_result_frame(rid, who, i):
     if who not in ("user", "reference"):
         abort(404)
     fr = read_frame(os.path.join(BASE, r[who]["path"]), i)
+    return _jpeg(fr)
+
+
+@app.route("/api/results/<rid>/still/<name>/<int:i>.jpg")
+def api_result_still(rid, name, i):
+    """Frame i of one of the result's overlay videos (a thumbnail for the evidence page)."""
+    fname = VARIANT_FILES.get(name)
+    path = fname and os.path.join(_result_dir(rid), fname)
+    if not path or not os.path.isfile(path):
+        abort(404)
+    fr = read_frame(path, i)
+    w = request.args.get("w", "480")
+    w = int(w) if w.isdigit() else 480
+    if 80 <= w < fr.shape[1]:
+        fr = cv2.resize(fr, (w, int(round(fr.shape[0] * w / fr.shape[1]))), interpolation=cv2.INTER_AREA)
     return _jpeg(fr)
 
 

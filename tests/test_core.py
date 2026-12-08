@@ -289,6 +289,35 @@ def test_smoothing_reduces_jitter_and_ignores_a_glitch():
     assert np.linalg.norm(s[45, 9, :2] - clean[45, 9, :2]) < 15
 
 
+def test_smoothing_steadies_a_hidden_joint_that_hops_between_guesses():
+    # the far ankle of a person filmed from the side: never seen, confidence about 0.1, and the
+    # detector's guess hops between the floor and knee height every few frames. It is drawn dashed
+    # and must not jump with the guesses; a seen joint at the same place keeps following them.
+    from core.features import MIN_CONF, smooth_keypoints
+    T = 60
+    k = _track(T, lambda t: (300, 300))
+    hop = np.where((np.arange(T) // 4) % 2 == 0, 0.0, -80.0)
+    k[:, 15, 1] = 500 + hop                                     # far ankle: hops 80 px
+    k[:, 15, 2] = 0.1
+    k[:, 16, 1] = 500 + hop                                     # near ankle: same track, seen
+    s = smooth_keypoints(k, np.ones(T, bool), 30)
+    assert (s[:, 15, 2] < MIN_CONF).all() and (s[:, 16, 2] >= MIN_CONF).all()
+    far = np.abs(np.diff(s[10:-10, 15, 1])).max()
+    near = np.abs(np.diff(s[10:-10, 16, 1])).max()
+    assert far < 8 and near > 2 * far
+
+
+def test_smoothing_handles_a_clip_shorter_than_its_window():
+    # ±0.3 s is 18 frames at 60 fps: a clip of a few frames is shorter than the smoothing window
+    from core.features import smooth_keypoints
+    for fps in (30, 60):
+        for T in (3, 5, 10, 18):
+            k = _track(T, lambda t: (200 + 2 * t, 300))
+            s = smooth_keypoints(k, np.ones(T, bool), fps)
+            assert s.shape == k.shape and np.isfinite(s).all()
+            assert np.abs(s[:, :, :2] - k[:, :, :2]).max() < 0.05   # a straight line stays as it is
+
+
 def test_smoothing_bridges_a_dropout_but_not_an_absence():
     from core.features import MIN_CONF, smooth_keypoints
     T = 40
@@ -319,6 +348,19 @@ def test_subject_selection_drops_false_people_after_the_player_leaves():
     keep = select_subject(k, det, 30)
     assert keep[:40].all() and not keep[40:].any()
 
+
+
+def test_subject_selection_keeps_a_person_whose_feet_dip_below_the_threshold():
+    # a plank from the side: when the ankles' confidence drops to 0.3 the confident points span only
+    # the upper body (half the size); it is still the same person and must not be dropped
+    from core.features import select_subject
+    T = 40
+    k = _track(T, lambda t: (300, 300))
+    k[:, :13, 0] += np.linspace(0, 300, 13)[None, :]            # head, arms and hips: 300 px
+    k[:, 13:15, 0], k[:, 15:, 0] = 750, 900                     # knees and ankles further on: 600 px in all
+    k[1::2, 13:, 2] = 0.3                                       # legs doubtful every other frame
+    keep = select_subject(k, np.ones(T, bool), 30)
+    assert keep.all()
 
 # ---------------------------------------------------------------- mirrored raw, framing_hint, aligned, moves, API
 def test_motion_mirrored_raw_differs_from_smoothed_on_jitter():
@@ -648,9 +690,11 @@ def test_biomechanics_and_viewpoint_detector():
         # lift body in second half (jump)
         lift = 60.0 * np.sin(np.pi * max(0, t - 12) / 17.0)
         k[:, 1] -= lift
-        # raise right wrist high above shoulder at peak (t=20)
+        # raise the right arm overhead around the peak (t=20): elbow and wrist above the shoulder, arm
+        # nearly straight (a wrist above a lowered elbow would fold the elbow below 20°: not measured)
         if 15 <= t <= 25:
-            k[10, 1] = k[6, 1] - 90.0
+            k[8, :2] = (k[6, 0] + 4.0, k[6, 1] - 45.0)
+            k[10, :2] = (k[6, 0] + 10.0, k[6, 1] - 90.0)
         frames.append(k)
     ref = Motion("ref.mp4", np.stack(frames), 30.0, 640, 480)
     m = shooting_metrics(ref)
@@ -959,3 +1003,5 @@ def test_form_measures_stance_and_hip_line():
     p[KP["NOSE"], :2] = (60, 205)
     m = fc.measures(p)
     assert m["hip_line"] > 0.15                       # positive = sagging below the shoulder–ankle line
+    p[[KP["LEFT_KNEE"], KP["RIGHT_KNEE"]], 2] = 0.2   # knees hidden: the line needs no knee
+    assert fc.measures(p)["hip_line"] == m["hip_line"]

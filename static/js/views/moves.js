@@ -146,7 +146,7 @@ export async function mount(root, [mid], signal) {
             <ul class="setup">
               <li>${ICON.dist}<span>${num(2.5, 1)}–3 m</span></li>
               <li>${ICON.body}<span>${t('moves.body')}</span></li>
-              <li>${ICON.reps}<span>${t('moves.reps', { n: store.reps })}</span></li>
+              <li>${ICON.reps}<span>${t(+store.reps === 1 ? 'moves.reps_one' : 'moves.reps', { n: store.reps })}</span></li>
             </ul>
           </section>
           <section>
