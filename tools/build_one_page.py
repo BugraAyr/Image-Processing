@@ -68,7 +68,7 @@ STEPS = [
     ("1. Install dependencies and obtain the model: ",
      "pip install -r requirements.txt; the MediaPipe model downloads on first run."),
     ("2. Prepare and read the two videos: ",
-     "moves/jump-shot/reference.mp4 and attempts/, same side; read with OpenCV."),
+     "moves/jump-shot/reference.mp4 and attempts/; read with OpenCV."),
     ("3. Extract and clean pose landmarks: ",
      "one person per frame; points below 0.35 ignored, gaps filled, smoothed."),
     ("4. Normalize spatial coordinates: ",
@@ -97,10 +97,10 @@ doc = [
     para([("Students: ", "b"), ("Eren Terakye (152120231068), Buğra Ayrancı (152120221055)  ", ""),
           ("Date: ", "b"), ("8 December 2026", "")]),
     heading("1 Project Aim"),
-    para("A user’s jump shot is compared with a jump shot our group recorded, both filmed from the same side. "
+    para("A user’s jump shot is compared with a jump shot our group recorded (still camera, whole body). "
          "One output video shows the user’s frames with the reference skeleton (blue) moved into the user’s "
          "coordinates at the DTW-matched moment, the user’s skeleton (orange), differing joints in red and "
-         "the frame pair (“Ref f99 = User f144”)."),
+         "the frame pair (“Ref f101 = User f146”)."),
     heading("2 Technologies and Data"),
     table,
     heading("3 Reproduction Steps"),
@@ -110,13 +110,14 @@ doc = [
         ("Output: ", "b"), ("an aligned and an unaligned overlay video per analysis. ", ""),
         ("Evidence ", "b"),
         ("(known ground truth, scripts/alignment_check.py): a copy slowed with a 0.6 s pause is matched 0.24 frames "
-         "off on average by DTW (equal frame numbers: 14.7), e.g. user f146 = ref f101 (true 101); for a copy shrunk "
+         "off on average by DTW (equal frame numbers: 14.7); for a copy shrunk "
          "to 0.6× and moved, the scale found is 0.596 and the joint error 0.11 torso lengths (4.63 unaligned). ", ""),
         ("Deliberate difference: ", "b"),
-        ("in a biceps curl with the upper arm swinging forward, the aligned reference arm stays at the side and the "
-         "red line marks the gap (shoulder 104° vs 8°). In every exercise the correct take outscores all wrong ones. ", ""),
+        ("biceps curl with the upper arm swinging forward: the aligned reference arm stays at the side, a "
+         "red line marks the gap (shoulder 104° vs 8°). Every correct exercise take outscores "
+         "all wrong ones; stance, knee and hip faults are named (form_checks.py). ", ""),
         ("Limitation: ", "b"),
-        ("2D from one camera: another angle keeps projection errors; small errors near the tolerance cost few points.", ""),
+        ("one 2D camera: another angle keeps projection errors; errors near the tolerance cost few points.", ""),
     ], after=40),
     para([("Sources: ", "b")] + [(f"[{k + 1}] {s} ", "") for k, s in enumerate(SOURCES)], after=0, sz=19),
 ]
