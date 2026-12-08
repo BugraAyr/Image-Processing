@@ -41,7 +41,7 @@ cases on the frame that shows it. The output video is
 | **macOS / Linux** | run `./baslat.command` (Finder: double-click) |
 
 The first start installs the packages (about 1–2 GB, mostly PyTorch), downloads the two pose models
-(about 60 MB) and the sample clips, and analyses the references once (up to a minute on a laptop); then the browser opens `http://127.0.0.1:5050`. By hand:
+(about 60 MB) and the sample clips, and analyses the references once (up to a minute on a laptop); then the browser opens `http://127.0.0.1:5050`. Meanwhile the Movement screen already plays each reference and draws its skeleton when it is ready, the move on screen first; the terminal prints each reference it prepares. By hand:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
@@ -320,7 +320,9 @@ tests/                python -m pytest -q
   imageio-ffmpeg 0.8.2, Pillow 13.0.0: pinned in [`requirements-lock.txt`](requirements-lock.txt).
 
 `requirements.txt` gives minimum versions so the project installs on Windows, macOS and Linux
-(Python 3.10+). Where MediaPipe has no wheel, the app falls back to YOLOv8-Pose by itself.
+(Python 3.10+). MediaPipe ships one wheel for every Python 3 (also 3.14: the app on macOS runs
+Python 3.14.10 with mediapipe 0.10.32, with the same keypoints as 3.13 on the three references compared). Where MediaPipe
+cannot install, the app falls back to YOLOv8-Pose by itself; `scripts/preflight.py` warns when it does.
 
 Key parameters: pose backend MediaPipe (switch to YOLOv8 in **Settings → Pose model**, saved in `cache/settings.json`, or with `POSE_BACKEND=yolo`); keypoint confidence
 threshold 0.35 (below it a joint is not drawn or compared; short gaps are interpolated); DTW Sakoe-Chiba band 60% of the longer sequence; overlay output 720 px high;
@@ -364,7 +366,7 @@ real clips: self-comparison, score ordering, the live session and its recording 
 API, and that the score recomputed in the "Scoring" view matches the server's.
 `tests/test_overlay.py` covers the spatial transform and every overlay video (including the
 side-by-side one); `tests/test_evidence.py` checks the evidence cases, among them the slowed
-jump shot against its known answer. 77 tests, about 30 s with the keypoint cache.
+jump shot against its known answer. 84 tests, about 30 s with the keypoint cache.
 
 ## Course report
 

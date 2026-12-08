@@ -3,6 +3,7 @@ Unit tests of the engine (no model, no video):  python -m pytest -q
 """
 import os
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -419,6 +420,59 @@ def test_move_library_get_rejects_traversal(tmp_path):
         lib.get("../demo")
     with pytest.raises(KeyError):
         lib.get("missing")
+
+
+def _fake_library(tmp_path, monkeypatch, names):
+    """A library of empty reference files whose 'detection' blocks until the test releases it."""
+    import json
+    import threading
+    import types
+    import core.moves as moves_mod
+    for k, name in enumerate(names):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "move.json").write_text(json.dumps({"order": k}), encoding="utf-8")
+        (d / "reference.mp4").write_bytes(b"")
+    started, release, order = threading.Semaphore(0), threading.Semaphore(0), []
+
+    def fake_extract(path, detector, cache_dir, progress_cb=None):
+        order.append(os.path.basename(os.path.dirname(path)))
+        progress_cb(0.5, {})
+        started.release()
+        assert release.acquire(timeout=5)
+        return types.SimpleNamespace(video_path=path)
+
+    monkeypatch.setattr(moves_mod, "extract_motion", fake_extract)
+    return moves_mod.MoveLibrary(str(tmp_path), str(tmp_path / "cache")), started, release, order
+
+
+def test_warm_prepares_the_move_on_screen_next_and_reports_progress(tmp_path, monkeypatch):
+    lib, started, release, order = _fake_library(tmp_path, monkeypatch, ["a", "b", "c"])
+    lib.warm(lambda: object())
+    assert started.acquire(timeout=5)                      # "a" is being prepared
+    assert lib.progress("a") == 0.5 and lib.summary("a")["progress"] == 0.5
+    assert lib.prioritize("c") and not lib.prioritize("a")  # "a" is no longer waiting
+    release.release()
+    assert started.acquire(timeout=5)
+    release.release()
+    assert started.acquire(timeout=5)
+    release.release()
+    for _ in range(100):
+        if all(lib.ready(m) for m in "abc"):
+            break
+        time.sleep(0.02)
+    assert order == ["a", "c", "b"]
+    assert all(lib.ready(m) for m in "abc") and lib.progress("a") is None
+
+
+def test_warm_drops_a_reference_prepared_with_the_pose_model_of_before_a_reset(tmp_path, monkeypatch):
+    lib, started, release, order = _fake_library(tmp_path, monkeypatch, ["a", "b"])
+    lib.warm(lambda: object())
+    assert started.acquire(timeout=5)
+    lib.reset()                                            # the pose model was switched meanwhile
+    release.release()
+    time.sleep(0.2)
+    assert not lib.ready("a") and order == ["a"]           # not kept, and the old run stopped
 
 
 def test_api_results_filters_by_move_before_limit(tmp_path, monkeypatch):

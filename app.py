@@ -239,6 +239,13 @@ def api_moves():
     return jsonify([library.summary(m, UPLOADS) for m in library.ids()])
 
 
+@app.route("/api/moves/<mid>/prepare", methods=["POST"])
+def api_move_prepare(mid):
+    """The page shows a move whose reference is still waiting to be prepared: prepare it next."""
+    _move(mid)
+    return jsonify({"queued_first": library.prioritize(mid)})
+
+
 @app.route("/api/moves/<mid>/motion")
 def api_move_motion(mid):
     _move(mid)

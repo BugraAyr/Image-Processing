@@ -20,12 +20,17 @@ export async function mount(root, [mid], signal) {
   const el = document.createElement('section');
   el.className = 'view view-moves';
   root.appendChild(el);
-  let moves = [], motion = null, motionFor = null, video = null, nextVideo = null, clock = null, raf = 0, history = [], readyTimer = 0;
+  // the reference video plays as soon as a move is chosen; its skeleton (motions[id]) is drawn on top
+  // once the server has prepared it, which on a first start can take a while
+  const motions = {};
+  let moves = [], video = null, videoFor = null, nextVideo = null, clock = null, clockFor = null, raf = 0, history = [], readyTimer = 0;
   const stale = () => signal?.aborted || !el.isConnected;
   const cleanup = () => { clearTimeout(readyTimer); cancelAnimationFrame(raf); video?.pause(); nextVideo?.pause(); video = null; nextVideo = null; };
   signal?.addEventListener('abort', cleanup, { once: true });
 
   const isPending = (m) => m.available && !m.ready && !m.error;
+  const status = (x) => (x.error ? t('moves.failed') : !x.available ? t('moves.missing_short')
+    : t('moves.preparing') + (x.progress != null ? ` ${Math.round(x.progress * 100)} %` : ''));
   async function load() {
     moves = await get('/api/moves');
     if (stale()) return;
@@ -41,9 +46,42 @@ export async function mount(root, [mid], signal) {
     moves = await get('/api/moves');
     if (stale()) return;
     const curM = current();
-    if (curM?.ready && motionFor !== curM.id) await select(curM.id);
+    if (curM?.ready && !motions[curM.id]) await select(curM.id);
     else if (sig(moves) !== before) render();   // redraw only when a reference became ready or failed
+    else {   // only the progress changed: update its text, nothing else
+      el.querySelectorAll('[data-status]').forEach((s) => {
+        const x = moves.find((y) => y.id === s.dataset.status);
+        if (x && !x.ready) s.textContent = status(x);
+      });
+    }
     if (!stale() && moves.some(isPending)) readyTimer = setTimeout(refreshReady, 1500);
+  }
+
+  function showAspect() {   // the box takes the shape of the subject crop once the skeleton is known
+    const box = el.querySelector('.move-video');
+    const mo = motions[videoFor];
+    if (box && mo) box.style.aspectRatio = `${mo.crop[2]} / ${mo.crop[3]}`;
+  }
+  function loadVideo(m) {
+    const id = m.id;
+    nextVideo?.pause();
+    const cand = Object.assign(document.createElement('video'), {
+      muted: true, loop: true, playsInline: true, preload: 'auto',
+      src: `/media/moves/${id}/${encodeURIComponent(m.reference || 'reference.mp4')}`,
+    });
+    cand.dataset.move = id;
+    nextVideo = cand;
+    const activate = () => {
+      if (stale() || nextVideo !== cand || store.move !== id) { cand.pause(); return; }
+      video?.pause();
+      video = cand;
+      videoFor = id;
+      nextVideo = null;
+      showAspect();
+    };
+    if (cand.readyState >= 2) activate();
+    else cand.addEventListener('loadeddata', activate, { once: true });
+    cand.play().catch(() => {});
   }
 
   async function select(id) {
@@ -52,29 +90,14 @@ export async function mount(root, [mid], signal) {
     history = [];
     render();
     const m = current();
-    if (m?.ready && motionFor !== id) {
+    if (m?.available && !m.error && videoFor !== id && nextVideo?.dataset.move !== id) loadVideo(m);
+    if (m && isPending(m)) post(`/api/moves/${id}/prepare`).catch(() => {});   // the move on screen goes first
+    if (m?.ready && !motions[id]) {
       const mo = await get(`/api/moves/${id}/motion`);
-      if (stale() || store.move !== id) return;
-      nextVideo?.pause();
-      const cand = Object.assign(document.createElement('video'), {
-        muted: true, loop: true, playsInline: true, preload: 'auto',
-        src: `/media/moves/${id}/${encodeURIComponent(m.reference || 'reference.mp4')}`,
-      });
-      nextVideo = cand;
-      const activate = () => {
-        if (stale() || nextVideo !== cand || store.move !== id) { cand.pause(); return; }
-        video?.pause();
-        video = cand;
-        nextVideo = null;
-        motion = mo;
-        motionFor = id;
-        clock = frameClock(video, motion.fps);
-        const box = el.querySelector('.move-video');
-        if (box) box.style.aspectRatio = `${motion.crop[2]} / ${motion.crop[3]}`;
-      };
-      if (cand.readyState >= 2) activate();
-      else cand.addEventListener('loadeddata', activate, { once: true });
-      cand.play().catch(() => {});
+      if (stale()) return;
+      motions[id] = mo;
+      if (store.move !== id) return;
+      showAspect();
       render();
     }
     const hist = await get(`/api/results?move=${encodeURIComponent(id)}`).catch(() => []);
@@ -92,7 +115,7 @@ export async function mount(root, [mid], signal) {
   };
   const media = (mid, a) => (a.kind === 'upload' ? `/media/uploads/${mid}/${encodeURIComponent(a.name)}` : `/media/moves/${mid}/${a.id.slice('bundled:'.length)}`);
   // the reference box takes the shape of the clip's subject crop: no letterbox bars
-  const aspect = (x) => (motion && motionFor === x.id ? `aspect-ratio:${motion.crop[2]} / ${motion.crop[3]}` : '');
+  const aspect = (x) => (motions[x.id] && videoFor === x.id ? `aspect-ratio:${motions[x.id].crop[2]} / ${motions[x.id].crop[3]}` : '');
   const attemptName = (a) => esc(local(a.label) || a.name);
   // a result points at its attempt video by file name: show the attempt's own label
   function resultName(m, h) {
@@ -110,8 +133,7 @@ export async function mount(root, [mid], signal) {
     const sameMove = el.dataset.move === m.id;
     const kept = sameMove ? SCROLLERS.map((q) => { const x = el.querySelector(q); return x ? [x.scrollTop, x.scrollLeft] : null; }) : [];
     el.dataset.move = m.id;
-    const status = (x) => (x.error ? t('moves.failed') : x.available ? t('moves.preparing') : t('moves.missing_short'));
-    const time = (s) => new Date(s * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const time =(s) => new Date(s * 1000).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     const off = m.ready ? '' : 'disabled';
     el.innerHTML = `
       <nav class="panel move-nav" aria-label="${t('moves.title')}">
@@ -120,18 +142,20 @@ export async function mount(root, [mid], signal) {
         </div>
         <ul>${moves.map((x) => `
           <li><button data-id="${x.id}" aria-pressed="${x.id === m.id}">
-            <span class="th">${x.ready ? `<img loading="lazy" alt="" src="/api/moves/${x.id}/thumb.jpg">` : ''}</span>
+            <span class="th">${x.available && !x.error ? `<img loading="lazy" alt="" src="/api/moves/${x.id}/thumb.jpg">` : ''}</span>
             <span class="tx"><span class="nm">${esc(local(x.name))}</span>
-              <span class="mt">${x.ready ? `${num(x.duration, 1)} s, ${t(x.attempts.length === 1 ? 'moves.n_attempts_one' : 'moves.n_attempts', { n: x.attempts.length })}` : status(x)}</span></span>
+              ${x.ready ? `<span class="mt">${num(x.duration, 1)} s, ${t(x.attempts.length === 1 ? 'moves.n_attempts_one' : 'moves.n_attempts', { n: x.attempts.length })}</span>`
+                : `<span class="mt" data-status="${x.id}">${status(x)}</span>`}</span>
           </button></li>`).join('')}
         </ul>
       </nav>
       <div class="move-main">
         <figure class="move-figure">
           <div class="video move-video" style="${aspect(m)}"><canvas></canvas><span class="tag"><span class="swatch ref"></span>${t('legend.ref')}</span>
-            <div class="msg">${m.ready ? '' : status(m)}</div>
+            <div class="msg">${m.available && !m.error ? '' : status(m)}</div>
             <div class="move-video-foot">
-              ${m.ready ? `<span>${t('moves.meta', { dur: num(m.duration, 1), frames: int(m.frames), fps: num(m.fps, 0) })}</span>` : ''}
+              ${m.ready ? `<span>${t('moves.meta', { dur: num(m.duration, 1), frames: int(m.frames), fps: num(m.fps, 0) })}</span>`
+                : isPending(m) ? `<span data-status="${m.id}">${status(m)}</span>` : ''}
               ${m.credit?.text ? `<span class="credit">${esc(local(m.credit.text))}${safeUrl(m.credit.url) ? `, <a href="${esc(safeUrl(m.credit.url))}" target="_blank" rel="noopener">${t('moves.license')}</a>` : ''}</span>` : ''}
             </div></div>
         </figure>
@@ -262,13 +286,19 @@ export async function mount(root, [mid], signal) {
   function frame() {
     raf = requestAnimationFrame(frame);
     const canvas = el.querySelector('.move-video canvas');
-    if (!canvas || !motion || !video || video.readyState < 2) return;
+    if (!canvas || !video || video.readyState < 2) return;
     const { g, w, h, dpr } = sizeCanvas(canvas);
     g.fillStyle = C.plate; g.fillRect(0, 0, w, h);
-    const [cx, cy, cw, ch] = motion.crop;
+    const mo = motions[videoFor];
+    if (!mo) {   // skeleton still being prepared: the whole clip, without it
+      fit(g, video, 0, 0, video.videoWidth, video.videoHeight, 0, 0, w, h);
+      return;
+    }
+    if (clockFor !== video) { clock = frameClock(video, mo.fps); clockFor = video; }
+    const [cx, cy, cw, ch] = mo.crop;
     const f = fit(g, video, cx, cy, cw, ch, 0, 0, w, h);
-    const fi = Math.min(motion.frames - 1, clock());
-    const p = pts(motion.kpts[fi]);
+    const fi = Math.min(mo.frames - 1, clock());
+    const p = pts(mo.kpts[fi]);
     if (!p) return;
     const q = p.map(([x, y, c]) => [...f.map(x, y), c]);
     skeleton(g, q, { color: C.ref, width: 2.5, scale: dpr });

@@ -20,7 +20,7 @@ if ROOT not in sys.path:
 from core.io_utils import open_video
 from core.motion import cache_path
 from core.moves import MoveLibrary
-from core.pose_detector import MODEL_FILES
+from core.pose_detector import BACKEND, MODEL_FILES
 
 REQUIRED_MOVES = ("jump-shot", "set-shot")
 MIN_MODEL_BYTES = 1_000_000  # reject 0-byte or truncated stubs
@@ -98,6 +98,12 @@ def run_preflight(root=ROOT, check_camera=False):
         if not passed and not warn_only:
             ok_all = False
         lines.append(f"[{tag}] {label}" + (f" — {detail}" if detail else ""))
+
+    # 0. Pose backend: the numbers in README.md, eval_report/ and DEMO.md were measured with MediaPipe
+    check("Pose model", BACKEND == "mediapipe",
+          "MediaPipe" if BACKEND == "mediapipe" else
+          f"{BACKEND}: MediaPipe is not installed (pip install -r requirements.txt) or YOLO was chosen in "
+          "Settings; the reported numbers are MediaPipe's", warn_only=True)
 
     # 1. Pose model weights (valid non-empty PyTorch archives)
     for mode, fname in MODEL_FILES.items():

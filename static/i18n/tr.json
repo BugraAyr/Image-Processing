@@ -113,7 +113,7 @@
     "moves.add_ref": "Yeni ref",
     "moves.add_ref_hint": "Kendi basketbol referans videonu yükle",
     "moves.uploaded": "Video yüklendi",
-    "moves.preparing": "Referans hazırlanıyor",
+    "moves.preparing": "İskelet hazırlanıyor",
     "moves.failed": "Referans video okunamadı",
     "moves.missing": "Video dosyası yok. Terminalde python tools/fetch_moves.py komutunu çalıştırın.",
     "moves.history": "Son sonuçlar",

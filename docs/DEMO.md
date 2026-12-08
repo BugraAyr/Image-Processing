@@ -12,7 +12,9 @@ it twice with a stopwatch, on the same laptop and at the projector resolution if
 1. Run `.venv/bin/python scripts/preflight.py`. It checks the models and the reference caches
    (add `--camera` only if you plan to show the live camera during questions).
 2. Start the app (`baslat.bat` / `baslat.command`). The first start on a new laptop needs internet
-   and a few minutes, so do it once at home beforehand.
+   and a few minutes, so do it once at home beforehand. After pulling new code, start it once more
+   before the slot: a change to the pose step prepares the references again (the terminal prints
+   each one, then "all references ready").
 3. **Pick the presentation language first** (`L`): the labels inside the overlay videos are written
    in the language that was active when the analysis ran.
 4. Press `5` (**Evidence**) and click **Analyze all four again** (about a minute; the poses are

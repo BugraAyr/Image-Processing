@@ -12,6 +12,7 @@ import json
 import os
 import re
 import threading
+import time
 
 import numpy as np
 
@@ -25,6 +26,9 @@ class MoveLibrary:
     def __init__(self, root, cache_dir):
         self.root, self.cache_dir = root, cache_dir
         self._motion, self._error, self._lock = {}, {}, threading.Lock()
+        self._progress = {}        # mid -> share of the reference's frames detected so far, while it is prepared
+        self._queue = []           # references still to prepare in the background, next first
+        self._gen = 0              # bumped by warm() and reset(): a background run of an older one stops
 
     # ------------------------------------------------------------------ manifests
     def _load(self, mid):
@@ -67,21 +71,39 @@ class MoveLibrary:
         return out
 
     # ------------------------------------------------------------------ motion
-    def motion(self, mid, detector=None):
+    def motion(self, mid, detector=None, _gen=None):
         path = self.reference_path(mid)
         with self._lock:
             m = self._motion.get(mid)
             if m is not None and m.video_path == path:
                 return m
-        m = extract_motion(path, detector, self.cache_dir)
+
+        def progress(f, _info):
+            with self._lock:
+                self._progress[mid] = float(f)
+
+        try:
+            m = extract_motion(path, detector, self.cache_dir, progress_cb=progress)
+        finally:
+            with self._lock:
+                self._progress.pop(mid, None)
         with self._lock:
-            self._motion[mid] = m
-            self._error.pop(mid, None)
+            # a reference prepared with the pose model of before a reset() is not kept (warm() passes _gen)
+            if _gen is None or _gen == self._gen:
+                self._motion[mid] = m
+                self._error.pop(mid, None)
         return m
+
+    def progress(self, mid):
+        """Share of the reference's frames detected so far while it is being prepared, else None."""
+        with self._lock:
+            return self._progress.get(mid)
 
     def reset(self):
         """Forget every prepared reference (after the pose backend changed)."""
         with self._lock:
+            self._gen += 1
+            self._queue = []
             self._motion.clear()
             self._error.clear()
 
@@ -98,19 +120,48 @@ class MoveLibrary:
             return mid in self._motion
 
     def warm(self, detector_factory):
-        """Pre-extract every reference in the background so the first demo click is instant."""
+        """Pre-extract every reference in the background so the first demo click is instant. They are
+        prepared one at a time, in list order, except that prioritize() moves one to the front (the
+        move on screen). With the keypoint cache each takes a moment; without it (first start, or the
+        cache version or the pose model changed) each takes several seconds."""
+        with self._lock:
+            self._gen += 1
+            gen = self._gen
+            self._queue = [mid for mid in self.ids() if os.path.exists(self.reference_path(mid))]
+
         def run():
-            det = None
-            for mid in self.ids():
-                if not os.path.exists(self.reference_path(mid)):
-                    continue
+            det, t_all, slow = None, time.perf_counter(), 0
+            while True:
+                with self._lock:
+                    if gen != self._gen or not self._queue:
+                        break
+                    mid = self._queue.pop(0)
+                    if mid in self._motion:
+                        continue
+                t0 = time.perf_counter()
                 try:
                     det = det or detector_factory()
-                    self.motion(mid, det)
+                    self.motion(mid, det, _gen=gen)
                 except Exception as e:  # pragma: no cover
                     self.set_error(mid, e)
                     print(f"[moves] {mid}: {e}")
+                    continue
+                dt = time.perf_counter() - t0
+                if dt > 1:   # not from the cache: say so, the first start can take a few minutes
+                    slow += 1
+                    print(f"[moves] {mid}: reference prepared in {dt:.0f} s", flush=True)
+            if slow and gen == self._gen:
+                print(f"[moves] all references ready ({time.perf_counter() - t_all:.0f} s)", flush=True)
         threading.Thread(target=run, daemon=True).start()
+
+    def prioritize(self, mid):
+        """Prepare this reference next (the one the user is looking at). True if it is waiting."""
+        with self._lock:
+            if mid not in self._queue:
+                return False
+            self._queue.remove(mid)
+            self._queue.insert(0, mid)
+            return True
 
     def summary(self, mid, uploads_dir=None):
         m = self.get(mid)
@@ -118,7 +169,7 @@ class MoveLibrary:
         out = {"id": mid, "name": m.get("name"), "summary": m.get("summary"), "key_joints": m.get("key_joints", []),
                "credit": m.get("credit"), "focus": m.get("focus", "full"), "custom": bool(m.get("custom")),
                "reference": m.get("reference", "reference.mp4"), "available": have_ref,
-               "ready": have_ref and self.ready(mid), "error": self.error(mid),
+               "ready": have_ref and self.ready(mid), "error": self.error(mid), "progress": self.progress(mid),
                "attempts": [{k: v for k, v in a.items() if k != "path"} for a in self.attempts(mid, uploads_dir, move=m)]}
         if out["ready"]:
             mo = self.motion(mid)
