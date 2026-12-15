@@ -1059,3 +1059,29 @@ def test_form_measures_stance_and_hip_line():
     assert m["hip_line"] > 0.15                       # positive = sagging below the shoulder–ankle line
     p[[KP["LEFT_KNEE"], KP["RIGHT_KNEE"]], 2] = 0.2   # knees hidden: the line needs no knee
     assert fc.measures(p)["hip_line"] == m["hip_line"]
+
+
+def test_prune_results_keeps_newest_and_protected(tmp_path):
+    from core.analysis import prune_results
+    for i in range(6):
+        d = tmp_path / f"2026120{i}-000000-abcd"
+        d.mkdir()
+        (d / "report.json").write_text("{}", encoding="utf-8")
+    removed = prune_results(str(tmp_path), keep=2, protected={"20261200-000000-abcd"})
+    assert removed == 3
+    remaining = sorted(p.name for p in tmp_path.iterdir())
+    assert remaining == ["20261200-000000-abcd", "20261204-000000-abcd", "20261205-000000-abcd"]
+
+
+def test_inspector_reset_closes_detector():
+    from core.pipeline import Inspector
+    closed = []
+
+    class DummyDet:
+        def close(self):
+            closed.append(True)
+
+    ins = Inspector()
+    ins._det = DummyDet()
+    ins.reset()
+    assert closed == [True] and ins._det is None

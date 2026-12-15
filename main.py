@@ -51,9 +51,11 @@ def main():
     if bad:
         ap.error(f"unknown overlay {bad[0]!r}; choose from {', '.join(VARIANTS)} or all")
     if args.ref:
-        ref, move_id, focus = args.ref, None, "full"
+        ref, move_id, focus, track_ball = args.ref, None, "full", True
     elif args.move:
-        ref, move_id, focus = lib.reference_path(args.move), args.move, lib.get(args.move).get("focus", "full")
+        mv = lib.get(args.move)
+        ref, move_id, focus = lib.reference_path(args.move, mv), args.move, mv.get("focus", "full")
+        track_ball = mv.get("category") not in ("fitness", "yoga")
     else:
         ap.error("give a move id or --ref")
 
@@ -63,7 +65,7 @@ def main():
 
     r = analyze(ref, args.attempt, os.path.join(ROOT, "results"), os.path.join(ROOT, "cache"), progress,
                 mirror=args.mirror, strictness=args.strictness, focus=focus, move_id=move_id,
-                render_video=not args.no_video, overlay_lang=args.lang, overlays=overlays)
+                render_video=not args.no_video, overlay_lang=args.lang, overlays=overlays, track_ball=track_ball)
     print()
     if args.json:
         print(json.dumps(r, ensure_ascii=False, indent=1))

@@ -236,10 +236,6 @@ def ui_texts(lang="tr"):
     return _TEXTS[lang]
 
 
-def tr_texts():
-    return ui_texts("tr")
-
-
 def _font(size):
     from PIL import ImageFont
     if size in _FONTS:
@@ -295,21 +291,30 @@ def _pt(k, i):
     return int(round(k[i][0])), int(round(k[i][1]))
 
 
+def _build_feature_marks():
+    marks = {}
+    for f in FEATURES:
+        pts = [KP[p] for p in f["points"]]
+        if f["kind"] == "angle":
+            bones = {tuple(sorted((pts[0], pts[1]))), tuple(sorted((pts[1], pts[2])))}
+            marks[f["id"]] = (bones, [pts[1]], [pts[2]])
+        else:
+            marks[f["id"]] = ({(5, 6), (11, 12), (5, 11), (6, 12)}, [5, 6], [5, 6])
+    return marks
+
+
+_FEATURE_MARKS = _build_feature_marks()
+
+
 def _feature_marks(ids):
     """Bones and joints belonging to the given feature ids."""
     bones, dots, ends = set(), [], []
-    for f in FEATURES:
-        if f["id"] not in ids:
-            continue
-        pts = [KP[p] for p in f["points"]]
-        if f["kind"] == "angle":
-            bones |= {tuple(sorted((pts[0], pts[1]))), tuple(sorted((pts[1], pts[2])))}
-            dots.append(pts[1])
-            ends.append(pts[2])            # the limb end that moves when the angle differs
-        else:
-            bones |= {(5, 6), (11, 12), (5, 11), (6, 12)}
-            dots += [5, 6]
-            ends += [5, 6]
+    for fid in ids:
+        entry = _FEATURE_MARKS.get(fid)
+        if entry is not None:
+            bones |= entry[0]
+            dots.extend(entry[1])
+            ends.extend(entry[2])
     return bones, dots, ends
 
 
@@ -342,9 +347,7 @@ def draw_reference(canvas, k, thickness, min_conf=MIN_CONF, alpha=REF_ALPHA):
     for i in range(5, 17):
         if k[i][2] >= min_conf:
             cv2.circle(layer, _pt(k, i), int(thickness * 0.75), C_REF, -1, cv2.LINE_AA)
-    mask = np.any(layer != canvas, axis=2)
-    blend = cv2.addWeighted(layer, alpha, canvas, 1 - alpha, 0)
-    canvas[mask] = blend[mask]
+    cv2.addWeighted(layer, alpha, canvas, 1 - alpha, 0, dst=canvas)
 
 
 def draw_offsets(canvas, rk, uk, ids, min_conf=MIN_CONF):
@@ -459,7 +462,7 @@ def render_overlay(ref, user, frames, events, u2r, mirrored, out_path, progress_
             if not ok:
                 break
             x, y, w, h = (int(v) for v in crops[i])
-            canvas = cv2.resize(_cut(fu, crops[i], w, h), (W, H), interpolation=cv2.INTER_CUBIC)
+            canvas = _cut(fu, crops[i], W, H)
             canvas = cv2.convertScaleAbs(canvas, alpha=DIM)
             j = int(jmap[i])
             sx, sy = W / w, H / h
@@ -561,6 +564,7 @@ def render_compare(left_path, right_path, out_path, lang="tr", progress_cb=None,
     fps = ca.get(cv2.CAP_PROP_FPS) or 30.0
     total = max(1, int(ca.get(cv2.CAP_PROP_FRAME_COUNT) or 1))
     writer, written, W, H = None, 0, 0, 0
+    badges = None  # pre-rendered static header label masks: [(x1, x2, text_mask)]
     try:
         while True:
             if should_stop and should_stop():
@@ -575,14 +579,21 @@ def render_compare(left_path, right_path, out_path, lang="tr", progress_cb=None,
             H, W = frame.shape[:2]
             half = W // 2
             cv2.line(frame, (half, 0), (half, H), (16, 16, 16), 4)
-            items = []
-            for x0, key in ((0, labels[0]), (half, labels[1])):
-                text, size = L[key], 17
-                tw = text_width(text, size)
-                x1 = int(x0 + half - 12 - tw - 20)
-                _shade(frame, x1, 10, x0 + half - 12, 40, 0.78)
-                items.append((text, (x1 + 10, 15), size, (255, 255, 255)))
-            draw_texts(frame, items)
+            if badges is None:
+                badges = []
+                for x0, key in ((0, labels[0]), (half, labels[1])):
+                    text, size = L[key], 17
+                    tw = text_width(text, size)
+                    x2 = x0 + half - 12
+                    x1 = max(x0, int(x2 - tw - 20))
+                    patch = np.zeros((30, x2 - x1, 3), np.uint8)
+                    draw_texts(patch, [(text, (10, 5), size, (255, 255, 255))])
+                    badges.append((x1, x2, patch))
+            for x1, x2, patch in badges:
+                _shade(frame, x1, 10, x2, 40, 0.78)
+                roi = frame[10:40, x1:x2]
+                mask = patch > 0
+                roi[mask] = patch[mask]
             if writer is None:
                 writer = video_writer(out_path, W, H, fps)
             writer.send(np.ascontiguousarray(frame))

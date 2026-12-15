@@ -16,6 +16,7 @@ import re
 import shutil
 import threading
 import time
+import traceback
 import uuid
 import webbrowser
 
@@ -23,12 +24,12 @@ import cv2
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from core.analysis import _json_safe, analyze
+from core.analysis import _json_safe, analyze, prune_results
 from core.evidence import evidence
 from core.comparator import TOLERANCES
 from core.features import feature_meta
 from core.io_utils import atomic_write_text
-from core.live import LiveSession
+from core.live import LiveSession, reset_live_detector
 from core.motion import Cancelled
 from core.overlay import VARIANT_FILES
 from core.moves import VIDEO_EXT, MoveLibrary
@@ -68,6 +69,7 @@ _analysis_det = None                         # lazily initialized, owned by anal
 live_sessions, live_lock = {}, threading.Lock()
 LIVE_TTL_SEC = 1800
 LIVE_MAX_SESSIONS = 4
+MAX_RESULTS = 20
 
 
 def _get_analysis_detector():
@@ -94,7 +96,6 @@ def _user_error(e):
 def _any_error(e):
     if isinstance(e, HTTPException):
         return jsonify({"error": e.name.lower().replace(" ", "_")}), e.code
-    import traceback
     traceback.print_exc()
     return jsonify({"error": "server_error", "detail": str(e)}), 500
 
@@ -229,6 +230,8 @@ def api_backend():
             if _analysis_det is not None:
                 _analysis_det.close()
             _analysis_det = None
+            inspector.reset()
+            reset_live_detector()
             library.reset()
             library.warm(PoseDetector)
     return api_config()
@@ -393,13 +396,15 @@ def _run_job(job_id, mid, user_path, source, opts):
             report = analyze(library.reference_path(mid), user_path, RESULTS, CACHE, cb, should_stop=cancelled,
                              move_id=mid, source=source, detector=_get_analysis_detector, ref_motion=ref_motion,
                              **opts)
+            protected = {c["result"]["id"] for c in evidence(RESULTS, "en", BASE) if c.get("result")}
+            protected |= {c["result"]["id"] for c in evidence(RESULTS, "tr", BASE) if c.get("result")}
+            prune_results(RESULTS, keep=MAX_RESULTS, protected=protected)
         with jobs_lock:
             jobs[job_id].update(status="done", result=report["id"], stage="done", progress=1.0)
     except Cancelled:
         with jobs_lock:
             jobs[job_id].update(status="cancelled")
     except Exception as e:
-        import traceback
         traceback.print_exc()
         with jobs_lock:
             jobs[job_id].update(status="error", error=str(e).split(":")[0] if ":" in str(e) else str(e))
@@ -409,7 +414,8 @@ def _start_job(mid, user_path, source, strictness, lang=None):
     move = _move(mid)
     opts = {"strictness": strictness if strictness in TOLERANCES else "normal",
             "overlay_lang": lang if lang in ("tr", "en") else "tr",
-            "focus": move.get("focus", "full"), "mirror": move.get("mirror", "auto")}
+            "focus": move.get("focus", "full"), "mirror": move.get("mirror", "auto"),
+            "track_ball": move.get("category") not in ("fitness", "yoga")}
     job_id = uuid.uuid4().hex[:10]
     with jobs_lock:
         for k in [k for k, v in jobs.items() if v["status"] != "running" and time.time() - v["created"] > 3600]:

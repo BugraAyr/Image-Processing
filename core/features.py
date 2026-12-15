@@ -53,6 +53,9 @@ FEATURE_IDS = [f["id"] for f in FEATURES]
 FEATURE_INDEX = {f["id"]: i for i, f in enumerate(FEATURES)}
 FEATURE_WEIGHTS = np.array([f["weight"] for f in FEATURES], dtype=np.float32)
 N_FEATURES = len(FEATURES)
+_FEATURE_PTS = [tuple(KP[p] for p in f["points"]) for f in FEATURES]
+_IS_ANGLE = [f["kind"] == "angle" for f in FEATURES]
+_IS_HINGE = [f["id"].endswith(("elbow", "knee")) for f in FEATURES]
 
 # keypoint index pairs swapped when the person moves like a mirror image
 _MIRROR_PAIRS = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16)]
@@ -89,13 +92,12 @@ def compute_features(kpts, min_conf=MIN_CONF):
         return out
     xy = kpts[:, :2].astype(np.float64)
     conf = kpts[:, 2]
-    for i, f in enumerate(FEATURES):
-        idx = [KP[p] for p in f["points"]]
-        if np.any(conf[idx] < min_conf):
+    for i, idx in enumerate(_FEATURE_PTS):
+        if any(conf[j] < min_conf for j in idx):
             continue
-        if f["kind"] == "angle":
+        if _IS_ANGLE[i]:
             a = _angle(xy[idx[0]], xy[idx[1]], xy[idx[2]])
-            if f["id"].endswith(("elbow", "knee")) and a < MIN_HINGE_DEG:
+            if _IS_HINGE[i] and a < MIN_HINGE_DEG:
                 continue
             out[i] = a
         else:  # lean
@@ -115,8 +117,8 @@ def feature_confidence(kpts):
     if kpts is None:
         return out
     conf = kpts[:, 2]
-    for i, f in enumerate(FEATURES):
-        out[i] = float(np.min(conf[[KP[p] for p in f["points"]]]))
+    for i, idx in enumerate(_FEATURE_PTS):
+        out[i] = float(min(conf[j] for j in idx))
     return out
 
 

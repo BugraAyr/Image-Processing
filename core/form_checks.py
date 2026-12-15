@@ -106,14 +106,6 @@ def _event(rep, i, frames, kind, mid, direction, user_v, ref_v, err, severity, u
             "also": [], "kind": kind, "unit": unit}
 
 
-def _covered(events, jid, rep, span, fps):
-    """An event of the same joint in the same repetition near this span (either direction: the same
-    correction twice is noise, and the opposite one within half a second contradicts it)."""
-    m = 0.3 * fps
-    return any(e["id"] == jid and e["rep"] == rep and e["start_i"] - m <= span[1] and span[0] <= e["end_i"] + m
-               for e in events)
-
-
 def form_events(*args, **kw):
     """Extra moments of difference (see the module docstring), not duplicating `existing` events."""
     import warnings

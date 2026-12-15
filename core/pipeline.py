@@ -17,6 +17,7 @@ from core.pose_detector import KP, PoseDetector, letterbox
 
 _frame_cache = OrderedDict()
 _cache_lock = threading.Lock()
+_FEATURE_PTS = [[KP[p] for p in f["points"]] for f in FEATURES]
 
 
 def read_frame(path, i):
@@ -52,6 +53,13 @@ class Inspector:
             self._det = PoseDetector()
         return self._det
 
+    def reset(self):
+        """Close and drop the cached detector (called when the pose backend changes)."""
+        with self._lock:
+            if self._det is not None:
+                self._det.close()
+                self._det = None
+
     def inspect(self, path, i, mirrored=False):
         frame = read_frame(path, i)
         h, w = frame.shape[:2]
@@ -63,11 +71,11 @@ class Inspector:
             k, info = det.detect(frame, trace=True)
         _, lb = letterbox(frame)
         vals = compute_features(k)
-        feats = []
-        for n, f in enumerate(FEATURES):
-            pts = [KP[p] for p in f["points"]]
-            feats.append({"id": f["id"], "value": None if vals[n] != vals[n] else round(float(vals[n]), 1),
-                          "points": pts, "kind": f["kind"]})
+        feats = [
+            {"id": f["id"], "value": None if vals[n] != vals[n] else round(float(vals[n]), 1),
+             "points": _FEATURE_PTS[n], "kind": f["kind"]}
+            for n, f in enumerate(FEATURES)
+        ]
         ball_meta, _, _ = inspect_ball_frame(frame, k)
         return {"size": [w, h], "letterbox": lb, "trace": info, "min_conf": MIN_CONF,
                 "kpts": None if k is None else [[round(float(x), 1), round(float(y), 1), round(float(c), 3)]

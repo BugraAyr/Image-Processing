@@ -28,6 +28,9 @@ _LH, _RH = KP["LEFT_HIP"], KP["RIGHT_HIP"]
 # HSV bounds for orange/leather basketballs (tolerates motion blur while rejecting blown-out white lamps)
 _HSV_LO = np.array([2, 52, 40], dtype=np.uint8)
 _HSV_HI = np.array([22, 255, 245], dtype=np.uint8)
+_K_OPEN = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+_K_CLOSE = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+_K_DIL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
 
 
 def _head_circle(kpts, torso):
@@ -55,6 +58,53 @@ def _find_peak_wrist(motion, a, b, torso):
     use_right = (np.isfinite(rw_h[rel_t]) and
                  (not np.isfinite(lw_h[rel_t]) or rw_h[rel_t] >= lw_h[rel_t]))
     return a + rel_t, (_RW if use_right else _LW)
+
+
+def _candidates_from_mask(crop, hsv, mask, r_min, r_max, x0=0, y0=0, head_excl=None):
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area < np.pi * (r_min * 0.7) ** 2:
+            continue
+        (cx, cy), r = cv2.minEnclosingCircle(cnt)
+        if not (r_min <= r <= r_max):
+            continue
+        perim = cv2.arcLength(cnt, True)
+        if perim < 1e-3:
+            continue
+        circ = float(4.0 * np.pi * area / (perim * perim))
+        fill = float(area / (np.pi * r * r))
+        if circ < 0.36 or fill < 0.40:
+            continue
+        fx, fy = float(cx + x0), float(cy + y0)
+        # Reject detections overlapping the player's head/face
+        if head_excl is not None:
+            hx, hy, hr = head_excl
+            if np.hypot(fx - hx, fy - hy) < hr + 0.35 * r:
+                continue
+        # Reject blown-out light sources / street lamps (white hot core: V > 240, S < 50)
+        # and require genuine orange/brown basketball chroma (R - B >= 30, R > G)
+        bx0, by0 = max(0, int(cx - r)), max(0, int(cy - r))
+        bx1, by1 = min(crop.shape[1], int(cx + r) + 1), min(crop.shape[0], int(cy + r) + 1)
+        patch_hsv = hsv[by0:by1, bx0:bx1]
+        patch_bgr = crop[by0:by1, bx0:bx1]
+        if patch_hsv.size:
+            hot_white = ((patch_hsv[:, :, 2] > 240) & (patch_hsv[:, :, 1] < 50)).mean()
+            if hot_white > 0.02:
+                continue
+            b_m, g_m, r_m = float(patch_bgr[:, :, 0].mean()), float(patch_bgr[:, :, 1].mean()), float(patch_bgr[:, :, 2].mean())
+            if not (r_m > g_m and (r_m - b_m) >= 30.0):
+                continue
+        out.append({
+            "x": fx,
+            "y": fy,
+            "r": float(r),
+            "circularity": round(circ, 3),
+            "fill": round(fill, 3),
+            "score": round(0.55 * min(1.0, circ) + 0.45 * min(1.0, fill), 3),
+        })
+    return out
 
 
 def detect_ball_candidates(frame, r_min, r_max, roi=None, motion_mask=None, head_excl=None):
@@ -85,55 +135,9 @@ def detect_ball_candidates(frame, r_min, r_max, roi=None, motion_mask=None, head
     mask = cv2.inRange(hsv, _HSV_LO, _HSV_HI)
     if mcrop is not None:
         mask = cv2.bitwise_and(mask, mcrop)
-    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_open)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k_close)
-
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    out = []
-    for cnt in contours:
-        area = cv2.contourArea(cnt)
-        if area < np.pi * (r_min * 0.7) ** 2:
-            continue
-        (cx, cy), r = cv2.minEnclosingCircle(cnt)
-        if not (r_min <= r <= r_max):
-            continue
-        perim = cv2.arcLength(cnt, True)
-        if perim < 1e-3:
-            continue
-        circ = float(4.0 * np.pi * area / (perim * perim))
-        fill = float(area / (np.pi * r * r))
-        if circ < 0.36 or fill < 0.40:
-            continue
-        fx, fy = float(cx + x0), float(cy + y0)
-        # Reject detections overlapping the player's head/face
-        if head_excl is not None:
-            hx, hy, hr = head_excl
-            if np.hypot(fx - hx, fy - hy) < hr + 0.35 * r:
-                continue
-        # Reject blown-out light sources / street lamps (white hot core: V > 245, S < 45)
-        # and require genuine orange/brown basketball chroma (R - B >= 35, R > G > B)
-        bx0, by0 = max(0, int(cx - r)), max(0, int(cy - r))
-        bx1, by1 = min(crop.shape[1], int(cx + r) + 1), min(crop.shape[0], int(cy + r) + 1)
-        patch_hsv = hsv[by0:by1, bx0:bx1]
-        patch_bgr = crop[by0:by1, bx0:bx1]
-        if patch_hsv.size:
-            hot_white = ((patch_hsv[:, :, 2] > 240) & (patch_hsv[:, :, 1] < 50)).mean()
-            if hot_white > 0.02:
-                continue
-            b_m, g_m, r_m = float(patch_bgr[:, :, 0].mean()), float(patch_bgr[:, :, 1].mean()), float(patch_bgr[:, :, 2].mean())
-            if not (r_m > g_m and (r_m - b_m) >= 30.0):
-                continue
-        out.append({
-            "x": fx,
-            "y": fy,
-            "r": float(r),
-            "circularity": round(circ, 3),
-            "fill": round(fill, 3),
-            "score": round(0.55 * min(1.0, circ) + 0.45 * min(1.0, fill), 3),
-        })
-    return out
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, _K_OPEN)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, _K_CLOSE)
+    return _candidates_from_mask(crop, hsv, mask, r_min, r_max, x0, y0, head_excl)
 
 
 def fit_release_arc(track, fps, peak_frame, wrist_xy_by_frame, torso):
@@ -265,7 +269,6 @@ def track_basketball(video_path, motion, seg=None):
     track = []  # [(fi, x, y, r)]
     prev = None  # (fi, x, y, vx, vy)
     gray_ring = []  # recent grayscale frames for temporal frame differencing
-    k_dil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
     try:
         cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, win_lo - 2))
         for fi in range(max(0, win_lo - 2), win_hi + 1):
@@ -277,7 +280,7 @@ def track_basketball(video_path, motion, seg=None):
             if len(gray_ring) >= 1:
                 diff = cv2.absdiff(gray, gray_ring[-1])
                 _, motion_mask = cv2.threshold(diff, 14, 255, cv2.THRESH_BINARY)
-                motion_mask = cv2.dilate(motion_mask, k_dil)
+                motion_mask = cv2.dilate(motion_mask, _K_DIL)
             gray_ring.append(gray)
             if len(gray_ring) > 2:
                 gray_ring.pop(0)
@@ -417,12 +420,10 @@ def inspect_ball_frame(frame, kpts=None):
 
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     hsv_mask = cv2.inRange(hsv, _HSV_LO, _HSV_HI)
-    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-    morph_mask = cv2.morphologyEx(hsv_mask, cv2.MORPH_OPEN, k_open)
-    morph_mask = cv2.morphologyEx(morph_mask, cv2.MORPH_CLOSE, k_close)
+    morph_mask = cv2.morphologyEx(hsv_mask, cv2.MORPH_OPEN, _K_OPEN)
+    morph_mask = cv2.morphologyEx(morph_mask, cv2.MORPH_CLOSE, _K_CLOSE)
 
-    cands = detect_ball_candidates(frame, r_min, r_max, head_excl=head_excl)
+    cands = _candidates_from_mask(frame, hsv, morph_mask, r_min, r_max, head_excl=head_excl)
     cands.sort(key=lambda c: c["score"], reverse=True)
     meta = {
         "hsv_lo": [int(v) for v in _HSV_LO],

@@ -32,6 +32,29 @@ from core.pose_detector import KP, PoseDetector
 
 MAX_RECORD_SEC = 120
 
+_fast_det = None
+_fast_det_lock = threading.Lock()
+
+
+def _get_fast_detector():
+    """Shared fast detector for live sessions (loaded and warmed once per backend)."""
+    global _fast_det
+    with _fast_det_lock:
+        if _fast_det is None:
+            _fast_det = PoseDetector(quality="fast")
+            _fast_det.detect(np.zeros((480, 640, 3), np.uint8))  # warm-up once
+            _fast_det.reset_tracking()
+        return _fast_det
+
+
+def reset_live_detector():
+    """Close and drop the shared fast detector (called when the pose backend changes)."""
+    global _fast_det
+    with _fast_det_lock:
+        if _fast_det is not None:
+            _fast_det.close()
+            _fast_det = None
+
 
 class _EMA:
     def __init__(self, alpha):
@@ -79,7 +102,8 @@ def _flat(k):
 
 
 class LiveSession:
-    def __init__(self, ref, strictness="normal", focus="full", mirror="auto", lag_sec=0.8, lead_sec=0.25):
+    def __init__(self, ref, strictness="normal", focus="full", mirror="auto", lag_sec=0.8, lead_sec=0.25,
+                 detector=None):
         self.ref = ref
         self.tol = get_tolerance(strictness)
         self.weights = get_weights(focus)
@@ -87,8 +111,7 @@ class LiveSession:
         self.mirror_mode = mirror
         self.lag = int(lag_sec * ref.fps)
         self.lead = int(lead_sec * ref.fps)
-        self.detector = PoseDetector(quality="fast")
-        self.detector.detect(np.zeros((480, 640, 3), np.uint8))  # warm-up: first real frame is not slow
+        self.detector = detector if detector is not None else _get_fast_detector()
         self.detector.reset_tracking()
         self.smoother = KeypointSmoother()
         self.score_ema, self.ema_n, self.ema_m = _EMA(0.25), _EMA(0.1), _EMA(0.1)
@@ -115,7 +138,8 @@ class LiveSession:
             raise ValueError("bad_frame")
         h, w = frame.shape[:2]
         self.size = (w, h)
-        raw = self.detector.detect(frame)
+        with _fast_det_lock:
+            raw = self.detector.detect(frame)
         if raw is not None:
             # a person this small is not the one in front of the camera (poster, someone far behind)
             vis = raw[raw[:, 2] > 0.35]

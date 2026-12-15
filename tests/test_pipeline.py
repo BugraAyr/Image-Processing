@@ -20,6 +20,7 @@ GOOD = os.path.join(MOVE, "attempts", "wide-camera.mp4")
 BAD = os.path.join(MOVE, "attempts", "other-player.mp4")
 CACHE = os.path.join(ROOT, "cache")
 need = pytest.mark.skipif(not all(os.path.exists(p) for p in (REF, GOOD, BAD)), reason="run tools/fetch_moves.py")
+pytestmark = pytest.mark.integration
 
 
 @need

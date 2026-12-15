@@ -1,6 +1,10 @@
+import atexit
+import importlib.util
+import json as _json
 import os
 import time
 import urllib.request
+import weakref
 
 import cv2
 import numpy as np
@@ -23,15 +27,12 @@ SKELETON_PAIRS = [
 
 
 # Pose backend: MediaPipe Pose Landmarker (default, 33 landmarks) or Ultralytics YOLOv8-Pose (17).
-# Choose with the environment variable POSE_BACKEND=mediapipe|yolo. The rest of the program works on
-# the 17 COCO body points either way; MediaPipe's 33 landmarks are mapped onto them (MP_TO_COCO).
 # Choose with POSE_BACKEND=mediapipe|yolo, or in the app's settings (saved in cache/settings.json and
-# switched at run time with set_backend); the environment variable wins.
-import importlib.util
-import json as _json
+# switched at run time with set_backend); the environment variable wins. The rest of the program works
+# on the 17 COCO body points either way; MediaPipe's 33 landmarks are mapped onto them (MP_TO_COCO).
 
 BACKENDS = ("mediapipe", "yolo")
-_SETTINGS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache", "settings.json")
+_SETTINGS = os.path.join(_PROJECT_DIR, "cache", "settings.json")
 
 
 def available_backends():
@@ -138,9 +139,10 @@ class _MediaPipeModel:
             running_mode=vision.RunningMode.IMAGE, num_poses=max_poses,
             min_pose_detection_confidence=0.4, min_pose_presence_confidence=0.4, min_tracking_confidence=0.4)
         self._lm = vision.PoseLandmarker.create_from_options(opts)
-        # close before interpreter shutdown: MediaPipe's own __del__ fails noisily once modules are gone
-        import atexit
-        atexit.register(self.close)
+        # close before interpreter shutdown without keeping a strong ref that prevents GC
+        ref = weakref.ref(self)
+        self._atexit_cb = lambda: (obj := ref()) is not None and obj.close()
+        atexit.register(self._atexit_cb)
 
     def __call__(self, img):
         """(N,17,3) COCO-ordered [x_px, y_px, visibility], (N,33,3) all landmarks; (None, None) if nobody."""
@@ -163,6 +165,9 @@ class _MediaPipeModel:
         return full[:, MP_TO_COCO], full
 
     def close(self):
+        cb, self._atexit_cb = getattr(self, "_atexit_cb", None), None
+        if cb is not None:
+            atexit.unregister(cb)
         lm, self._lm = getattr(self, "_lm", None), None
         if lm is not None:
             try:
@@ -306,7 +311,7 @@ class PoseDetector:
         info = {"candidates": [], "chosen": None, "refine": None, "swap_fixed": False, "ms": {},
                 "backend": self.backend} if trace else None
         self._full_all, full = None, None
-        t0 = time.perf_counter()
+        t0 = time.perf_counter() if trace else 0.0
         kpts_all, boxes = self._infer(frame)
         if trace:
             info["ms"]["first_pass"] = round((time.perf_counter() - t0) * 1000, 1)
@@ -360,7 +365,7 @@ class PoseDetector:
                 cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
                 X1, Y1 = int(max(0, cx - side / 2)), int(max(0, cy - side / 2))
                 X2, Y2 = int(min(w, cx + side / 2)), int(min(h, cy + side / 2))
-                t1 = time.perf_counter()
+                t1 = time.perf_counter() if trace else 0.0
                 k2_all, b2 = self._infer(frame[Y1:Y2, X1:X2])
                 accepted = False
                 conf_before = float(k[:, 2].mean())
@@ -475,9 +480,7 @@ def _r(k):
 
 
 def letterbox(img, size=None, color=(114, 114, 114)):
-    """The detector's network input: the long side scaled to `size` (default INPUT_SIZE), the rest padded.
-    Exactly what YOLO does; MediaPipe's detector also letterboxes, to 224×224.
-    Previously: the network input exactly as YOLO prepares it: scale the long side to `size`, pad the rest."""
+    """The detector's network input: the long side scaled to `size` (default INPUT_SIZE), the rest padded."""
     size = size or INPUT_SIZE
     h, w = img.shape[:2]
     s = size / max(h, w)

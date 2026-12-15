@@ -20,7 +20,7 @@ def video_writer(path, w, h, fps):
     import imageio_ffmpeg
     gen = imageio_ffmpeg.write_frames(path, (w, h), fps=fps, codec="libx264", pix_fmt_in="bgr24",
                                       pix_fmt_out="yuv420p", quality=7, macro_block_size=2,
-                                      output_params=["-movflags", "+faststart"])
+                                      output_params=["-preset", "veryfast", "-movflags", "+faststart"])
     gen.send(None)
     return gen
 
@@ -177,15 +177,23 @@ def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, 
     pw, ph = panel_size(panel_h)
     rc, uc = compute_crops(ref, ball=ball_ref), compute_crops(user, ball=ball_user)
 
-    # reference panels, JPEG-compressed in memory (they are revisited in arbitrary order)
-    ref_jpg = []
+    # reference panels, JPEG-compressed in memory (only frames referenced by u2r)
+    n_ref = len(ref)
+    used_ref = {int(min(max(0, j), n_ref - 1)) for j in u2r} if n_ref else set()
+    ref_jpg = {}
+    last_ref = -1
     cap = open_video(ref.video_path)
     try:
-        for i in range(len(ref)):
-            ok, fr = cap.read()
-            if not ok:
-                break
-            ref_jpg.append(cv2.imencode(".jpg", _cut(fr, rc[i], pw, ph), [cv2.IMWRITE_JPEG_QUALITY, 92])[1])
+        for i in range(n_ref):
+            if i in used_ref:
+                ok, fr = cap.read()
+                if not ok:
+                    break
+                ref_jpg[i] = cv2.imencode(".jpg", _cut(fr, rc[i], pw, ph), [cv2.IMWRITE_JPEG_QUALITY, 92])[1]
+                last_ref = i
+            else:
+                if not cap.grab():
+                    break
     finally:
         cap.release()
     if not ref_jpg:
@@ -204,7 +212,9 @@ def render_aligned(ref, user, u2r, out_path, panel_h=PANEL_H, progress_cb=None, 
             ok, fr = cap.read()
             if not ok:
                 break
-            j = int(min(u2r[i], len(ref_jpg) - 1))
+            j = int(min(u2r[i], last_ref))
+            if j not in ref_jpg:
+                j = last_ref
             if j not in decoded:
                 if len(decoded) > 64:
                     decoded.clear()

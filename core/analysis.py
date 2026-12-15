@@ -407,9 +407,28 @@ def _render_blends(ref, user, frames, events, u2r, mirrored, rdir, rid, progress
     return out
 
 
+def prune_results(out_dir, keep=20, protected=()):
+    """Remove oldest result directories beyond `keep`, skipping any ids in `protected`."""
+    if not out_dir or not os.path.isdir(out_dir) or keep < 0:
+        return 0
+    protected = set(protected or ())
+    runs = [d for d in sorted(os.listdir(out_dir), reverse=True)
+            if os.path.isfile(os.path.join(out_dir, d, "report.json"))]
+    removed = 0
+    kept = 0
+    for rid in runs:
+        if rid in protected:
+            continue
+        kept += 1
+        if kept > keep:
+            shutil.rmtree(os.path.join(out_dir, rid), ignore_errors=True)
+            removed += 1
+    return removed
+
+
 def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_cb=None, mirror="auto",
             strictness="normal", focus="full", should_stop=None, move_id=None, source="video", render_video=True,
-            detector=None, ref_motion=None, overlay_lang="tr", overlays=("aligned", "raw")):
+            detector=None, ref_motion=None, overlay_lang="tr", overlays=("aligned", "raw"), track_ball=True):
     """
     progress_cb(stage_key, fraction, info) — stage keys: detect_ref, detect_user, align, compare, render, done
     """
@@ -599,9 +618,9 @@ def analyze(ref_path, user_path, out_dir="results", cache_dir="cache", progress_
     viewpoint = viewpoint_check(ref, user, ref_seg=(a, b), user_seg=user_seg)
     key_moments = key_shot_moments(user, u2r, user_seg, [f["score"] for f in frames])
 
-    # Classical IP basketball detection & release arc tracking (gracefully None if no ball)
-    ball_ref = track_basketball(ref_path, ref, seg=(a, b)) if os.path.isfile(ref_path) else None
-    ball_user = track_basketball(user_path, user, seg=user_seg) if os.path.isfile(user_path) else None
+    # Classical IP basketball detection & release arc tracking (skipped for non-ball moves)
+    ball_ref = track_basketball(ref_path, ref, seg=(a, b)) if track_ball and os.path.isfile(ref_path) else None
+    ball_user = track_basketball(user_path, user, seg=user_seg) if track_ball and os.path.isfile(user_path) else None
     r_ang = (ball_ref or {}).get("release_angle_deg")
     u_ang = (ball_user or {}).get("release_angle_deg")
     if r_ang is not None or u_ang is not None:
