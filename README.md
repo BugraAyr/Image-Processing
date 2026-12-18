@@ -5,10 +5,11 @@ and the system compares your skeleton with the reference frame by frame: where y
 many degrees, and how to correct it. Every step of the image-processing chain can be inspected on
 the real frames of your attempt.
 
-Image Processing course project. The library holds eight movements: two basketball shots (the
+Image Processing course project. The library holds nine movements: two basketball shots (the
 group's own jump shot; a set shot from public footage, with attempts by the same player and by two
-other players), two yoga moves (a Warrior I → II flow; a seated side bend done by two different people
-in the same class), and four exercises with labelled correct and deliberately wrong takes (squat,
+other players), three yoga moves (a Warrior I → II flow; a seated side bend done by two different people
+in the same class; and Ardhakati Chakrasana standing side bend with labelled correct and wrong takes),
+and four exercises with labelled correct and deliberately wrong takes (squat,
 biceps curl, lunge, plank). The interface and the spoken feedback are bilingual (Turkish / English).
 
 For the course: the [submission checklist](#submission-checklist) maps every requirement of the
@@ -24,7 +25,7 @@ cases on the frame that shows it. The output video is
 | Runnable source code | this repository; run with `python app.py` or `python main.py analyze …` ([Quick start](#quick-start)) |
 | README with setup and run commands | this file |
 | Short output video | [`docs/media/showreel_en.mp4`](docs/media/showreel_en.mp4), rendered by `python tools/make_showreel.py` from the four evidence results |
-| Input videos | in the repository: `moves/jump-shot/` (our own recordings) and the MIT-licensed exercise clips; downloaded by `python tools/fetch_moves.py`: the Mixkit clips (license forbids redistribution) |
+| Input videos | in the repository: `moves/jump-shot/` (our own recordings), the MIT-licensed exercise clips, and `moves/ardhakati-chakrasana/` (CC BY 4.0); downloaded by `python tools/fetch_moves.py`: the Mixkit clips (license forbids redistribution) |
 | Model downloads and key parameters | [Tested environment](#tested-environment): MediaPipe Pose Landmarker *heavy* / *full*, confidence 0.35, DTW band 60%, … |
 | Python and package versions | [`requirements-lock.txt`](requirements-lock.txt) (exact) and [Tested environment](#tested-environment) |
 | Low-confidence or missing landmarks | [Overlay](#overlay-the-reference-drawn-on-your-video): not drawn or compared below 0.35, short gaps interpolated, long gaps marked |
@@ -81,7 +82,7 @@ See **[docs/DEMO.md](docs/DEMO.md)**: a 5-minute run sheet with a backup plan. T
 | 4 Keypoints | MediaPipe's 33 landmarks mapped onto the 17 COCO body points (visibility = confidence); small subjects are cropped and re-inferred; left/right swaps repaired | `core/pose_detector.py` |
 | 5 Joint angles | 8 joint angles + torso lean: scale- and position-invariant features | `core/features.py` |
 | 6 Signal cleaning | a frame the detector got wrong (the whole body misplaced for a frame) and detection gaps up to 0.15 s are rebuilt from the frames around them; trajectories smoothed without lag (confidence-weighted local quadratic over ±0.1 s, over ±0.3 s where the movement is slow; robust leave-one-out pass); confidence smoothed so a joint does not blink on or off; impossible-speed angle spikes rejected, short gaps interpolated ([details](#steady-keypoints)) | `core/features.py` |
-| 7 Time alignment | subsequence DTW finds every repetition; DTW aligns each frame-to-frame | `core/comparator.py` |
+| 7 Time alignment | subsequence DTW (with stall penalty and ROM-adjusted candidate ranking so high-error parts are not skipped) finds every repetition; DTW aligns each frame-to-frame | `core/comparator.py` |
 | 8 Scoring | tolerance curve per joint, weighted RMS per frame; pose × range of motion + timing | `core/comparator.py`, `core/analysis.py` |
 | 8b Form checks | faults angles miss or misname: stance width, knees caving in (front view), hip line in a plank, front knee past the toes (side view); ratios of body lengths, on the DTW-matched frames, as extra moments of difference | `core/form_checks.py` |
 | 9 Segments | the user video cut into consecutive segments (not judged / correct / each error moment); the strip under the video plays one on repeat, `#/results/<id>/s<k>` opens it directly | `core/analysis.py`, `static/js/views/results.js` |
@@ -366,7 +367,7 @@ real clips: self-comparison, score ordering, the live session and its recording 
 API, and that the score recomputed in the "Scoring" view matches the server's.
 `tests/test_overlay.py` covers the spatial transform and every overlay video (including the
 side-by-side one); `tests/test_evidence.py` checks the evidence cases, among them the slowed
-jump shot against its known answer. 84 tests, about 30 s with the keypoint cache.
+jump shot against its known answer. 85 tests, about 30 s with the keypoint cache.
 
 ## Course report
 
@@ -397,7 +398,7 @@ the movement, recorded the videos, decided the method and checked the results.
 - Pose models: [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (Apache-2.0, default) and [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0, optional)
 - Jump shot clips (`orijinal.mp4`, `test.mp4`): recorded by the project group
 - Set shot clips: [Mixkit](https://mixkit.co/license/#videoFree) #2284, #2278, #44451, #746, #2287 (Mixkit Stock Video Free License; downloaded by `tools/fetch_moves.py`, not redistributed)
-- Yoga clips: Mixkit #1053 (warrior flow) and #43737 (side bend, two people; two crops), same license, downloaded by `tools/fetch_moves.py`. The two synthetic warrior clips: `python tools/make_cases.py --move warrior-ii`
+- Yoga clips: Mixkit #1053 (warrior flow) and #43737 (side bend, two people; two crops), same license, downloaded by `tools/fetch_moves.py`; Ardhakati Chakrasana (correct and wrong takes) from [Yoga for All](https://zenodo.org/records/7818789) (CC BY 4.0), trimmed and kept in the repository. The two synthetic warrior clips: `python tools/make_cases.py --move warrior-ii`
 - Squat, biceps curl, lunge and plank clips (correct and deliberately wrong takes): demo videos of [Exercise-Correction](https://github.com/NgoQuocBao1010/Exercise-Correction) (MIT), cut to single repetitions, kept in the repository
 - Voice clips: generated with the open model [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache-2.0) by `tools/voice_studio.py`, every take checked with [Whisper](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT)
 
@@ -413,3 +414,5 @@ the movement, recorded the videos, decided the method and checked the results.
    https://docs.opencv.org/4.x/d2/de8/group__core__array.html, accessed 2026-12-08.
 5. NgoQuocBao1010, *Exercise-Correction* (demo videos, MIT), https://github.com/NgoQuocBao1010/Exercise-Correction,
    accessed 2026-12-08: the exercise clips; the jump-shot reference video was recorded by the group.
+6. B. Kanorewala, Y. Suryawanshi, K. Patil, and N. Gunjal, *Yoga for all: A Comprehensive Collection of Yoga Images and Videos dataset* (CC BY 4.0),
+   https://zenodo.org/records/7818789 (DOI: `10.5281/zenodo.7818789`), 2023: Ardhakati Chakrasana correct and incorrect clips.
