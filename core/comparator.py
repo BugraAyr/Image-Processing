@@ -372,7 +372,9 @@ def _subseq_core(U, R, weights, fps_ratio, step_pen, max_reps, min_len_ratio):
     C = _cost_matrix(U, R, weights=weights).T.astype(np.float64)  # (m, n): row = reference frame
     # Asymmetric step pattern: every reference frame is matched exactly once (cost divided by m keeps
     # end points comparable). User frame advance per step: 0 (user faster), 1, 2 or 3 (up to 3× slower).
-    pen_v, pen_s = float(step_pen) * 2.0, float(step_pen) * 0.5
+    # Stalling on one user frame (di=0) carries a real penalty so DTW cannot freeze on a neutral pose
+    # to skip a high-error part of the movement, while still allowing genuinely faster repetitions.
+    pen_v, pen_s = float(step_pen) * 6.0, float(step_pen) * 0.5
     acc = np.empty((m, n), dtype=np.float64)
     acc[0] = C[0]  # free start: the movement may begin at any frame
     for j in range(1, m):
@@ -402,20 +404,34 @@ def _subseq_core(U, R, weights, fps_ratio, step_pen, max_reps, min_len_ratio):
 
     min_len = max(3, int(min_len_ratio * m * fps_ratio))
     target = int(round(m * fps_ratio))
-    segs, taken, limit = [], np.zeros(n, dtype=bool), None
-    for i_end in np.argsort(end_cost):
+    # Collect local minima first and rank by ROM-adjusted cost: a truncated half-movement that
+    # stalls on a neutral pose to dodge form errors has lower raw cost but much lower ROM than
+    # the full movement, and would otherwise claim the frames and block the real repetition.
+    cands = []
+    for i_end in range(n):
         c = float(end_cost[i_end])
-        if c >= 50.0 or (limit is not None and c > limit) or len(segs) >= max_reps:
-            break
-        if taken[i_end]:
+        if c >= 50.0:
             continue
         if (i_end > 0 and end_cost[i_end - 1] < c) or (i_end < n - 1 and end_cost[i_end + 1] < c):
             continue  # only local minima can end a repetition
-        u0, u1 = backtrack_start(int(i_end)), int(i_end)
-        if u1 - u0 + 1 < min_len or taken[u0:u1 + 1].mean() > 0.15:
+        u0, u1 = backtrack_start(i_end), i_end
+        if u1 - u0 + 1 < min_len:
             continue
-        if range_of_motion(U[u0:u1 + 1], R, weights) < MIN_REP_ROM:
+        rom = range_of_motion(U[u0:u1 + 1], R, weights)
+        if rom < MIN_REP_ROM:
             continue  # a motionless segment (waiting) is not a repetition
+        adj = c / (0.55 + 0.45 * rom)
+        cands.append((adj, c, u0, u1))
+    cands.sort()
+
+    segs, taken, limit = [], np.zeros(n, dtype=bool), None
+    for _, c, u0, u1 in cands:
+        if len(segs) >= max_reps:
+            break
+        if limit is not None and c > limit:
+            continue
+        if taken[u1] or taken[u0:u1 + 1].mean() > 0.15:
+            continue
         if limit is None:
             limit = min(45.0, max(c * 1.6, c + 6.0))
         # widen the bounds: neighbouring frames held in the reference's first/last pose belong to the

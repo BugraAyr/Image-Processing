@@ -191,6 +191,18 @@ def test_find_repetitions_long_sequence_downsampled():
     assert all(0 <= u < len(U) and 0 <= r < len(R) for rp in reps for u, r in (rp["path"][0], rp["path"][-1]))
 
 
+def test_find_repetitions_does_not_truncate_on_late_error():
+    # İkinci yarıda belirgin form hatası olan kullanıcıda subsequence DTW, nötr bir karede
+    # takılıp tekrarı yarım kesmemeli; tüm hareketi kapsamalı.
+    R = _synthetic_motion(100)
+    U = R.copy()
+    U[55:85, :4] += 35.0
+    reps = find_repetitions(U, R)
+    assert len(reps) == 1
+    assert reps[0]["start"] <= 10 and reps[0]["end"] >= 85
+    assert reps[0]["rom"] >= 0.75
+
+
 def test_fill_gaps_short_only():
     x = np.tile(np.arange(20, dtype=np.float32)[:, None], (1, N_FEATURES))
     x[5:7, 0] = np.nan      # kısa boşluk: doldurulur
