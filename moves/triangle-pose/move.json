@@ -1,0 +1,81 @@
+{
+  "order": 4.5,
+  "category": "yoga",
+  "name": {
+    "tr": "Yoga: Üçgen duruşu (Trikonasana)",
+    "en": "Yoga: Triangle pose (Trikonasana)"
+  },
+  "summary": {
+    "tr": "Önden çekilmiş üçgen duruşu: bacaklar geniş ve düz, alt el kaval kemiğinde, göğüs öne açık; üst kol omuzlar ve kalçayla aynı düzlemde yukarı uzanır.",
+    "en": "Triangle pose filmed from the front: legs wide and straight, lower hand on the shin, chest open to the camera; the top arm reaches up with the shoulders stacked over the hips."
+  },
+  "key_joints": [
+    "right_shoulder",
+    "left_shoulder",
+    "right_hip",
+    "torso"
+  ],
+  "focus": "full",
+  "mirror": "auto",
+  "reference": "reference.mp4",
+  "attempts": [
+    {
+      "file": "attempts/test1_dogru.mp4",
+      "label": {
+        "tr": "Doğru: göğüs açık, omuzlar kalçayla hizalı",
+        "en": "Correct: chest open, shoulders over the hips"
+      },
+      "note": {
+        "tr": "aynı eğitmen, ayrı çekim (videonun “düzeltme” bölümü)",
+        "en": "same instructor, separate take (the video's “how to fix it” part)"
+      }
+    },
+    {
+      "file": "attempts/test2_YANLIS_gogus_yere_donuk.mp4",
+      "label": {
+        "tr": "Yanlış: göğüs yere dönük, omuzlar öne çökmüş",
+        "en": "Wrong: chest turned to the floor, shoulders collapsed forward"
+      },
+      "note": {
+        "tr": "aynı eğitmen, videodaki “yanlış” örnek",
+        "en": "same instructor, the video's “wrong” example"
+      }
+    }
+  ],
+  "credit": {
+    "text": {
+      "tr": "Health: “Kirby Koo's How To Fix Yoga Poses You Get Wrong” (YouTube); üç kırpım, tools/fetch_moves.py ile indirilir",
+      "en": "Health: “Kirby Koo's How To Fix Yoga Poses You Get Wrong” (YouTube); three cuts, downloaded by tools/fetch_moves.py"
+    },
+    "url": "https://www.youtube.com/watch?v=LibRzVj2J10",
+    "license": "Standard YouTube license (used for the course demo, not redistributed)"
+  },
+  "sources": {
+    "reference.mp4": {
+      "url": "https://www.youtube.com/watch?v=LibRzVj2J10",
+      "start": 10.6,
+      "end": 18.4,
+      "crop": [960, 0, 960, 1080],
+      "cover": [[960, 100, 300, 100]],
+      "inpaint": [[790, 930, 140, 140]],
+      "plain": [[780, 988, 160, 92]]
+    },
+    "attempts/test1_dogru.mp4": {
+      "url": "https://www.youtube.com/watch?v=LibRzVj2J10",
+      "start": 27.0,
+      "end": 34.0,
+      "crop": [420, 0, 1080, 1080],
+      "clean": {
+        "plate": 33.9,
+        "boxes": [[680, 150, 400, 370], [0, 590, 410, 350]]
+      }
+    },
+    "attempts/test2_YANLIS_gogus_yere_donuk.mp4": {
+      "url": "https://www.youtube.com/watch?v=LibRzVj2J10",
+      "start": 10.6,
+      "end": 18.4,
+      "crop": [0, 0, 960, 1080],
+      "cover": [[60, 100, 345, 100]]
+    }
+  }
+}

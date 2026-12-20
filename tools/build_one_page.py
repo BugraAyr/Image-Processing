@@ -50,7 +50,7 @@ def heading(t):
 CELLS = {
     "Model and version; selected landmarks":
         "MediaPipe Pose Landmarker heavy (mediapipe 0.10.32, pretrained, float16); 33 landmarks mapped to the "
-        "12 body points shoulders to ankles, each used only at confidence ≥ 0.35. YOLOv8m-pose kept as an option.",
+        "17 COCO points, of which the 12 from shoulders to ankles are compared, each only at confidence ≥ 0.35.",
     "Temporal method; centering, scale and any rotation correction":
         "Time: subsequence DTW finds the shot, then DTW (Sakoe-Chiba band 60%) on 8 joint angles + torso lean. "
         "Space: p = s·F·(p_ref − pelvis_ref) + pelvis_user; pelvis = hip midpoint per frame, s = median "
@@ -58,7 +58,8 @@ CELLS = {
         "reference. No rotation (level cameras; it would hide torso lean).",
     "Language and package versions; video sources and recording setup":
         "Python 3.13.18; mediapipe 0.10.32, opencv-python 5.1.0, numpy 2.5.5, imageio-ffmpeg 0.8.2 "
-        "(requirements-lock.txt). Own phone videos (still camera, full body, 30 fps); MIT exercise clips; Mixkit yoga clips.",
+        "(requirements-lock.txt). Own phone videos (still camera, full body, 30 fps); MIT exercise clips; Mixkit yoga clips; "
+        "a YouTube how-to video (triangle pose, right and wrong).",
 }
 for k, v in CELLS.items():
     assert k in table, k
@@ -66,7 +67,7 @@ for k, v in CELLS.items():
 
 STEPS = [
     ("1. Install dependencies and obtain the model: ",
-     "pip install -r requirements.txt; the MediaPipe model downloads on first run."),
+     "pip install -r requirements.txt; the model downloads on first run."),
     ("2. Prepare and read the two videos: ",
      "moves/jump-shot/reference.mp4 and attempts/; read with OpenCV."),
     ("3. Extract and clean pose landmarks: ",
@@ -78,7 +79,7 @@ STEPS = [
     ("6. Draw the aligned overlay and indicate differences: ",
      "reference at 0.55 opacity (addWeighted), wrong joints red."),
     ("7. Run the application and save the result: ",
-     "python app.py (Evidence screen) or main.py analyze jump-shot <video> --overlays all"),
+     "python app.py (Evidence screen) or main.py analyze <move> <video>"),
 ]
 SOURCES = [
     "Project group, jump-shot reference and attempt videos (own recordings, 2026).",
@@ -94,9 +95,9 @@ SOURCES = [
 doc = [
     '<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Image Processing Term Project</w:t></w:r></w:p>',
     '<w:p><w:pPr><w:pStyle w:val="Subtitle"/></w:pPr><w:r><w:t>One Page Report</w:t></w:r></w:p>',
-    para([("Project topic:", "b"), (" a reference and a user basketball jump shot; also tested on yoga (Warrior I→II, a side bend by two people) and four exercises.", "")]),
+    para([("Project topic:", "b"), (" a reference and a user basketball jump shot; also tested on three yoga moves and four exercises.", "")]),
     para([("Students: ", "b"), ("Eren Terakye (152120231068), Buğra Ayrancı (152120221055)  ", ""),
-          ("Date: ", "b"), ("8 December 2026", "")]),
+          ("Date: ", "b"), ("20 December 2026", "")]),
     heading("1 Project Aim"),
     para("A user’s jump shot is compared with a jump shot our group recorded (still camera, whole body). "
          "One output video shows the user’s frames with the reference skeleton (blue) moved into the user’s "
@@ -112,12 +113,12 @@ doc = [
         ("Evidence ", "b"),
         ("(known ground truth, alignment_check.py): a copy slowed with a 0.6 s hold is matched 0.49 frames off "
          "on average by DTW (equal frames: 13.9); a copy shrunk to 0.6× and moved: scale 0.587 found, joint "
-         "error 0.07 torso lengths (4.66 unaligned); the yoga flow gives 0.68 frames and 0.597. Our whole-body "
-         "transform shows 100% of a known arm change; a per-frame Procrustes fit 76%, a per-limb fit 0%. ", ""),
+         "error 0.07 torso lengths (4.66 unaligned). Our whole-body transform shows 100% of a known arm change; "
+         "a per-frame Procrustes fit 76%, a per-limb fit 0%. ", ""),
         ("Deliberate difference: ", "b"),
         ("biceps curl with the upper arm swinging forward: shoulder 103° vs 4°, drawn red. ", ""),
         ("Limitation: ", "b"),
-        ("one 2D camera: another angle keeps projection errors; MediaPipe briefly swaps the legs at take-off.", ""),
+        ("one 2D camera, so another viewpoint keeps projection errors; an elbow hidden behind the head (confidence 0.27) is not measured.", ""),
     ], after=40),
     para([("Sources: ", "b")] + [(f"[{k + 1}] {s} ", "") for k, s in enumerate(SOURCES)], after=0, sz=19),
 ]

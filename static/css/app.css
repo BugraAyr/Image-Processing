@@ -877,6 +877,32 @@ table.ev-facts .sub { display: block; font-size: .8rem; font-weight: 400; color:
 }
 
 /* ------------------------------------------------------------------ smaller screens */
+/* tighter header and pipeline stepper so laptop and projector widths (1024–1440) keep every tab and
+   stage on one line, in both languages */
+.tabs button { white-space: nowrap; }
+@media (max-width: 1500px) {
+  .stepper button, .stepper .sizer { font-size: .82rem; gap: .4rem; }
+  .stepper button { padding: .3rem .35rem; }
+  .stepper .sizer { padding: 0 1.4rem 0 .35rem; }
+  .stepper .st:not(.end)::after { min-width: .35rem; margin: 0 .2rem; }
+  .steps-nav { padding-left: .5rem; padding-right: .5rem; }
+}
+@media (max-width: 1360px) {
+  .stepper button, .stepper .sizer { font-size: .78rem; gap: .3rem; }
+  .stepper .n { width: 1.3rem; height: 1.3rem; font-size: .7rem; }
+  .stepper .sizer .n { width: 1.3rem; }
+  .stepper .sizer { padding: 0 1.05rem 0 .35rem; }
+  .stepper .st:not(.end)::after { min-width: .2rem; margin: 0 .1rem; }
+}
+@media (max-width: 1240px) {
+  .topbar { gap: 1rem; padding: 0 .9rem; }
+  .tabs button { padding: 0 .55rem; }
+  .top-tools { gap: .4rem; }
+}
+@media (max-width: 1120px) {
+  #soundBtn #soundLabel { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .tabs .n { display: none; }
+}
 @media (max-width: 1280px) {
   .view-perform { grid-template-columns: min(calc((100dvh - 11.5rem) * var(--ref-aspect, .75)), 32vw) minmax(0, 1fr) 16rem; }
   .subscores { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
@@ -949,6 +975,18 @@ table.ev-facts .sub { display: block; font-size: .8rem; font-weight: 400; color:
   .summary { grid-template-columns: minmax(0, 1fr) auto; row-gap: .75rem; }
   .summary .acts { grid-column: 2; grid-row: 1; flex-wrap: wrap; justify-content: flex-end; }
   .summary .subscores { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* short screens (a 1280×720 or 1280×800 projector): the video takes the height under the summary, so
+   the summary and the spacing give back what they can */
+@media (max-height: 820px) and (min-width: 1001px) {
+  .view-results { gap: .6rem .9rem; }
+  .view-results { padding: .7rem 1.25rem; }
+  .summary { padding: .5rem 1rem; row-gap: .4rem; gap: .4rem 1rem; }
+  .summary .overall { gap: .2rem; }
+  .summary .overall .big { font-size: 2rem; }
+  .summary .subscores b { font-size: 1.1rem; }
+  .summary .subscores .k { font-size: .75rem; }
+  .transport { padding: .3rem .5rem; row-gap: .3rem; }
 }
 /* key/value facts in narrow panels: long values (file names) wrap instead of running out of the panel */
 dl.kv { grid-template-columns: auto minmax(0, 1fr); }

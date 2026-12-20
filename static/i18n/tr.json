@@ -186,6 +186,8 @@
     "results.pipeline": "Nasıl hesaplandı",
     "results.again": "Yeniden dene",
     "results.export": "Raporu dışa aktar",
+    "results.export_print": "Yazdır / PDF",
+    "results.export_metric": "Ölçü",
     "results.view": "Video görünümü",
     "results.view_side": "Yan yana",
     "results.view_blend": "Bindirme, hizalı",

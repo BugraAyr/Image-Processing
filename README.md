@@ -8,7 +8,7 @@ the real frames of your attempt.
 Image Processing course project. The library holds nine movements: two basketball shots (the
 group's own jump shot; a set shot from public footage, with attempts by the same player and by two
 other players), three yoga moves (a Warrior I → II flow; a seated side bend done by two different people
-in the same class; and Ardhakati Chakrasana standing side bend with labelled correct and wrong takes),
+in the same class; and a triangle pose with a correct and a wrong take by the same instructor),
 and four exercises with labelled correct and deliberately wrong takes (squat,
 biceps curl, lunge, plank). The interface and the spoken feedback are bilingual (Turkish / English).
 
@@ -25,7 +25,7 @@ cases on the frame that shows it. The output video is
 | Runnable source code | this repository; run with `python app.py` or `python main.py analyze …` ([Quick start](#quick-start)) |
 | README with setup and run commands | this file |
 | Short output video | [`docs/media/showreel_en.mp4`](docs/media/showreel_en.mp4), rendered by `python tools/make_showreel.py` from the four evidence results |
-| Input videos | in the repository: `moves/jump-shot/` (our own recordings), the MIT-licensed exercise clips, and `moves/ardhakati-chakrasana/` (CC BY 4.0); downloaded by `python tools/fetch_moves.py`: the Mixkit clips (license forbids redistribution) |
+| Input videos | in the repository: `moves/jump-shot/` (our own recordings), and the MIT-licensed exercise clips; downloaded by `python tools/fetch_moves.py`: the Mixkit clips and the triangle pose clips (their licenses forbid redistribution) |
 | Model downloads and key parameters | [Tested environment](#tested-environment): MediaPipe Pose Landmarker *heavy* / *full*, confidence 0.35, DTW band 60%, … |
 | Python and package versions | [`requirements-lock.txt`](requirements-lock.txt) (exact) and [Tested environment](#tested-environment) |
 | Low-confidence or missing landmarks | [Overlay](#overlay-the-reference-drawn-on-your-video): not drawn or compared below 0.35, short gaps interpolated, long gaps marked |
@@ -367,7 +367,7 @@ real clips: self-comparison, score ordering, the live session and its recording 
 API, and that the score recomputed in the "Scoring" view matches the server's.
 `tests/test_overlay.py` covers the spatial transform and every overlay video (including the
 side-by-side one); `tests/test_evidence.py` checks the evidence cases, among them the slowed
-jump shot against its known answer. 85 tests, about 30 s with the keypoint cache.
+jump shot against its known answer. 88 tests, about 30 s with the keypoint cache.
 
 ## Course report
 
@@ -398,7 +398,7 @@ the movement, recorded the videos, decided the method and checked the results.
 - Pose models: [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (Apache-2.0, default) and [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0, optional)
 - Jump shot clips (`orijinal.mp4`, `test.mp4`): recorded by the project group
 - Set shot clips: [Mixkit](https://mixkit.co/license/#videoFree) #2284, #2278, #44451, #746, #2287 (Mixkit Stock Video Free License; downloaded by `tools/fetch_moves.py`, not redistributed)
-- Yoga clips: Mixkit #1053 (warrior flow) and #43737 (side bend, two people; two crops), same license, downloaded by `tools/fetch_moves.py`; Ardhakati Chakrasana (correct and wrong takes) from [Yoga for All](https://zenodo.org/records/7818789) (CC BY 4.0), trimmed and kept in the repository. The two synthetic warrior clips: `python tools/make_cases.py --move warrior-ii`
+- Yoga clips: Mixkit #1053 (warrior flow) and #43737 (side bend, two people; two crops), same license, downloaded by `tools/fetch_moves.py`; triangle pose (reference, correct and wrong takes): three cuts of Health, ["Kirby Koo's How To Fix Yoga Poses You Get Wrong"](https://www.youtube.com/watch?v=LibRzVj2J10) (standard YouTube license), downloaded by `tools/fetch_moves.py` with yt-dlp, not redistributed. The two synthetic warrior clips: `python tools/make_cases.py --move warrior-ii`
 - Squat, biceps curl, lunge and plank clips (correct and deliberately wrong takes): demo videos of [Exercise-Correction](https://github.com/NgoQuocBao1010/Exercise-Correction) (MIT), cut to single repetitions, kept in the repository
 - Voice clips: generated with the open model [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache-2.0) by `tools/voice_studio.py`, every take checked with [Whisper](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT)
 
@@ -414,5 +414,5 @@ the movement, recorded the videos, decided the method and checked the results.
    https://docs.opencv.org/4.x/d2/de8/group__core__array.html, accessed 2026-12-08.
 5. NgoQuocBao1010, *Exercise-Correction* (demo videos, MIT), https://github.com/NgoQuocBao1010/Exercise-Correction,
    accessed 2026-12-08: the exercise clips; the jump-shot reference video was recorded by the group.
-6. B. Kanorewala, Y. Suryawanshi, K. Patil, and N. Gunjal, *Yoga for all: A Comprehensive Collection of Yoga Images and Videos dataset* (CC BY 4.0),
-   https://zenodo.org/records/7818789 (DOI: `10.5281/zenodo.7818789`), 2023: Ardhakati Chakrasana correct and incorrect clips.
+6. Health, *Kirby Koo's How To Fix Yoga Poses You Get Wrong* (video), https://www.youtube.com/watch?v=LibRzVj2J10,
+   accessed 2026-12-20: the triangle pose reference and its correct and wrong takes.

@@ -10,6 +10,7 @@ import { C, anchorPoint, fit, frameClock, pts, ring, sizeCanvas, skeleton } from
 const local = (o) => (o && typeof o === 'object' ? o[i18n.lang] || o.en : o);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const safeUrl = (u) => {
+  if (!u) return null;  // no URL (our own recordings): String(null) would make a link to /null
   try {
     const parsed = new URL(String(u), location.origin);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;

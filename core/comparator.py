@@ -372,9 +372,11 @@ def _subseq_core(U, R, weights, fps_ratio, step_pen, max_reps, min_len_ratio):
     C = _cost_matrix(U, R, weights=weights).T.astype(np.float64)  # (m, n): row = reference frame
     # Asymmetric step pattern: every reference frame is matched exactly once (cost divided by m keeps
     # end points comparable). User frame advance per step: 0 (user faster), 1, 2 or 3 (up to 3× slower).
-    # Stalling on one user frame (di=0) carries a real penalty so DTW cannot freeze on a neutral pose
-    # to skip a high-error part of the movement, while still allowing genuinely faster repetitions.
-    pen_v, pen_s = float(step_pen) * 6.0, float(step_pen) * 0.5
+    # Stalling on one user frame (di=0) costs 2 steps. A larger stall penalty (6x was tried) does not
+    # stop a truncated match: it lets a path that stalls early and ends before the user's error pass
+    # the start and length checks below (side-bend second-person, filmed in sync: 120 reference frames
+    # crammed into user frames 0-73). Truncation is handled by the ROM-adjusted ranking instead.
+    pen_v, pen_s = float(step_pen) * 2.0, float(step_pen) * 0.5
     acc = np.empty((m, n), dtype=np.float64)
     acc[0] = C[0]  # free start: the movement may begin at any frame
     for j in range(1, m):

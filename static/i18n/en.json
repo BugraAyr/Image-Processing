@@ -186,6 +186,8 @@
     "results.pipeline": "How it was computed",
     "results.again": "Try again",
     "results.export": "Export report",
+    "results.export_print": "Print / PDF",
+    "results.export_metric": "Measure",
     "results.view": "Video view",
     "results.view_side": "Side by side",
     "results.view_blend": "Overlay, aligned",

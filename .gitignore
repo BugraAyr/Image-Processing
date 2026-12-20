@@ -34,8 +34,6 @@ moves/**/*.mp4
 !moves/biceps-curl/**/*.mp4
 !moves/lunge/**/*.mp4
 !moves/plank/**/*.mp4
-# yoga right/wrong clips: CC BY 4.0 (Yoga for All, Zenodo #7818789), trimmed & small
-!moves/ardhakati-chakrasana/**/*.mp4
 Claude outputs/
 
 # voice studio work files (design takes)

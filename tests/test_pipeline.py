@@ -144,6 +144,22 @@ def test_report_has_no_nan_when_the_reference_loses_the_player(tmp_path):
         assert "NaN" not in fh.read()
 
 
+def test_dtw_keeps_a_take_filmed_in_sync_on_the_diagonal(tmp_path):
+    # the side-bend attempt is the other person in the same class video, so the right answer is
+    # user frame i = reference frame i; DTW must not stall early and skip the user's last frames
+    from core.analysis import analyze
+    ref = os.path.join(ROOT, "moves", "side-bend", "reference.mp4")
+    att = os.path.join(ROOT, "moves", "side-bend", "attempts", "second-person.mp4")
+    if not (os.path.exists(ref) and os.path.exists(att)):
+        pytest.skip("run tools/fetch_moves.py")
+    r = analyze(ref, att, str(tmp_path), CACHE, render_video=False, move_id="side-bend", track_ball=False)
+    inside = np.flatnonzero(np.asarray(r["frames"]["rep"]) > 0)
+    n = r["user"]["frames"]
+    assert inside[0] <= 5 and inside[-1] >= n - 6
+    u2r = np.asarray(r["frames"]["ref_i"])[inside]
+    assert np.abs(u2r - inside).mean() < 3
+
+
 @need
 def test_live_recording_repetitions_are_redetected_with_the_accurate_model(tmp_path):
     from core.live import LiveSession
